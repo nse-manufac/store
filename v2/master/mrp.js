@@ -68,6 +68,8 @@ function daysBefore(date, n) {
  *   lines = [{ code, usage, need, have, issued, diff, state, via }]
  *     state: ok · short · skip (ขาดแต่จบเรื่องแล้ว) · over · oskip (เกินแต่จบเรื่องแล้ว)
  *            · extra (ไม่อยู่ในสูตร) · zero (สูตรใช้ 0) · na (ใบคิดไม่ได้)
+ *            · pool (รายการหน้ารายรหัส · pool(code) — ยังโชว์ยอด แต่ไม่นับเป็น Short / Over · เจ้าของสั่ง 28 พ.ย. 2026
+ *              ไม่ติดตาม short / over ของกลุ่มนี้แล้ว นับต่อไปใบจะค้างในกลุ่ม Short / Over ตลอดเพราะไม่มีเรื่องให้ปิด)
  *     via: skip / oskip = { how: 'cancel' | 'skip' | 'done', id } เรื่องที่ทำให้จบ (ป้ายกดไปแถวนั้นในแท็บ short / over) · อื่น ๆ = null
  *   noDate = ใบในไฟล์ PO ที่ไม่มีวันที่ — จอให้เติมวันที่ได้
  *   state ของใบ: short (มี Short) · over (มี Over ไม่มี Short) · ok · na (คิดไม่ได้ — why บอกเหตุ)
@@ -79,7 +81,7 @@ function daysBefore(date, n) {
  * weeks = Map จาก poWeekMap(rows) · null = ไม่มี WK ที่พิมพ์เอง
  */
 export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [], today = '', plan = null, catOf = () => '', weeks = null,
-                                           freshDays = MRP_FRESH_DAYS, overMin = OVER_MIN, tolOf = () => 0 } = {}) {
+                                           freshDays = MRP_FRESH_DAYS, overMin = OVER_MIN, tolOf = () => 0, pool = () => false } = {}) {
   if (!txt(entity)) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
   if (typeof bomRowsOf !== 'function') throw new Error('ต้องส่ง bomRowsOf เข้ามา');
   // ไม่ส่ง today = ตัดใบทุกใบที่มีวันที่ทิ้งเงียบ ๆ — โยนให้รู้แทน (ผู้ตรวจ #156 รอบ 4 ข้อ 1)
@@ -177,7 +179,8 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       const need = round5(usage * row.order), have = haveOf(k), issued = usedOf(k), diff = round5(have - need);
       let state = 'ok', via = null;
       // ขาดต่ำกว่าเกณฑ์เศษ = ครบ · เฉพาะที่รับมาแล้วบ้าง — ยังไม่ได้รับเลย = ขาดจริง (แบบ shortAll)
-      if (diff < 0 && !(have > 0 && -diff < (Number(tolOf(code)) || 0))) state = (via = settled(po, code, -diff)) ? 'skip' : 'short';
+      if (pool(code)) state = 'pool';
+      else if (diff < 0 && !(have > 0 && -diff < (Number(tolOf(code)) || 0))) state = (via = settled(po, code, -diff)) ? 'skip' : 'short';
       else if (diff >= overMin) state = (via = oSettled(po, code, diff)) ? 'oskip' : 'over';
       row.lines.push({ code, usage, need, have, issued, diff, state, via });
     }
@@ -189,9 +192,9 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       // ใช้ 0 ในสูตร = นับเป็น Over เหมือนกัน (overAll ให้ over = ยอดรับ) แต่ป้ายต้องไม่บอกว่า "ไม่อยู่ใน BOM" (ผู้ตรวจ #156 ข้อ 4)
       const z = zero.has(c);
       // ไม่อยู่ในสูตร / ใช้ 0 ก็หยุดตามได้ (ตั้งเรื่องเอง) — ยอดเกิน = ยอดรับทั้งหมด แบบ overAll
-      const via = oSettled(po, c, have);
+      const via = pool(c) ? null : oSettled(po, c, have);
       row.lines.push({ code: c, usage: z ? 0 : null, need: z ? 0 : null, have, issued: usedOf(k), diff: have,
-                       state: via ? 'oskip' : z ? 'zero' : 'extra', via });
+                       state: pool(c) ? 'pool' : via ? 'oskip' : z ? 'zero' : 'extra', via });
     }
     row.nShort = row.lines.filter(l => l.state === 'short').length;
     row.nOver = row.lines.filter(l => l.state === 'over' || l.state === 'extra' || l.state === 'zero').length;
@@ -407,6 +410,7 @@ export function mrpLineLabel(l) {
   if (l.state === 'oskip') return ['เกิน ' + mrpNum(l.diff) + ' · จบเรื่องแล้ว', 'mute'];
   if (l.state === 'extra') return ['ไม่อยู่ใน BOM · Over ' + mrpNum(l.have), 'warn'];
   if (l.state === 'zero') return ['BOM ใช้ 0 · Over ' + mrpNum(l.have), 'warn'];
+  if (l.state === 'pool') return ['รายรหัส · ไม่ติดตาม', 'mute'];
   return ['', 'mute'];
 }
 

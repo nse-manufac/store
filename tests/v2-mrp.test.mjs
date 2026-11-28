@@ -922,5 +922,21 @@ console.log('\n=== รายการหน้ารายรหัสไม่�
      && /async function fuSave\(\) \{\s*\/\/[^\n]*\n\s*if \(isPoolCode\(fu\.code\)\) \{ flash\(/.test(app));
 }
 
+console.log('\n=== M-pool. แท็บ MRP: รายการหน้ารายรหัสไม่นับ Short / Over (เจ้าของสั่ง 28 พ.ย. 2026) ===');
+{
+  // B = รายการหน้ารายรหัส (เช่นเคมี) · X = นอกสูตร และเป็นรายการหน้ารายรหัสด้วย
+  const pr = run({ opt: { pool: c => c === B || c === X } });
+  const pat = po => pr.find(r => r.po === po);
+  ok('ใบที่ขาดเฉพาะรายการหน้ารายรหัส = ครบ (ไม่ค้างในกลุ่ม Short) · บรรทัดยังอยู่ ยอดยังโชว์',
+     pat('TM0001H962').state === 'ok' && pat('TM0001H962').nShort === 0
+     && line('TM0001H962', B, pr).state === 'pool' && line('TM0001H962', B, pr).diff === -1 && line('TM0001H962', B, pr).have === 4);
+  ok('รหัสนอกสูตรที่เป็นรายการหน้ารายรหัส ไม่นับ Over · รหัสอื่นนับเหมือนเดิม (A เกิน = Over)',
+     line('TM0001H963', X, pr).state === 'pool' && pat('TM0001H963').nOver === 1 && line('TM0001H963', A, pr).state === 'over');
+  ok('ไม่ส่ง pool = เหมือนเดิมทุกใบ', run().map(r => r.state).join() === rows.map(r => r.state).join());
+  ok('ป้ายบรรทัด pool = "รายรหัส · ไม่ติดตาม" สีจาง', mrpLineLabel({ state: 'pool', diff: -1 }).join() === 'รายรหัส · ไม่ติดตาม,mute');
+  const appP = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('app.js: แท็บ MRP ส่ง pool: isPoolCode', /tolOf: fracTolAt,\s*pool: isPoolCode \}\)/.test(appP));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

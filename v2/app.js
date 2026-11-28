@@ -2810,7 +2810,8 @@ createApp({
         return { rows: mrpRows(entries.value, entity.value, { poList: posVisible.value, bomRowsOf: bomIdx.value.rowsOf,
                                                               follows: shorts.value, today: todayLocal(),
                                                               plan: planMap(planShip.list), catOf,
-                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt }), err: '' };
+                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt,
+                                                              pool: isPoolCode }), err: '' };   // รายการหน้ารายรหัสไม่นับ Short / Over (28 พ.ย. 2026)
       } catch (e) { return { rows: [], err: 'คิด MRP ไม่ได้ — ' + e.message + ' · แจ้งเจ้าของพร้อมข้อความนี้' }; }
     });
     const mrpAll = computed(() => mrpCalc.value.rows);
