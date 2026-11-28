@@ -1798,8 +1798,8 @@ createApp({
 
     const balShown = computed(() => {
       const t = balQ.value.trim().toUpperCase();
-      // รายรหัส = เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026 แทนเคมี + METAL PART) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
-      // ของอื่นดูราย P/N · ออก Bin Card กับรายการที่ควรไปดูยังนับทุกหมวด
+      // รายรหัส = เคมี · TERMINAL · SOLDER · TUBE · TAPE (เจ้าของสั่ง 28 พ.ย. 2026) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
+      // ของอื่นดูราย P/N · กลุ่มนี้ไม่คิด Short / Over (fsCalc กรองออก) → การ์ด Short / Over ราย PO ไม่ขึ้น · ช่อง N / O ในไฟล์ Bin Card เป็น "-"
       const pool = balAll.value.filter(r =>
         (balZero.value || r.qty !== 0) &&
         isPoolItem(r.category, r.desc) &&
@@ -1933,7 +1933,7 @@ createApp({
     }
     /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
      * เคมีจ่ายรวมข้าม PO จึงให้เลือกใบเอง (ใบเก่าขึ้นก่อน · codePoRows) · โชว์ P/N ของใบ แต่ไม่คุมจ่ายสะสมตาม BOM (เจ้าของสั่ง)
-     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — เคมีจ่ายเป็นขวด ยังไม่รู้ขวดละกี่ KG ใส่ KG ตามประมาณ (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
+     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — ของกลุ่มนี้จ่ายตามประมาณ (เคมีเป็นขวด · ที่เหลือมูลค่าต่ำ) ทุกรายการใช้กฎเดียวกัน (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
      *    เตือนสีเหลือง + โชว์ยอดคงคลังรวมไว้คุมของจริง · ตัวเลขอยู่ที่ codeIssueCheck · อ่านจากสมุดทุกครั้งแบบ bpIssRow */
     const ciIss = reactive({ open: false, code: '', po: '', date: '', person: '', requester: '', qty: null, all: false, busy: false, done: [] });
     const ciFold = reactive({});   // P/N ที่กางอยู่ในกล่อง — กาง P/N แล้วเห็น PO ของ P/N นั้น แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026)
@@ -3153,7 +3153,8 @@ createApp({
     // แสดงทีละ SHOW_MAX และยกเลิกเฉพาะที่แสดง — แถวที่เกินมองไม่เห็น ห้ามติดไปด้วย (ผู้ตรวจ #131)
     const dupShown = kind => dupLists.value[kind].slice(0, SHOW_MAX);
     const dupPicked = kind => dupShown(kind).filter(d => !dupSkip[d.row.id]);
-    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value }));
+    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value })
+      .filter(g => !isPoolCode(g.code)));   // เรื่องของรายการหน้ารายรหัสซ่อนแล้ว — การ์ดนี้พาไปหาไม่เจอ
     async function dupVoid(kind) {
       const list = dupPicked(kind);
       if (!list.length) return;

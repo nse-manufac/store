@@ -914,7 +914,8 @@ console.log('\n=== รายการหน้ารายรหัสไม่�
     "dupFollows(shorts.value, { kind: 'over', entity: entity.value }).filter(d => !isPoolCode(d.row.code))",
     'const shortsShown = computed(() => shorts.value.filter(s => !isPoolCode(s.code)));',
     "followCounts(shortsShown.value, { kind: 'short'", "followCounts(shortsShown.value, { kind: 'over'",
-    "orphanFollow(shorts.value, { kind: 'short' }).filter(s => !isPoolCode(s.code))"];
+    "orphanFollow(shorts.value, { kind: 'short' }).filter(s => !isPoolCode(s.code))",
+    "doubleReturns(shorts.value, entries.value, { entity: entity.value })\n      .filter(g => !isPoolCode(g.code))"];
   const miss = need.filter(x => !app.replace(/\r\n/g, '\n').includes(x));
   ok('app.js: หน้า short / over ซ่อนรายการหน้ารายรหัสทุกทาง (ตาราง · คิดได้ · หยุดติดตาม · ซ้ำ · ตัวเลขปุ่ม · หน้าแรก)', miss.length === 0, miss.join(' | '));
   ok('app.js: นำเข้า Mat Follow up ข้ามรายการหน้ารายรหัสแล้วบอกในตารางแถวที่ข้าม · ฟอร์มคีย์เรื่องเองปฏิเสธพร้อมบอกเหตุ',

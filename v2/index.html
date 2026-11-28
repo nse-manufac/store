@@ -4037,7 +4037,7 @@ textarea{font:inherit}
               <label class="f" style="width:150px">จำนวนที่จ่าย ({{ unitOf(ciIss.code) || 'หน่วย' }})
                 <input v-model.number="ciIss.qty" type="number" step="any" min="0" class="mono" data-ciiss-qty></label>
             </div>
-            <p class="hint" style="margin:4px 0 0">จ่ายเป็นขวดให้ใส่ {{ unitOf(ciIss.code) || 'จำนวน' }} ตามที่ประมาณ · เกินคงเหลือ PO นี้ได้ ระบบตัดส่วนที่เกินจาก PO อื่นให้ ใบเก่าก่อน</p>
+            <p class="hint" style="margin:4px 0 0">ใส่ {{ unitOf(ciIss.code) || 'จำนวน' }} ตามที่ประมาณ (เคมีจ่ายเป็นขวด) · เกินคงเหลือ PO นี้ได้ ระบบตัดส่วนที่เกินจาก PO อื่นให้ ใบเก่าก่อน</p>
             <!-- ไม่บล็อก (A4 ข้อยกเว้น) — โชว์ว่าจะตัดจาก PO ไหนเท่าไหร่ก่อนกด (fifoSplit · เจ้าของเลือกแบบ ก) + ยอดรวมหลังจ่าย
                  เหลืองเมื่อของทุก PO ไม่พอ (ใบที่เลือกจะติดลบ) หรือเกินยอดคงคลังรวม -->
             <div class="msg" v-if="ciIssChk.ok" :class="ciIssShort > 0 || ciIssChk.overTotal ? 'warn' : 'ok'" style="margin:10px 0 0" data-ciiss-after>
