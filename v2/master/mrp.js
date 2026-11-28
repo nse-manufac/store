@@ -68,6 +68,8 @@ function daysBefore(date, n) {
  *   lines = [{ code, usage, need, have, issued, diff, state, via }]
  *     state: ok · short · skip (ขาดแต่จบเรื่องแล้ว) · over · oskip (เกินแต่จบเรื่องแล้ว)
  *            · extra (ไม่อยู่ในสูตร) · zero (สูตรใช้ 0) · na (ใบคิดไม่ได้)
+ *            · pool (รายการหน้ารายรหัส · pool(code) — ยังโชว์ยอด แต่ไม่นับเป็น Short / Over · เจ้าของสั่ง 28 พ.ย. 2026
+ *              ไม่ติดตาม short / over ของกลุ่มนี้แล้ว นับต่อไปใบจะค้างในกลุ่ม Short / Over ตลอดเพราะไม่มีเรื่องให้ปิด)
  *     via: skip / oskip = { how: 'cancel' | 'skip' | 'done', id } เรื่องที่ทำให้จบ (ป้ายกดไปแถวนั้นในแท็บ short / over) · อื่น ๆ = null
  *   noDate = ใบในไฟล์ PO ที่ไม่มีวันที่ — จอให้เติมวันที่ได้
  *   state ของใบ: short (มี Short) · over (มี Over ไม่มี Short) · ok · na (คิดไม่ได้ — why บอกเหตุ)
@@ -79,7 +81,7 @@ function daysBefore(date, n) {
  * weeks = Map จาก poWeekMap(rows) · null = ไม่มี WK ที่พิมพ์เอง
  */
 export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [], today = '', plan = null, catOf = () => '', weeks = null,
-                                           freshDays = MRP_FRESH_DAYS, overMin = OVER_MIN, tolOf = () => 0 } = {}) {
+                                           freshDays = MRP_FRESH_DAYS, overMin = OVER_MIN, tolOf = () => 0, pool = () => false } = {}) {
   if (!txt(entity)) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
   if (typeof bomRowsOf !== 'function') throw new Error('ต้องส่ง bomRowsOf เข้ามา');
   // ไม่ส่ง today = ตัดใบทุกใบที่มีวันที่ทิ้งเงียบ ๆ — โยนให้รู้แทน (ผู้ตรวจ #156 รอบ 4 ข้อ 1)
@@ -177,7 +179,8 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       const need = round5(usage * row.order), have = haveOf(k), issued = usedOf(k), diff = round5(have - need);
       let state = 'ok', via = null;
       // ขาดต่ำกว่าเกณฑ์เศษ = ครบ · เฉพาะที่รับมาแล้วบ้าง — ยังไม่ได้รับเลย = ขาดจริง (แบบ shortAll)
-      if (diff < 0 && !(have > 0 && -diff < (Number(tolOf(code)) || 0))) state = (via = settled(po, code, -diff)) ? 'skip' : 'short';
+      if (pool(code)) state = 'pool';
+      else if (diff < 0 && !(have > 0 && -diff < (Number(tolOf(code)) || 0))) state = (via = settled(po, code, -diff)) ? 'skip' : 'short';
       else if (diff >= overMin) state = (via = oSettled(po, code, diff)) ? 'oskip' : 'over';
       row.lines.push({ code, usage, need, have, issued, diff, state, via });
     }
@@ -189,9 +192,9 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       // ใช้ 0 ในสูตร = นับเป็น Over เหมือนกัน (overAll ให้ over = ยอดรับ) แต่ป้ายต้องไม่บอกว่า "ไม่อยู่ใน BOM" (ผู้ตรวจ #156 ข้อ 4)
       const z = zero.has(c);
       // ไม่อยู่ในสูตร / ใช้ 0 ก็หยุดตามได้ (ตั้งเรื่องเอง) — ยอดเกิน = ยอดรับทั้งหมด แบบ overAll
-      const via = oSettled(po, c, have);
+      const via = pool(c) ? null : oSettled(po, c, have);
       row.lines.push({ code: c, usage: z ? 0 : null, need: z ? 0 : null, have, issued: usedOf(k), diff: have,
-                       state: via ? 'oskip' : z ? 'zero' : 'extra', via });
+                       state: pool(c) ? 'pool' : via ? 'oskip' : z ? 'zero' : 'extra', via });
     }
     row.nShort = row.lines.filter(l => l.state === 'short').length;
     row.nOver = row.lines.filter(l => l.state === 'over' || l.state === 'extra' || l.state === 'zero').length;
@@ -407,6 +410,7 @@ export function mrpLineLabel(l) {
   if (l.state === 'oskip') return ['เกิน ' + mrpNum(l.diff) + ' · จบเรื่องแล้ว', 'mute'];
   if (l.state === 'extra') return ['ไม่อยู่ใน BOM · Over ' + mrpNum(l.have), 'warn'];
   if (l.state === 'zero') return ['BOM ใช้ 0 · Over ' + mrpNum(l.have), 'warn'];
+  // pool (รายการหน้ารายรหัส) = ช่องสถานะว่าง ไม่ต้องมีป้าย ประหยัดที่จอ (เจ้าของสั่ง 28 พ.ย. 2026) — ตกไปบรรทัดล่างสุดเอง
   return ['', 'mute'];
 }
 
@@ -494,8 +498,9 @@ export function openPoKeep(rows) {
  *   nLeft / nNeg = จำนวนบรรทัดที่ live / neg · empty = ไม่มีบรรทัด live เลย
  *   PO ที่ไม่รู้ P/N (ยังไม่นำเข้าไฟล์ PO) รวมไว้ใต้ pn = ''
  * ⚠️ ยอดของแต่ละใบมาจาก poStocks ตัวเดียว — ห้ามคิดใหม่ในนี้ ไม่งั้นหน้าจ่ายออกกับหน้านี้บอกคนละเลข
+ *   skip(code) = true → ไม่ขึ้นหน้านี้เลย ทั้งในสูตรและนอกสูตร (รายการหน้ารายรหัส · isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026)
  */
-export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', keepPo = null } = {}) {
+export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', keepPo = null, skip = null } = {}) {
   const catRank = c => { const i = CATEGORIES.indexOf(txt(catOf(c)).toUpperCase()); return i < 0 ? CATEGORIES.length : i; };
   const groups = new Map();
   for (const [po, codes] of stocks) {
@@ -515,7 +520,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     };
     for (const b of (pn && bomRowsOf ? bomRowsOf(pn) : null) || []) {
       const c = txt(b && b.code), u = Number(b && b.usage) || 0;
-      if (!c) continue;
+      if (!c || (skip && skip(c))) continue;
       const l = line(c, true);
       if (l.usage === null) l.usage = 0;
       if (u > 0 && !(l.usage > 0)) l.usage = u;   // บรรทัดแรกที่ใช้ > 0 แบบ mrpRows
@@ -531,7 +536,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
       l.byPo.push({ po: p.po, date: p.date, order: p.order, ...(s || zero) });
     }
     for (const p of list) for (const [code, s] of p.codes) {
-      if (bomCodes.has(code)) continue;
+      if (bomCodes.has(code) || (skip && skip(code))) continue;
       const l = line(code, false);
       for (const k of ['recv', 'sendback', 'issued', 'bal']) l[k] = round5(l[k] + s[k]);
       l.byPo.push({ po: p.po, date: p.date, order: p.order, ...s });
@@ -677,15 +682,100 @@ export function fixSweepAt(entries, entity, po, code, srcAt) {
 }
 
 /**
+ * PO ของรหัสหนึ่ง — ให้กล่องจ่ายออกจากหน้ายอดคงคลัง "รายรหัส" เลือก PO (เจ้าของสั่ง 28 พ.ย. 2026)
+ *   stocks = poStocks(entries, entity) · headerOf = poHeaderIndex(posVisible) ให้ PO Date กับ P/N ของใบ
+ *   ปกติเฉพาะใบที่คงเหลือ > 0 · all = true รวมใบที่ของหมด / ติดลบด้วย (ใบที่เคยมีความเคลื่อนไหวของรหัสนี้)
+ *     — หน้านี้จ่ายเกินคงเหลือ PO ได้ (จ่ายตามประมาณ · A4 ข้อยกเว้น) ใบที่ของหมดแล้วจึงยังต้องเลือกได้
+ *   ไม่กรองใบที่ปิดแล้ว — เคมีใช้รวมกันข้ามใบ ของค้างในใบเก่าได้
+ *   เรียง PO Date เก่าก่อน (ของเก่าออกก่อน) · ไม่รู้วันที่ไว้ท้าย
+ *   ยอดของใบมาจาก poStocks ตัวเดียวกับหน้าราย P/N และหน้าจ่ายออก — ห้ามคิดใหม่ในนี้
+ * คืน [{ po, date, pn, recv, sendback, issued, bal }]
+ */
+export function codePoRows(stocks, code, headerOf, { all = false } = {}) {
+  const c = txt(code), out = [];
+  if (!c) return out;
+  for (const [po, codes] of stocks || []) {
+    const s = codes && codes.get(c);
+    if (!s || !(all || s.bal > 0)) continue;
+    const h = headerOf ? headerOf(po) : null;
+    out.push({ po, date: h ? txt(h.date) : '', pn: h ? txt(h.pn) : '',
+               recv: s.recv, sendback: s.sendback, issued: s.issued, bal: s.bal });
+  }
+  return out.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.po.localeCompare(b.po));
+}
+
+/**
+ * จัด PO ที่ยังมีของ (จาก codePoRows) เป็นกลุ่มราย P/N ให้กล่องจ่ายของหน้ารายรหัสกาง P/N → PO แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026)
+ *   คืน [{ pn, date, bal, pos }] · date = PO Date เก่าสุดของกลุ่ม · bal = คงเหลือรวมของกลุ่ม
+ *   เรียงกลุ่มตาม PO ใบเก่าสุดก่อน (ของเก่าออกก่อน) · ใบในกลุ่มคงลำดับเดิมของ codePoRows · ไม่รู้ P/N รวมเป็นกลุ่ม '' ไว้ท้าย
+ */
+export function codePnGroups(rows) {
+  const m = new Map();
+  for (const r of rows || []) {
+    const k = txt(r.pn);
+    if (!m.has(k)) m.set(k, { pn: k, date: '', bal: 0, pos: [] });
+    const g = m.get(k);
+    g.pos.push(r);
+    g.bal = round5(g.bal + (Number(r.bal) || 0));
+    if (r.date && (!g.date || r.date < g.date)) g.date = r.date;
+  }
+  return [...m.values()].sort((a, b) => (a.pn ? 0 : 1) - (b.pn ? 0 : 1)
+    || (a.date || '9999').localeCompare(b.date || '9999') || a.pn.localeCompare(b.pn));
+}
+
+
+/**
+ * ตัวเลขของกล่องจ่ายหน้ารายรหัส (เจ้าของสั่ง 28 พ.ย. 2026) — จ่ายตามประมาณ (เคมีเป็นขวด ยังไม่รู้ว่าขวดละกี่ KG · TUBE / TAPE / TERMINAL / SOLDER ใช้กฎเดียวกัน)
+ *   จึง **ไม่บล็อก** จ่ายเกินคงเหลือ PO / เกินยอดคงคลังรวม (ข้อยกเว้นของ A4) และไม่คุม BOM — เตือนอย่างเดียว ให้เห็นยอดรวมไว้คุมของจริง
+ *   total = ยอดคงคลังรวมของรหัส (balances) · qty = จำนวนที่จะจ่าย · ส่วนที่เกินคงเหลือ PO แบ่งไปใบอื่นที่ fifoSplit
+ * คืน { qty, totalAfter, overTotal, ok } · ok = qty > 0 อย่างเดียว
+ *   (เดิมมีคำเตือนกินของที่ต้องคืน Delta — เจ้าของสั่งเอาออก 28 พ.ย. 2026 เพราะไม่ไล่ over ของกลุ่มนี้แล้ว)
+ */
+export function codeIssueCheck(total, qty) {
+  const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
+  return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
+}
+
+/**
+ * แบ่งยอดจ่ายของหน้ารายรหัสลงหลาย PO — ตัดจาก PO ที่เลือกก่อน ที่เกินตัดจาก PO อื่นที่ยังมีของ ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026)
+ *   เคมีจ่ายตามประมาณและข้าม PO — ถ้าลงใบที่เลือกใบเดียว ใบนั้นติดลบแน่ หน้าราย P/N ขึ้นแดง / ปุ่มแก้ไข ทั้งที่จ่ายถูก
+ *   rows = codePoRows (เฉพาะใบที่ยังมีของ เรียงเก่าก่อน) · sel = ใบที่เลือก ({ po, pn, bal } อาจเป็นใบที่ของหมดแล้ว) · qty = ยอดที่จ่าย
+ *   ของทั้งคลัง (ที่อ้าง PO) ไม่พอ → ส่วนที่เหลือลงใบที่เลือก ใบนั้นติดลบ = สัญญาณจริงว่าลืมคีย์รับเข้า / ประมาณเกิน
+ * คืน [{ po, pn, qty }] ใบที่เลือกอยู่แถวแรกเสมอเมื่อมีส่วนของมัน · ไม่มีอะไรให้ตัด / qty ≤ 0 = []
+ */
+export function fifoSplit(rows, sel, qty) {
+  let left = round5(Number(qty) || 0);
+  const out = [];
+  if (!(left > 0) || !sel || !txt(sel.po)) return out;
+  const take = (r, q) => {
+    const hit = out.find(x => x.po === r.po);
+    if (hit) hit.qty = round5(hit.qty + q); else out.push({ po: r.po, pn: txt(r.pn), qty: round5(q) });
+    left = round5(left - q);
+  };
+  if (Number(sel.bal) > 0) take(sel, Math.min(left, round5(Number(sel.bal))));
+  for (const r of rows || []) {
+    if (!(left > 0)) break;
+    if (r.po === sel.po || !(Number(r.bal) > 0)) continue;
+    take(r, Math.min(left, round5(Number(r.bal))));
+  }
+  if (left > 0) take(sel, left);
+  return out.sort((a, b) => (a.po === sel.po ? -1 : 0) - (b.po === sel.po ? -1 : 0));
+}
+
+/**
  * รายการที่หน้ายอดคงคลัง "รายรหัส" แสดง และจ่ายจากยอดรวมได้ (เจ้าของสั่ง 28 พ.ย. 2026 — แทนเคมี + METAL PART ของ 25 พ.ย.)
  *   หมวด CHEMICAL ทั้งหมด + ชื่อมีคำ TERMINAL หรือ SOLDER (ไม่ว่าอยู่หมวดไหน — ทะเบียนไม่มีหมวดสองตัวนี้แยก
  *   terminal อยู่ใน METAL PART ปนกับ STRIP / CLIP / PIN · solder wire ถูกจัดเป็น WIRE หรือ CHEMICAL)
  *   หน้าคำต้องไม่ใช่ตัวอักษรอังกฤษ — ตัวเลข / สัญลักษณ์ / ไทยติดหน้าได้ (0.3TERMINAL · SN-SOLDER นับ · XTERMINAL ไม่นับ · เจ้าของสั่ง 28 พ.ย. 2026)
  *   ท้ายคำไม่บังคับ (TERMINALS · SOLDERING นับ) · METAL PART ตัวอื่นไปดูราย P/N
+ *   + หมวด TUBE · TAPE (ตามหมวดในทะเบียนเท่านั้น ไม่ดูคำในชื่อ · เจ้าของสั่ง 28 พ.ย. 2026)
+ * รายการกลุ่มนี้ (มูลค่าต่ำ · เศษเยอะ) ไม่ขึ้นหน้าราย P/N และไม่ขึ้นเรื่อง short / over (เจ้าของสั่ง 28 พ.ย. 2026)
+ *   — แก้กลุ่มนี้ที่นี่ที่เดียว ทุกหน้าที่ซ่อน / แสดงตามกลุ่มนี้อ่านจากฟังก์ชันนี้
  */
+const POOL_CATS = ['CHEMICAL', 'TUBE', 'TAPE'];
 const POOL_WORDS = ['TERMINAL', 'SOLDER'];
 export function isPoolItem(category, desc) {
-  if (txt(category).toUpperCase() === 'CHEMICAL') return true;
+  if (POOL_CATS.includes(txt(category).toUpperCase())) return true;
   const d = txt(desc).toUpperCase();
   return POOL_WORDS.some(w => new RegExp('(?:^|[^A-Z])' + w).test(d));
 }
