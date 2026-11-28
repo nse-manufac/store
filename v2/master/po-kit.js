@@ -809,12 +809,15 @@ export function searchPos(list, q, { limit = 40 } = {}) {
 export function poHeader(poList, po) {
   const key = String(po == null ? '' : po).trim();
   if (!key) return null;
-  const hit = (poList || [])
+  const list = (poList || [])
     .filter(p => p && String(p.po == null ? '' : p.po).trim() === key)
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
-    .pop();
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const hit = list.pop();
+  // since = วันแรกที่ใบนี้โผล่ในไฟล์ PO — ใช้เลือกรุ่น BOM (bom.js versionAt) · ใช้ date (วันล่าสุด) ไม่ได้
+  //   เพราะใบที่ทยอยส่งข้ามวันแก้สูตรจะพลิกไปใช้สูตรใหม่กลางทาง
+  const since = [...list, hit].map(p => p && String(p.date || '')).find(Boolean) || '';
   return hit ? { pn: String(hit.pn || ''), order: Number(hit.qty) || null,
-                 date: String(hit.date || '') } : null;
+                 date: String(hit.date || ''), since } : null;
 }
 
 /**
@@ -881,19 +884,21 @@ export function poNoteUpdates(parsed, existing) {
  * กติกาเดียวกัน: เลขใบซ้ำ = เอาใบวันที่ล่าสุด · วันเท่ากัน = ใบที่อยู่หลังสุดในรายการ (เรียงแบบ stable แล้ว pop)
  */
 export function poHeaderIndex(poList) {
-  const byPo = new Map();
+  const byPo = new Map(), sinceOf = new Map();
   const list = (poList || []).filter(Boolean)
     .map((p, i) => ({ p, i }))
     .sort((a, b) => String(a.p.date || '').localeCompare(String(b.p.date || '')) || a.i - b.i);
   for (const { p } of list) {
     const key = String(p.po == null ? '' : p.po).trim();
-    if (key) byPo.set(key, p);
+    if (!key) continue;
+    byPo.set(key, p);
+    if (!sinceOf.get(key) && String(p.date || '')) sinceOf.set(key, String(p.date));
   }
   return po => {
     const key = String(po == null ? '' : po).trim();
     const hit = key ? byPo.get(key) : null;
     return hit ? { pn: String(hit.pn || ''), order: Number(hit.qty) || null,
-                   date: String(hit.date || '') } : null;
+                   date: String(hit.date || ''), since: sinceOf.get(key) || '' } : null;
   };
 }
 

@@ -138,29 +138,93 @@ export function makeManualRow(input, existing = []) {
  * ⚠️ ห้ามตั้งชื่อ bomRowsOfPn — app.js มี computed ชื่อนั้นของหน้าแก้สูตรอยู่แล้ว มันบังตัว import
  *    แล้วหน้ารับเข้า/จ่ายออกพังด้วย "is not a function" (เจอตอนเปิดเบราว์เซอร์ตรวจ #79 · เทสอ่านซอร์สจับไม่ได้)
  */
-export const activeBomRowsOf = (rows, pn) =>
-  (rows || []).filter(r => String(r.pn) === String(pn) && !r.deleted);
+export const activeBomRowsOf = (rows, pn, date = '') => {
+  const v = versionAt(bomVersions((rows || []).filter(r => r && String(r.pn) === String(pn))).get(String(pn)), date);
+  return v ? v.rows : [];
+};
+
+/* ══════════ BOM หลายรุ่น (เจ้าของเลือก 28 พ.ย. 2026) ══════════
+ * แก้สูตรแล้ว PO ที่ออกก่อนวันที่สูตรใหม่มีผลต้องไม่โดนไปด้วย — เดิมเพิ่มรหัสใหม่แล้ว PO เก่าขึ้น short ทั้งที่ Delta ไม่เคยส่งรหัสนั้นให้ใบพวกนั้น
+ * PO ใช้รุ่นที่มีผลอยู่ ณ วันที่ของ PO (head.since = วันแรกที่ PO โผล่ในไฟล์ PO · po-kit.js poHeader)
+ *
+ * รุ่น = บรรทัดที่ยังไม่ลบของ P/N เดียวกันที่วันที่มีผล (valid_from) เท่ากัน
+ * แถวรุ่นใหม่ id = P/N@วันที่|รหัส (bomVerId) — วันที่อยู่ใน id จึงเก็บหลายรุ่นได้โดยไม่เพิ่มคอลัมน์ในชีต (ซิงค์ด้วย id อยู่แล้ว)
+ * แถวแบบเดิม (id = P/N|รหัส) = รุ่นเดิมก้อนเดียวต่อ P/N · วันที่มีผล = valid_from ล่าสุดในก้อน
+ *   ⚠️ ห้ามแยกแถวแบบเดิมตาม valid_from ของแต่ละแถว — แก้ทีละบรรทัด (makeManualRow) ได้วันที่ไม่ตรงกับแถวอื่นของ P/N เดียวกัน
+ *      แยกแล้วรุ่นล่าสุดจะเหลือแค่บรรทัดที่แก้ แล้ว PO ใหม่หายสูตรไปเกือบทั้งใบ
+ *   รุ่นเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำกันใช้แถวรุ่นใหม่ (ไม่งั้นยอดเบิ้ล)
+ * วันที่ของ PO เก่ากว่ารุ่นแรก = ใช้รุ่นแรก — ไม่รู้ว่าก่อนนั้นสูตรเป็นยังไง ใช้ของที่เก่าสุดที่มีดีกว่าไม่มีสูตรเลย
+ * ไม่รู้วันที่ของ PO = ใช้รุ่นล่าสุด (เท่ากับพฤติกรรมเดิมก่อนมีหลายรุ่น)
+ */
+export const bomVerId = (pn, from, code) => `${pn}@${from}|${code}`;
+export const isVersionedRow = r => !!r && String(r.id || '').startsWith(String(r.pn) + '@');
+
+/** Map<pn, [{ from, rows }]> เรียงวันที่เก่าไปใหม่ · ตัดแถวที่ลบแล้ว · ลำดับบรรทัดในรุ่นตามลำดับเดิม */
+export function bomVersions(rows) {
+  const legacy = new Map(), ver = new Map();
+  for (const r of rows || []) {
+    if (!r || r.deleted) continue;
+    const pn = String(r.pn);
+    if (isVersionedRow(r)) {
+      if (!ver.has(pn)) ver.set(pn, new Map());
+      const m = ver.get(pn), k = String(r.valid_from || '');
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(r);
+    } else {
+      if (!legacy.has(pn)) legacy.set(pn, []);
+      legacy.get(pn).push(r);
+    }
+  }
+  const out = new Map();
+  for (const pn of new Set([...legacy.keys(), ...ver.keys()])) {
+    const m = new Map(ver.get(pn) || []);
+    const old = legacy.get(pn);
+    if (old) {
+      const from = old.reduce((a, r) => (String(r.valid_from || '') > a ? String(r.valid_from || '') : a), '');
+      const same = m.get(from);
+      const have = new Set((same || []).map(r => normCode(r.code)));
+      m.set(from, [...old.filter(r => !have.has(normCode(r.code))), ...(same || [])]);
+    }
+    out.set(pn, [...m.entries()].map(([from, rs]) => ({ from, rows: rs }))
+      .sort((a, b) => a.from.localeCompare(b.from)));
+  }
+  return out;
+}
+
+/** รุ่นที่มีผล ณ วันที่ date — รุ่นล่าสุดที่ from <= date · เก่ากว่ารุ่นแรก = รุ่นแรก · ไม่มีวันที่ = รุ่นล่าสุด */
+export function versionAt(list, date = '') {
+  if (!list || !list.length) return null;
+  const d = String(date || '');
+  if (!d) return list[list.length - 1];
+  let hit = null;
+  for (const v of list) if (v.from <= d) hit = v;
+  return hit || list[0];
+}
 
 /**
- * ดัชนีสูตรทำครั้งเดียว — { rowsOf(pn), usageOf(pn, code) }
- *   rowsOf  = activeBomRowsOf(rows, pn) (ลำดับเดิม) · usageOf = ต่อชิ้นของแถวแรกที่รหัสตรง (normCode) · ไม่มี = null
+ * ดัชนีสูตรทำครั้งเดียว — { rowsOf(pn, date), usageOf(pn, code, date) }
+ *   rowsOf  = activeBomRowsOf(rows, pn, date) (ลำดับเดิม) · usageOf = ต่อชิ้นของแถวแรกที่รหัสตรง (normCode) · ไม่มี = null
+ *   date = วันที่ของ PO (head.since) · ไม่ส่ง = รุ่นล่าสุด
  * ⚠️ activeBomRowsOf กรองทั้งตารางทุกครั้งที่ถาม — หน้า over ถามทุกคู่ PO+รหัส จนค้างหลายวินาที (วัด 4 พ.ย. 2026)
  * ⚠️ rowsOf คืนอาร์เรย์ที่ใช้ร่วมกัน — ห้ามผู้เรียกแก้ในที่
  */
 export function bomIndex(rows) {
-  const byPn = new Map(), use = new Map();
-  for (const r of rows || []) {
-    if (!r || r.deleted) continue;
-    const pn = String(r.pn);
-    if (!byPn.has(pn)) byPn.set(pn, []);
-    byPn.get(pn).push(r);
-    const k = pn + '|' + normCode(r.code);
-    if (!use.has(k)) use.set(k, Number(r.usage) || 0);
-  }
+  const vers = bomVersions(rows), use = new WeakMap();
   const none = [];
+  const at = (pn, date) => versionAt(vers.get(String(pn)), date);
   return {
-    rowsOf: pn => byPn.get(String(pn)) || none,
-    usageOf: (pn, code) => { const k = String(pn) + '|' + normCode(code); return use.has(k) ? use.get(k) : null; }
+    rowsOf: (pn, date) => { const v = at(pn, date); return v ? v.rows : none; },
+    usageOf: (pn, code, date) => {
+      const v = at(pn, date);
+      if (!v) return null;
+      if (!use.has(v)) {
+        const m = new Map();
+        for (const r of v.rows) { const k = normCode(r.code); if (!m.has(k)) m.set(k, Number(r.usage) || 0); }
+        use.set(v, m);
+      }
+      const k = normCode(code), m = use.get(v);
+      return m.has(k) ? m.get(k) : null;
+    }
   };
 }
 

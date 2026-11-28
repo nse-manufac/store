@@ -168,7 +168,7 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       continue;
     }
     const seen = new Set(), zero = new Set();
-    for (const b of bomRowsOf(row.pn) || []) {
+    for (const b of bomRowsOf(row.pn, head && head.since) || []) {   // รุ่นสูตรตามวันที่ของใบ (bom.js versionAt)
       const usage = Number(b && b.usage) || 0, code = codeKey(b && b.code);
       if (!code || seen.has(code)) continue;
       if (usage <= 0) { zero.add(code); continue; }   // อยู่ในสูตรแต่ใช้ 0 — รับเข้ามาเมื่อไหร่ขึ้นแบบ zero
@@ -502,7 +502,8 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     if (keepPo && !keepPo(po)) continue;
     const head = headerOf ? headerOf(po) : null, pn = head ? txt(head.pn) : '';
     if (!groups.has(pn)) groups.set(pn, []);
-    groups.get(pn).push({ po, date: head ? txt(head.date) : '', order: head ? head.order || 0 : 0, codes });
+    groups.get(pn).push({ po, date: head ? txt(head.date) : '', since: head ? txt(head.since) : '',
+                          order: head ? head.order || 0 : 0, codes });
   }
   const out = [];
   for (const [pn, list] of groups) {
@@ -513,12 +514,19 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
                                               recv: 0, sendback: 0, issued: 0, bal: 0, byPo: [] });
       return lines.get(code);
     };
-    for (const b of (pn && bomRowsOf ? bomRowsOf(pn) : null) || []) {
-      const c = txt(b && b.code), u = Number(b && b.usage) || 0;
-      if (!c) continue;
-      const l = line(c, true);
-      if (l.usage === null) l.usage = 0;
-      if (u > 0 && !(l.usage > 0)) l.usage = u;   // บรรทัดแรกที่ใช้ > 0 แบบ mrpRows
+    /* สูตรของแต่ละใบตามวันที่ของใบ (bom.js versionAt) — P/N เดียวกันคนละใบใช้คนละรุ่นได้
+     * useOf = ต่อชิ้นตามรุ่นของใบนั้น (บรรทัดแรกที่ใช้ > 0 แบบ mrpRows) · ไม่มีรหัสในรุ่นของใบ = ไม่มีค่า → need ของใบ = null
+     * l.usage (ตัวที่โชว์) = ของใบใหม่สุดที่มีรหัสนั้น · สูตรรุ่นเดียว = ทุกใบเท่ากัน = แบบเดิม */
+    const useOf = new Map();
+    for (const p of list) {
+      for (const b of (pn && bomRowsOf ? bomRowsOf(pn, p.since) : null) || []) {
+        const c = txt(b && b.code), u = Number(b && b.usage) || 0;
+        if (!c) continue;
+        const l = line(c, true), k = p.po + '|' + c;
+        if (l.usage === null) l.usage = 0;
+        if (!useOf.has(k)) useOf.set(k, 0);
+        if (u > 0 && !(useOf.get(k) > 0)) { useOf.set(k, u); l.usage = u; }
+      }
     }
     /* ⚠️ จดรหัสในสูตรไว้ก่อน แล้วลูปล่างข้ามจากเซ็ตนี้ ห้ามเช็ก lines.has(code)
      * เพราะลูปล่างใส่รหัสนอกสูตรเข้า lines เอง → ใบที่ 2 ขึ้นไปของรหัสนั้นจะถูกข้ามทั้งก้อน (ผู้ตรวจ #184 รอบ 1) */
@@ -526,7 +534,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     const zero = { recv: 0, sendback: 0, issued: 0, bal: 0 };
     for (const p of list) for (const l of lines.values()) {
       const s = p.codes.get(l.code);
-      if (!s && !(l.usage > 0)) continue;
+      if (!s && !(useOf.get(p.po + '|' + l.code) > 0)) continue;
       if (s) for (const k of ['recv', 'sendback', 'issued', 'bal']) l[k] = round5(l[k] + s[k]);
       l.byPo.push({ po: p.po, date: p.date, order: p.order, ...(s || zero) });
     }
@@ -538,7 +546,8 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     }
     for (const l of lines.values()) {
       for (const b of l.byPo) {
-        b.need = l.usage === null || !(b.order > 0) ? null : round5(l.usage * b.order);
+        const u = useOf.get(b.po + '|' + l.code);
+        b.need = u === undefined || !(b.order > 0) ? null : round5(u * b.order);
         b.issueDiff = b.need === null ? null : round5(b.issued - b.need);
       }
       if (l.usage !== null && l.byPo.length && l.byPo.every(b => b.need !== null)) {

@@ -601,7 +601,7 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
     if (!head || !pn) { row.why = 'ยังไม่รู้ P/N ของใบนี้'; out.push(row); continue; }
     if (!order)       { row.why = 'ยังไม่รู้จำนวนสั่งของใบนี้'; out.push(row); continue; }
 
-    const usage = usageOf(pn, code);
+    const usage = usageOf(pn, code, head.since);
     if (usage == null || !isFinite(Number(usage))) {
       row.why = 'ไม่มีรหัสนี้ในสูตรของ ' + pn;
       out.push(row); continue;
@@ -652,7 +652,7 @@ export function shortWhyOf(po, { headerOf, bomRowsOf } = {}) {
   if (!head) return 'ยังไม่รู้จัก PO ใบนี้ — ยังไม่ได้นำเข้าไฟล์ PO ของวันนั้น';
   if (!txt(head.pn)) return 'ยังไม่รู้ P/N ของใบนี้';
   if (!(Number(head.order) || 0)) return 'ยังไม่รู้จำนวนสั่งของใบนี้';
-  const rows = (bomRowsOf(head.pn) || []).filter(b => (Number(b && b.usage) || 0) > 0);
+  const rows = (bomRowsOf(head.pn, head.since) || []).filter(b => (Number(b && b.usage) || 0) > 0);
   if (!rows.length) return 'ไม่มีสูตรของ ' + txt(head.pn);
   return '';
 }
@@ -690,7 +690,7 @@ export function shortOfPo(entries, entity, po, { headerOf, bomRowsOf } = {}) {
   }
 
   const out = [];
-  for (const b of bomRowsOf(head.pn) || []) {
+  for (const b of bomRowsOf(head.pn, head.since) || []) {
     const need = round5((Number(b && b.usage) || 0) * order);
     if (need <= 0) continue;
     /* ⚠️ ตัดไม่ให้ติดลบ — ยอดคืนที่มากกว่ายอดรับเกิดได้ถ้าใบรับเข้าถูกยกเลิกทีหลัง
@@ -760,7 +760,7 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
     }
     const head = headerOf(po);
     const order = Number(head.order) || 0;
-    for (const b of bomRowsOf(head.pn) || []) {
+    for (const b of bomRowsOf(head.pn, head.since) || []) {
       const need = round5((Number(b && b.usage) || 0) * order);
       if (need <= 0) continue;
       const code = txt(b.code).toUpperCase();
@@ -1344,7 +1344,7 @@ export function cardShortOver(rows, { headerOf, usageOf } = {}) {
     const head = headerOf(po);
     const order = head ? Number(head.order) || 0 : 0;
     if (!head || !txt(head.pn) || !order) return null;
-    const usage = usageOf(txt(head.pn), code);
+    const usage = usageOf(txt(head.pn), code, head.since);
     if (usage == null || !isFinite(Number(usage))) return null;
     return round5(Number(usage) * order);
   };

@@ -394,5 +394,84 @@ console.log('\n=== BOM hard copy — รหัสพิมพ์ค้างค�
   ok('มีในทะเบียน + ไม่มียอด = ข้อความเดิม ไม่พูดเรื่องทะเบียน', !c.ok && !/ไม่มีในทะเบียน/.test(c.errors[0].why));
 }
 
+console.log('\n=== V. BOM หลายรุ่น — PO ใช้สูตรตามวันที่ของ PO (เจ้าของเลือก 28 พ.ย. 2026) ===');
+{
+  const { bomVersions, versionAt, bomVerId, isVersionedRow, bomIndex } = await import('../v2/master/bom.js');
+  const { poHeader, poHeaderIndex } = await import('../v2/master/po-kit.js');
+  const { shortAll, overAll } = await import('../v2/master/follow.js');
+  const { mrpRows, stockPnRows } = await import('../v2/master/mrp.js');
+  const { poStocks } = await import('../v2/core/balance.js');
+  const A = '9100000701', B = '9100000702', C = '9100000703', EN = 'TUE-H';
+  const leg = (code, usage, vf) => ({ id: bomId('PN-V', code), pn: 'PN-V', code, usage, valid_from: vf });
+  const ver = (code, usage, vf, x = {}) => ({ id: bomVerId('PN-V', vf, code), pn: 'PN-V', code, usage, valid_from: vf, ...x });
+  // รุ่นเดิม (แถวแบบเดิม · valid_from คนละวันเพราะเคยแก้ทีละบรรทัด) + รุ่นใหม่ 20 พ.ย. ที่เพิ่มรหัส C
+  const rows = [leg(A, 2, '2026-08-01'), leg(B, 0.5, '2026-09-15'),
+                ver(A, 2, '2026-11-20'), ver(B, 0.5, '2026-11-20'), ver(C, 1, '2026-11-20'),
+                ver('9100000799', 9, '2026-11-20', { deleted: true })];
+
+  ok('แยกแถวแบบเดิมกับแถวรุ่นใหม่จาก id', !isVersionedRow(rows[0]) && isVersionedRow(rows[2]));
+  const vs = bomVersions(rows).get('PN-V');
+  ok('แถวแบบเดิมรวมเป็นรุ่นเดียว (ไม่แยกตาม valid_from ของแต่ละแถว) · วันที่มีผล = valid_from ล่าสุดในก้อน',
+     vs.length === 2 && vs[0].from === '2026-09-15' && vs[0].rows.length === 2 && vs[1].from === '2026-11-20',
+     JSON.stringify(vs.map(v => [v.from, v.rows.length])));
+  ok('ตัดแถวที่ลบแล้วออกจากรุ่น', vs[1].rows.length === 3);
+  ok('versionAt: วันที่อยู่ในช่วงรุ่นไหนได้รุ่นนั้น · ตรงวันพอดีได้รุ่นใหม่',
+     versionAt(vs, '2026-11-19') === vs[0] && versionAt(vs, '2026-11-20') === vs[1]);
+  ok('versionAt: เก่ากว่ารุ่นแรก = รุ่นแรก (ไม่ใช่ไม่มีสูตร) · ไม่รู้วันที่ = รุ่นล่าสุด',
+     versionAt(vs, '2025-01-01') === vs[0] && versionAt(vs, '') === vs[1] && versionAt([], '2026-01-01') === null);
+  ok('activeBomRowsOf ตามวันที่ = bomIndex.rowsOf ตามวันที่',
+     ['', '2026-01-01', '2026-11-19', '2026-11-20'].every(d =>
+       JSON.stringify(activeBomRowsOf(rows, 'PN-V', d)) === JSON.stringify(bomIndex(rows).rowsOf('PN-V', d))));
+  const ix = bomIndex(rows);
+  ok('usageOf ตามวันที่: รหัสที่เพิ่มในรุ่นใหม่ ไม่มีในสูตรของ PO เก่า',
+     ix.usageOf('PN-V', C, '2026-11-10') === null && ix.usageOf('PN-V', C, '2026-11-21') === 1 && ix.usageOf('PN-V', C) === 1);
+
+  // แถวแบบเดิมเท่านั้น (ข้อมูลทุกเครื่องตอนนี้) = รุ่นเดียว = พฤติกรรมเดิมไม่ว่าวันไหน
+  const onlyLeg = rows.slice(0, 2);
+  ok('มีแต่แถวแบบเดิม = ทุกวันที่ได้บรรทัดชุดเดิมครบ (เท่ากับก่อนมีหลายรุ่น)',
+     ['', '2020-01-01', '2026-08-02', '2099-01-01'].every(d => activeBomRowsOf(onlyLeg, 'PN-V', d).length === 2));
+
+  // รุ่นเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำใช้แถวรุ่นใหม่
+  const same = [leg(A, 2, '2026-11-20'), ver(A, 3, '2026-11-20'), ver(C, 1, '2026-11-20')];
+  const sv = bomVersions(same).get('PN-V');
+  ok('แบบเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำไม่เบิ้ล ใช้แถวรุ่นใหม่',
+     sv.length === 1 && sv[0].rows.length === 2 && sv[0].rows.find(r => r.code === A).usage === 3);
+
+  // วันที่ของ PO = วันแรกที่โผล่ในไฟล์ PO — ใบที่ทยอยส่งข้ามวันแก้สูตรต้องไม่พลิกไปใช้สูตรใหม่
+  const poList = [
+    { po: 'PO-OLD', pn: 'PN-V', qty: 10, date: '2026-11-10' }, { po: 'PO-OLD', pn: 'PN-V', qty: 10, date: '2026-11-25' },
+    { po: 'PO-NEW', pn: 'PN-V', qty: 10, date: '2026-11-22' }];
+  const look = poHeaderIndex(poList);
+  ok('หัวใบ: date = วันล่าสุด (เหมือนเดิม) · since = วันแรกที่โผล่',
+     look('PO-OLD').date === '2026-11-25' && look('PO-OLD').since === '2026-11-10' && look('PO-NEW').since === '2026-11-22');
+  ok('poHeader กับ poHeaderIndex ให้ since เท่ากัน',
+     ['PO-OLD', 'PO-NEW', 'ไม่มี'].every(p => JSON.stringify(poHeader(poList, p)) === JSON.stringify(look(p))));
+
+  let n = 0;
+  const mk = (kind, po, code, qty) => ({ id: 'V' + (++n), entity: EN, kind, doc_ref: po, material_code: code, qty, voided: false });
+  const ents = [mk('receive', 'PO-OLD', A, 20), mk('receive', 'PO-OLD', B, 5),
+                mk('receive', 'PO-NEW', A, 20), mk('receive', 'PO-NEW', B, 5)];
+  const sh = shortAll(ents, EN, { headerOf: look, bomRowsOf: ix.rowsOf });
+  ok('ของขาด: PO ที่ออกก่อนแก้สูตรไม่ขึ้นรหัสใหม่ · PO หลังแก้สูตรขึ้น',
+     !sh.some(r => r.po === 'PO-OLD') && sh.some(r => r.po === 'PO-NEW' && r.code === C && r.short === 10), JSON.stringify(sh));
+
+  const ov = overAll([...ents, mk('receive', 'PO-OLD', C, 4)], EN, { headerOf: look, usageOf: ix.usageOf, min: -Infinity });
+  ok('ของเกิน: รหัสใหม่ที่ PO เก่ารับมา = ไม่มีในสูตรของใบนั้น (ไม่คิดยอดตามสูตรรุ่นใหม่)',
+     /ไม่มีรหัสนี้ในสูตร/.test((ov.find(r => r.po === 'PO-OLD' && r.code === C) || {}).why || ''), JSON.stringify(ov));
+
+  const mr = mrpRows(ents, EN, { poList, bomRowsOf: ix.rowsOf, today: '2026-11-28' });
+  const mOld = mr.find(r => r.po === 'PO-OLD'), mNew = mr.find(r => r.po === 'PO-NEW');
+  ok('แท็บ MRP: PO เก่าไม่มีบรรทัดรหัสใหม่ · PO ใหม่มีและขึ้นขาด',
+     !mOld.lines.some(l => l.code === C) && mOld.nShort === 0
+     && mNew.lines.some(l => l.code === C && l.state === 'short'), JSON.stringify([mOld.lines, mNew.lines]));
+
+  const sp = stockPnRows(poStocks(ents, EN), { headerOf: look, bomRowsOf: ix.rowsOf }).find(r => r.pn === 'PN-V');
+  const lc = sp.lines.find(l => l.code === C), la = sp.lines.find(l => l.code === A);
+  ok('หน้าสต็อกราย P/N: รหัสใหม่ขึ้นเฉพาะ PO ใหม่ · ยอดตาม BOM รวม = ของ PO ใหม่ใบเดียว',
+     lc && lc.byPo.length === 1 && lc.byPo[0].po === 'PO-NEW' && lc.need === 10, JSON.stringify(lc));
+  ok('หน้าสต็อกราย P/N: รหัสที่อยู่ทั้งสองรุ่น คิดยอดตาม BOM ครบทุกใบ',
+     la.byPo.length === 2 && la.need === 40 && la.usage === 2, JSON.stringify(la));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
