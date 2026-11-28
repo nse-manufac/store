@@ -1957,7 +1957,7 @@ console.log('\n=== ST. short: ยกเลิกเรื่อง / ไม่�
   ok('จอ: ปุ่มยกเลิกเรื่องในตาราง short · ไม่ติดตามในการ์ดคิดได้ · การ์ดยกเลิก/ไม่ติดตาม · กลับมาติดตาม',
      htmlS.includes('@click="fsVoid(r.s)">ยกเลิกเรื่อง</button>') && htmlS.includes('@click="fsSkip(r)">ไม่ติดตาม</button>')
      && appS.includes('...stopCounts(fsStopped.value)') && htmlS.includes("<template v-if=\"isStopSeg(fsSeg)\">") && htmlS.includes('@click="fsRestart(x.s)">กลับมาติดตาม</button>')
-     && /fsStopped = computed\(\(\) => stoppedShorts\(shorts\.value, \{ entity: entity\.value \}\)\)/.test(appS));
+     && /fsStopped = computed\(\(\) => stoppedShorts\(shorts\.value, \{ entity: entity\.value \}\)/.test(appS));
 }
 
 console.log('\n=== ST2. คู่เดียวกันหยุดสองรอบ — เพดานใช้รอบล่าสุด (ผู้ตรวจ #146 รอบ 6) ===');

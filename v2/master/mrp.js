@@ -494,8 +494,9 @@ export function openPoKeep(rows) {
  *   nLeft / nNeg = จำนวนบรรทัดที่ live / neg · empty = ไม่มีบรรทัด live เลย
  *   PO ที่ไม่รู้ P/N (ยังไม่นำเข้าไฟล์ PO) รวมไว้ใต้ pn = ''
  * ⚠️ ยอดของแต่ละใบมาจาก poStocks ตัวเดียว — ห้ามคิดใหม่ในนี้ ไม่งั้นหน้าจ่ายออกกับหน้านี้บอกคนละเลข
+ *   skip(code) = true → ไม่ขึ้นหน้านี้เลย ทั้งในสูตรและนอกสูตร (รายการหน้ารายรหัส · isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026)
  */
-export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', keepPo = null } = {}) {
+export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', keepPo = null, skip = null } = {}) {
   const catRank = c => { const i = CATEGORIES.indexOf(txt(catOf(c)).toUpperCase()); return i < 0 ? CATEGORIES.length : i; };
   const groups = new Map();
   for (const [po, codes] of stocks) {
@@ -515,7 +516,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     };
     for (const b of (pn && bomRowsOf ? bomRowsOf(pn) : null) || []) {
       const c = txt(b && b.code), u = Number(b && b.usage) || 0;
-      if (!c) continue;
+      if (!c || (skip && skip(c))) continue;
       const l = line(c, true);
       if (l.usage === null) l.usage = 0;
       if (u > 0 && !(l.usage > 0)) l.usage = u;   // บรรทัดแรกที่ใช้ > 0 แบบ mrpRows
@@ -531,7 +532,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
       l.byPo.push({ po: p.po, date: p.date, order: p.order, ...(s || zero) });
     }
     for (const p of list) for (const [code, s] of p.codes) {
-      if (bomCodes.has(code)) continue;
+      if (bomCodes.has(code) || (skip && skip(code))) continue;
       const l = line(code, false);
       for (const k of ['recv', 'sendback', 'issued', 'bal']) l[k] = round5(l[k] + s[k]);
       l.byPo.push({ po: p.po, date: p.date, order: p.order, ...s });
@@ -722,18 +723,13 @@ export function codePnGroups(rows) {
 /**
  * ตัวเลขของกล่องจ่ายหน้ารายรหัส (เจ้าของสั่ง 28 พ.ย. 2026) — เคมีจ่ายเป็นขวด ยังไม่รู้ว่าขวดละกี่ KG พนักงานใส่ KG ตามประมาณ
  *   จึง **ไม่บล็อก** จ่ายเกินคงเหลือ PO / เกินยอดคงคลังรวม (ข้อยกเว้นของ A4) และไม่คุม BOM — เตือนอย่างเดียว ให้เห็นยอดรวมไว้คุมของจริง
- *   p = แถวของ PO ที่เลือก ({ bal }) · total = ยอดคงคลังรวมของรหัส (balances) · qty = จำนวนที่จะจ่าย
- *   hold = ยอดที่ต้องเก็บไว้คืน Delta ของรหัสนี้ (codeReturnHold) — จ่ายจนคงคลังเหลือน้อยกว่านี้ = กินของที่ต้องคืน (เตือน ไม่บล็อก)
- * คืน { qty, poAfter, totalAfter, overPo, overTotal, free, holdShort, ok } · ok = qty > 0 อย่างเดียว
- *   free = จ่ายได้โดยไม่กินของคืน (ไม่ต่ำกว่า 0) · holdShort = ของคืนจะขาดเท่านี้หลังจ่าย (0 = ไม่ขาด)
+ *   total = ยอดคงคลังรวมของรหัส (balances) · qty = จำนวนที่จะจ่าย · ส่วนที่เกินคงเหลือ PO แบ่งไปใบอื่นที่ fifoSplit
+ * คืน { qty, totalAfter, overTotal, ok } · ok = qty > 0 อย่างเดียว
+ *   (เดิมมีคำเตือนกินของที่ต้องคืน Delta — เจ้าของสั่งเอาออก 28 พ.ย. 2026 เพราะไม่ไล่ over ของกลุ่มนี้แล้ว)
  */
-export function codeIssueCheck(p, total, qty, hold = 0) {
-  const q = round5(Number(qty) || 0);
-  const bal = round5(Number(p && p.bal) || 0), tot = round5(Number(total) || 0), h = round5(Math.max(0, Number(hold) || 0));
-  const totalAfter = round5(tot - q);
-  return { qty: q, poAfter: round5(bal - q), totalAfter, overPo: q > bal, overTotal: q > tot,
-           free: round5(Math.max(0, tot - h)), holdShort: q > 0 ? round5(Math.max(0, h - totalAfter)) : 0,
-           ok: q > 0 };
+export function codeIssueCheck(total, qty) {
+  const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
+  return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
 }
 
 /**
@@ -763,36 +759,19 @@ export function fifoSplit(rows, sel, qty) {
 }
 
 /**
- * ของเกิน BOM ที่ยังไม่คืน Delta ของรหัสหนึ่ง — ต้องเก็บไว้ ไม่งั้นสุดท้ายไม่มีของคืน (เจ้าของสั่ง 28 พ.ย. 2026)
- *   หน้ารายรหัสจ่ายไม่คุม BOM (เคมีจ่ายเป็นขวด) จึงหยิบของเกินไปใช้ได้ — กล่องจ่ายเตือนเมื่อจ่ายจนเหลือน้อยกว่ายอดนี้
- *   overRows = overAll(..., { min: -Infinity }) (master/follow.js · เกิน = รับ − คืน Delta แล้ว − ตาม BOM ต่อ PO) · ไม่คิดใหม่ในนี้
- *   isStopped = overSettled(follows) — เรื่อง over ที่ยกเลิก / ไม่ติดตามแล้ว ตัดสินแล้วว่าไม่คืน ไม่นับ
- * คืน { pos: [{ po, pn, over }], total, unknown } · unknown = จำนวน PO ของรหัสนี้ที่คิดของเกินไม่ได้ (ไม่รู้ P/N / จำนวนสั่ง / ไม่อยู่ในสูตร)
- */
-export function codeReturnHold(overRows, code, isStopped = () => false) {
-  const c = txt(code).toUpperCase(), pos = [];
-  let total = 0, unknown = 0;
-  if (!c) return { pos, total, unknown };
-  for (const r of overRows || []) {
-    if (!r || txt(r.code).toUpperCase() !== c) continue;
-    if (r.why) { unknown++; continue; }
-    if (!(Number(r.over) > 0) || isStopped(r.po, r.code, r.over)) continue;
-    pos.push({ po: r.po, pn: txt(r.pn), over: round5(Number(r.over)) });
-    total = round5(total + Number(r.over));
-  }
-  return { pos, total, unknown };
-}
-
-/**
  * รายการที่หน้ายอดคงคลัง "รายรหัส" แสดง และจ่ายจากยอดรวมได้ (เจ้าของสั่ง 28 พ.ย. 2026 — แทนเคมี + METAL PART ของ 25 พ.ย.)
  *   หมวด CHEMICAL ทั้งหมด + ชื่อมีคำ TERMINAL หรือ SOLDER (ไม่ว่าอยู่หมวดไหน — ทะเบียนไม่มีหมวดสองตัวนี้แยก
  *   terminal อยู่ใน METAL PART ปนกับ STRIP / CLIP / PIN · solder wire ถูกจัดเป็น WIRE หรือ CHEMICAL)
  *   หน้าคำต้องไม่ใช่ตัวอักษรอังกฤษ — ตัวเลข / สัญลักษณ์ / ไทยติดหน้าได้ (0.3TERMINAL · SN-SOLDER นับ · XTERMINAL ไม่นับ · เจ้าของสั่ง 28 พ.ย. 2026)
  *   ท้ายคำไม่บังคับ (TERMINALS · SOLDERING นับ) · METAL PART ตัวอื่นไปดูราย P/N
+ *   + หมวด TUBE · TAPE (ตามหมวดในทะเบียนเท่านั้น ไม่ดูคำในชื่อ · เจ้าของสั่ง 28 พ.ย. 2026)
+ * รายการกลุ่มนี้ (มูลค่าต่ำ · เศษเยอะ) ไม่ขึ้นหน้าราย P/N และไม่ขึ้นเรื่อง short / over (เจ้าของสั่ง 28 พ.ย. 2026)
+ *   — แก้กลุ่มนี้ที่นี่ที่เดียว ทุกหน้าที่ซ่อน / แสดงตามกลุ่มนี้อ่านจากฟังก์ชันนี้
  */
+const POOL_CATS = ['CHEMICAL', 'TUBE', 'TAPE'];
 const POOL_WORDS = ['TERMINAL', 'SOLDER'];
 export function isPoolItem(category, desc) {
-  if (txt(category).toUpperCase() === 'CHEMICAL') return true;
+  if (POOL_CATS.includes(txt(category).toUpperCase())) return true;
   const d = txt(desc).toUpperCase();
   return POOL_WORDS.some(w => new RegExp('(?:^|[^A-Z])' + w).test(d));
 }

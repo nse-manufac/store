@@ -779,24 +779,15 @@ console.log('\n=== จ่ายออกจากหน้ายอดคงค�
   ok('ไม่มีใบ = []', codePnGroups([]).length === 0 && codePnGroups(null).length === 0);
   // หน้ารายรหัส: จ่ายเกินได้ เตือนอย่างเดียว (เจ้าของสั่ง 28 พ.ย. 2026)
   const { codeIssueCheck } = await import('../v2/master/mrp.js');
-  const k = codeIssueCheck({ bal: 0.3 }, 0.65, 0.5);
-  ok('จ่ายเกินคงเหลือ PO ได้ (ไม่บล็อก) · บอกคงเหลือ PO / ยอดรวมหลังจ่าย', k.ok && k.overPo && !k.overTotal && k.poAfter === -0.2 && k.totalAfter === 0.15);
+  const k = codeIssueCheck(0.65, 0.5);
+  ok('จ่ายได้ไม่บล็อก · บอกยอดรวมหลังจ่าย', k.ok && !k.overTotal && k.totalAfter === 0.15);
   ok('จ่ายเกินยอดคงคลังรวมก็ได้ แต่ธงเตือนขึ้น · 0 / ว่าง / ติดลบ ไม่ผ่าน',
-     codeIssueCheck({ bal: 0 }, 0.2, 1).ok && codeIssueCheck({ bal: 0 }, 0.2, 1).overTotal && codeIssueCheck({ bal: 0 }, 0.2, 1).totalAfter === -0.8
-     && [0, null, '', -1].every(x => !codeIssueCheck({ bal: 1 }, 1, x).ok));
-  // ของเกิน BOM ที่ต้องเก็บไว้คืน Delta — เตือนเมื่อจ่ายจนกินของคืน (เจ้าของสั่ง 28 พ.ย. 2026)
-  const { codeReturnHold } = await import('../v2/master/mrp.js');
-  const ov = [{ po: 'A', pn: 'P1', code: 'ch1', over: 0.4 }, { po: 'B', pn: 'P1', code: 'CH1', over: -0.2 },
-              { po: 'C', pn: '', code: 'CH1', why: 'ยังไม่รู้ P/N ของใบนี้' }, { po: 'D', pn: 'P2', code: 'CH1', over: 0.2 },
-              { po: 'E', pn: 'P2', code: 'CH1', over: 0.15 }, { po: 'F', pn: 'P3', code: 'OTHER', over: 9 }];
-  const hd = codeReturnHold(ov, 'CH1', po => po === 'D');
-  ok('ยอดต้องเก็บไว้คืน = รวมของเกินที่ยังไม่คืนของรหัสนี้ · ไม่นับใบที่คืนเกินแล้ว (ติดลบ) / ไม่ติดตามแล้ว / รหัสอื่น · นับใบที่คิดไม่ได้แยก',
-     hd.total === 0.55 && hd.pos.map(p => p.po).join() === 'A,E' && hd.unknown === 1, JSON.stringify(hd));
-  ok('รหัสว่าง / ไม่มีของเกิน = 0', codeReturnHold(ov, '').total === 0 && codeReturnHold([], 'CH1').total === 0);
-  const h1 = codeIssueCheck({ bal: 0.3 }, 0.95, 0.5, 0.6);
-  ok('จ่ายจนคงคลังเหลือน้อยกว่าที่ต้องคืน = holdShort บอกยอดของคืนที่จะขาด · free = จ่ายได้โดยไม่กินของคืน · ยังบันทึกได้',
-     h1.ok && h1.free === 0.35 && h1.holdShort === 0.15 && codeIssueCheck({ bal: 1 }, 0.95, 0.3, 0.6).holdShort === 0
-     && codeIssueCheck({ bal: 1 }, 0.95, 0.3).free === 0.95 && codeIssueCheck({ bal: 1 }, 0.2, 0.1, 0.6).free === 0);
+     codeIssueCheck(0.2, 1).ok && codeIssueCheck(0.2, 1).overTotal && codeIssueCheck(0.2, 1).totalAfter === -0.8
+     && [0, null, '', -1].every(x => !codeIssueCheck(1, x).ok));
+  // คำเตือนของคืน Delta ถูกเอาออก (เจ้าของสั่ง 28 พ.ย. 2026 — ไม่ไล่ over ของรายการหน้ารายรหัสแล้ว)
+  const mrpMod = await import('../v2/master/mrp.js');
+  ok('ไม่มีตัวคิดของคืน Delta ของหน้ารายรหัสแล้ว (codeReturnHold · free · holdShort)',
+     mrpMod.codeReturnHold === undefined && !('holdShort' in codeIssueCheck(1, 1)) && !('free' in codeIssueCheck(1, 1)));
   ok('codePoRows all: รวมใบที่ของหมด / ติดลบด้วย', codePoRows(stocks, 'CH1', po => head[po] || null, { all: true }).map(r => r.po).join()
      === 'PO-ZERO,PO-NEG,PO-OLD,PO-NEW,PO-NOHEAD');
   // แบ่งยอดลงหลาย PO ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026)
@@ -826,7 +817,7 @@ console.log('\n=== จ่ายออกจากหน้ายอดคงค�
      && /@click="ciIssSave"\s*:disabled="!ciIssChk \|\| !ciIssChk\.ok \|\| !ciIss\.person \|\| !ciIss\.requester \|\| !ciIss\.date \|\| ciIss\.busy"/.test(html));
   ok('app.js: PO มาจาก codePoRows(poStocks(...), { all }) · ตัวเลข = codeIssueCheck กับยอดคงคลังรวม · แบ่งยอดด้วย fifoSplit แล้วบันทึกผ่าน postPoIssues (P/N ของใบที่เลือก)',
      /codePoRows\(ciStocks\.value, ciIss\.code, poIdx\.value, \{ all: ciIss\.all \}\)/.test(app) && /poStocks\(entries\.value, entity\.value\)/.test(app)
-     && /codeIssueCheck\(ciIssRow\.value, ciIssTotal\.value, ciIss\.qty, ciIssHold\.value\.total\)/.test(app)
+     && /codeIssueCheck\(ciIssTotal\.value, ciIss\.qty\)/.test(app)
      && /bookBalances\.value\.get\(ciIss\.code\)/.test(app)
      && /if \(ciIss\.busy \|\| !c \|\| !c\.ok \|\| !r \|\| !ciIss\.person \|\| !ciIss\.requester \|\| !ciIss\.date \|\| futureBlocked\(ciIss\.date\)\) return;/.test(app)
      // บันทึกแล้วกล่องไม่ปิด จ่ายต่อ PO อื่นได้ — ล้างแค่ PO กับจำนวน (เจ้าของสั่ง 28 พ.ย. 2026)
@@ -837,13 +828,11 @@ console.log('\n=== จ่ายออกจากหน้ายอดคงค�
   // เคมีจ่ายเป็นขวด — ไม่บล็อกจ่ายเกิน (A4 ข้อยกเว้น · เจ้าของสั่ง 28 พ.ย. 2026) แต่ต้องเห็นยอดรวมและคำเตือน
   ok('จอ: จ่ายเกินคงเหลือ PO / ยอดรวมไม่ทำให้ปุ่มบันทึกปิด · เตือนสีเหลือง · โชว์คงคลังรวม · ติ๊กแสดง PO ที่ของหมดได้',
      !/ciIssChk\.overPo[^"]*"[^>]*disabled|:disabled="[^"]*overPo/.test(html) && !html.includes('ciIssChk.overRecv')
-     && /:class="ciIssShort > 0 \|\| ciIssChk\.overTotal \|\| ciIssChk\.holdShort > 0 \? 'warn' : 'ok'"/.test(html) && /<div v-for="s in ciIssSplit"/.test(html)
+     && /:class="ciIssShort > 0 \|\| ciIssChk\.overTotal \? 'warn' : 'ok'"/.test(html) && /<div v-for="s in ciIssSplit"/.test(html)
      && html.includes('data-ciiss-total>{{ mrpNum(ciIssTotal) }}') && html.includes('v-model="ciIss.all"'));
-  ok('จอ: กล่องจ่ายโชว์ยอดต้องเก็บไว้คืน Delta · คอลัมน์เกิน BOM รอคืนราย PO · เตือนเมื่อกินของคืน (ไม่บล็อก)',
-     /codeReturnHold\(foCalc0\.value, ciIss\.code, overSettled\(shorts\.value\)\)/.test(app)
-     && /codeIssueCheck\(ciIssRow\.value, ciIssTotal\.value, ciIss\.qty, ciIssHold\.value\.total\)/.test(app)
-     && html.includes('data-ciiss-hold') && html.includes('<th class="r">เกิน BOM รอคืน</th>') && html.includes('data-ciiss-holdwarn')
-     && !/:disabled="[^"]*holdShort/.test(html));
+  ok('จอ: กล่องจ่ายไม่มีของคืน Delta แล้ว — ไม่มียอดต้องเก็บไว้คืน · คอลัมน์เกิน BOM รอคืน · คำเตือนกินของคืน (เจ้าของสั่ง 28 พ.ย. 2026)',
+     !/codeReturnHold|ciIssHold|ciHoldOf/.test(app + html) && !html.includes('data-ciiss-hold') && !html.includes('เกิน BOM รอคืน')
+     && !html.includes('holdShort'));
 }
 
 console.log('\n=== ยอดคงคลังราย P/N — ค้นรหัสแล้วกางเฉพาะบรรทัดนั้น (เจ้าของขอ 28 พ.ย. 2026) ===');
@@ -884,13 +873,53 @@ console.log('\n=== หน้ายอดคงคลังรายรหัส:
   ok('หน้ารายรหัส: ตัวเลข / สัญลักษณ์ติดหน้าคำก็นับ (0.3TERMINAL · 1SOLDER · SN-SOLDER) · ตัวอักษรอังกฤษติดหน้าไม่นับ (เจ้าของสั่ง 28 พ.ย. 2026)',
      isPoolItem('METAL PART', 'STRIP 0.3TERMINAL') && isPoolItem('OTHER', '1SOLDER BAR') && isPoolItem('OTHER', 'SN-SOLDER')
      && !isPoolItem('OTHER', 'XTERMINAL') && !isPoolItem('OTHER', 'RESOLDERED'));
+  ok('หน้ารายรหัส: หมวด TUBE · TAPE ขึ้นด้วย (ตามหมวดในทะเบียนเท่านั้น · เจ้าของสั่ง 28 พ.ย. 2026)',
+     isPoolItem('TUBE', 'TUBE PTFE 0.71') && isPoolItem('tape', 'TAPE PLE 3mm') && isPoolItem('TAPE', '')
+     && !isPoolItem('INSULATOR', 'MYLAR TAPE 10mm') && !isPoolItem('OTHER', 'HEAT SHRINK TUBE'));
   ok('หน้ารายรหัส: METAL PART ตัวอื่น / หมวดอื่นไม่ขึ้น',
      !isPoolItem('METAL PART', 'STRIP CU 0.3') && !isPoolItem('METAL PART', 'CLIP') && !isPoolItem('WIRE', 'WIRE 0.35 UEW')
      && !isPoolItem('OTHER', 'XTERMINAL') && !isPoolItem('', ''));
   const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
-  ok('หน้ารายรหัสกรองด้วย isPoolItem (เคมี · TERMINAL · SOLDER) แทนเคมี + METAL PART',
-     /isPoolItem\(r\.category, r\.desc\)/.test(app) && !/r\.category === 'METAL PART'/.test(app) && html.includes('เฉพาะเคมี · TERMINAL · SOLDER'));
+  ok('หน้ารายรหัสกรองด้วย isPoolItem (เคมี · TERMINAL · SOLDER · TUBE · TAPE) แทนเคมี + METAL PART',
+     /isPoolItem\(r\.category, r\.desc\)/.test(app) && !/r\.category === 'METAL PART'/.test(app) && html.includes('เฉพาะเคมี · TERMINAL · SOLDER · TUBE · TAPE'));
+}
+
+console.log('\n=== รายการหน้ารายรหัสไม่ขึ้นหน้าราย P/N และเรื่อง short / over (เจ้าของสั่ง 28 พ.ย. 2026) ===');
+{
+  const { stockPnRows: spr } = await import('../v2/master/mrp.js');
+  const S2 = (recv, issued) => ({ recv, sendback: 0, issued, bal: recv - issued });
+  const st2 = new Map([['PO1', new Map([['CORE1', S2(10, 4)], ['CHEM1', S2(1, 0.4)], ['XTRA', S2(3, 0)]])]]);
+  const head2 = () => ({ pn: 'PN1', order: 5, date: '2026-11-01' });
+  const bom2 = () => [{ code: 'CORE1', usage: 2 }, { code: 'CHEM1', usage: 0.1 }];
+  const skip = c => c === 'CHEM1';
+  const a2 = spr(st2, { headerOf: head2, bomRowsOf: bom2 })[0], b2 = spr(st2, { headerOf: head2, bomRowsOf: bom2, skip })[0];
+  ok('stockPnRows skip: รหัสที่ skip ไม่ขึ้นทั้งในสูตรและนอกสูตร · รหัสอื่นยอดเท่าเดิม',
+     a2.lines.some(l => l.code === 'CHEM1') && !b2.lines.some(l => l.code === 'CHEM1')
+     && b2.lines.find(l => l.code === 'CORE1').bal === 6 && b2.lines.some(l => l.code === 'XTRA') && b2.nLeft === a2.nLeft - 1);
+  ok('stockPnRows skip: P/N ที่เหลือแต่รายการที่ skip = ว่าง (ซ่อนทั้ง P/N)',
+     spr(new Map([['PO1', new Map([['CHEM1', S2(1, 0)]])]]), { headerOf: head2, bomRowsOf: () => [{ code: 'CHEM1', usage: 0.1 }], skip })[0].empty);
+  const app = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('app.js: isPoolCode อ่านหมวด + ชื่อจากทะเบียน (isPoolItem) · หน้าราย P/N ส่ง skip: isPoolCode',
+     /const isPoolCode = c => \{ const m = matOf\(c\); return !!m && isPoolItem\(m\.category, m\.description\); \};/.test(app)
+     && /bpOpenPos\.value, skip: isPoolCode \}\)/.test(app));
+  // ทุกทางที่หน้า short / over อ่าน — ตาราง · การ์ดคิดได้ · หยุดติดตาม · เรื่องซ้ำ · ตัวเลขปุ่ม · หน้าแรก · ไม่มีนิติบุคคล
+  const need = ['openFollow(shorts.value, { kind: \'short\', entity: entity.value }).filter(s => !isPoolCode(s.code))',
+    "(r.st === 'done') === fsShowDone.value && !isPoolCode(r.s.code)", "(r.st === 'done') === foShowDone.value && !isPoolCode(r.s.code)",
+    'tolOf: fracTolAt }).filter(r => !isPoolCode(r.code))', 'min: -Infinity })\n          .filter(r => !isPoolCode(r.code))',
+    'stoppedShorts(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code))',
+    'stoppedOvers(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code))',
+    "dupFollows(shorts.value, { kind: 'short', entity: entity.value }).filter(d => !isPoolCode(d.row.code))",
+    "dupFollows(shorts.value, { kind: 'over', entity: entity.value }).filter(d => !isPoolCode(d.row.code))",
+    'const shortsShown = computed(() => shorts.value.filter(s => !isPoolCode(s.code)));',
+    "followCounts(shortsShown.value, { kind: 'short'", "followCounts(shortsShown.value, { kind: 'over'",
+    "orphanFollow(shorts.value, { kind: 'short' }).filter(s => !isPoolCode(s.code))"];
+  const miss = need.filter(x => !app.replace(/\r\n/g, '\n').includes(x));
+  ok('app.js: หน้า short / over ซ่อนรายการหน้ารายรหัสทุกทาง (ตาราง · คิดได้ · หยุดติดตาม · ซ้ำ · ตัวเลขปุ่ม · หน้าแรก)', miss.length === 0, miss.join(' | '));
+  ok('app.js: นำเข้า Mat Follow up ข้ามรายการหน้ารายรหัสแล้วบอกในตารางแถวที่ข้าม · ฟอร์มคีย์เรื่องเองปฏิเสธพร้อมบอกเหตุ',
+     /planMatFollow\(rows\.filter\(r => !isPoolCode\(r\.code\)\)/.test(app) && /skipped\.push\(\.\.\.poolRows\.map/.test(app)
+     && /async function fuSave\(\) \{\s*\/\/[^\n]*\n\s*if \(isPoolCode\(fu\.code\)\) \{ flash\(/.test(app));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
