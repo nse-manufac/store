@@ -918,8 +918,38 @@ console.log('\n=== รายการหน้ารายรหัสไม่�
   const miss = need.filter(x => !app.replace(/\r\n/g, '\n').includes(x));
   ok('app.js: หน้า short / over ซ่อนรายการหน้ารายรหัสทุกทาง (ตาราง · คิดได้ · หยุดติดตาม · ซ้ำ · ตัวเลขปุ่ม · หน้าแรก)', miss.length === 0, miss.join(' | '));
   ok('app.js: นำเข้า Mat Follow up ข้ามรายการหน้ารายรหัสแล้วบอกในตารางแถวที่ข้าม · ฟอร์มคีย์เรื่องเองปฏิเสธพร้อมบอกเหตุ',
-     /planMatFollow\(rows\.filter\(r => !isPoolCode\(r\.code\)\)/.test(app) && /skipped\.push\(\.\.\.poolRows\.map/.test(app)
+     /planMatFollow\(rows, shorts\.value,\s*\{ by: fsBy\.value, now: new Date\(\)\.toISOString\(\), skip: isPoolCode \}\)/.test(app)
+     && /skipped\.push\(\.\.\.poolRows\.map/.test(app)
      && /async function fuSave\(\) \{\s*\/\/[^\n]*\n\s*if \(isPoolCode\(fu\.code\)\) \{ flash\(/.test(app));
+
+  /* ⚠️ ซ่อนแถวจากไฟล์อย่างเดียวไม่พอ — planMatFollow คิด gone จาก "เรื่องที่ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้"
+   * ถ้าเราถอดแถวออกเองแล้วไม่กรอง gone ด้วย เรื่องเก่าของรหัสกลุ่มนี้จะโผล่ในกล่องเหลือง
+   * ว่า Delta ไม่แจ้งมาแล้วทุกรอบที่นำเข้าไฟล์ และคนคีย์ตามไปดูไม่ได้เพราะถูกซ่อนไปแล้ว (ผู้ตรวจ #215 ข้อ 1) */
+  const { planMatFollow } = await import('../v2/master/matfollow.js');
+  const EP = 'TUE-P', PP = 'TM9000P001', PQ = 'TM9000P002', PR = 'TM9000P003';
+  const fRow = { entity: EP, kind: 'short', po: PP, code: 'CORE9', part_no: 'PN-P', qty: 2,
+                 date: '2026-11-20', note: '', order: 10, actual: 8, sheet: 'P-M5', line: 3 };
+  const fPool = { ...fRow, po: PQ, code: 'CHEM9' };          // แถวของกลุ่มนี้ที่ปนมาในไฟล์
+  const openIn = c => makeFollow({ kind: 'short', entity: EP, code: c, po: PR, type: 'ขาด', qty: 5 });
+  const oPool = openIn('CHEM9'), oCore = openIn('CORE9');
+  const poolCode = c => String(c).toUpperCase().startsWith('CHEM');
+  const raw = planMatFollow([fRow, fPool], [oPool, oCore], {});
+  const hid = planMatFollow([fRow, fPool], [oPool, oCore], { skip: poolCode });
+  ok('ไม่ส่ง skip = เหมือนเดิมทุกอย่าง (เรื่องเก่าทั้งสองใบขึ้นว่าหายจากไฟล์ · แถวในไฟล์สร้างครบ)',
+     raw.gone.map(g => g.cur.code).sort().join() === 'CHEM9,CORE9' && raw.create.length === 2,
+     JSON.stringify({ gone: raw.gone.map(g => g.cur.code), create: raw.create.length }));
+  ok('ส่ง skip: เรื่องเก่าของรหัสกลุ่มนี้ไม่โผล่ในกล่อง "ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้" · รหัสอื่นยังโผล่เหมือนเดิม',
+     hid.gone.length === 1 && hid.gone[0].cur.code === 'CORE9' && hid.gone[0].cur.id === oCore.id,
+     JSON.stringify(hid.gone.map(g => g.cur.code)));
+  ok('ส่ง skip: แถวของกลุ่มนี้ในไฟล์ไม่ตั้งเรื่องใหม่ · แถวรหัสอื่นยังตั้งตามปกติ',
+     hid.create.length === 1 && hid.create[0].rec.code === 'CORE9' && hid.create[0].rec.po === PP,
+     JSON.stringify(hid.create.map(c => c.rec.code)));
+  // เรื่องที่สร้างใหม่มี id กับ created_at ที่สุ่ม/ตามเวลาจริง — ตรึง now แล้วลบ id ก่อนเทียบ
+  const AT = '2026-11-28T03:00:00.000Z';
+  const shape = o => JSON.stringify(planMatFollow([fRow, fPool], [oPool, oCore], { now: AT, ...o }),
+                                    (k, v) => (k === 'id' ? '' : v));
+  ok('ส่ง skip ที่ไม่ตรงรหัสไหนเลย = ผลเท่ากับไม่ส่ง skip (ไม่มี regression กับหมวดอื่น)',
+     shape({ skip: () => false }) === shape({}) && shape({ skip: null }) === shape({}));
 }
 
 console.log('\n=== M-pool. แท็บ MRP: รายการหน้ารายรหัสไม่นับ Short / Over (เจ้าของสั่ง 28 พ.ย. 2026) ===');

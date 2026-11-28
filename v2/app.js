@@ -3658,8 +3658,9 @@ createApp({
         const poolRows = rows.filter(r => isPoolCode(r.code));
         skipped.push(...poolRows.map(r => ({ sheet: r.sheet, line: r.line, po: r.po,
           why: `${r.code} เป็นรายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE) — ไม่ติดตาม short` })));
-        const plan = planMatFollow(rows.filter(r => !isPoolCode(r.code)), shorts.value,
-                                   { by: fsBy.value, now: new Date().toISOString() });
+        // skip กรองทั้งแถวจากไฟล์ และกล่อง "ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้" (ผู้ตรวจ #215 ข้อ 1)
+        const plan = planMatFollow(rows, shorts.value,
+                                   { by: fsBy.value, now: new Date().toISOString(), skip: isPoolCode });
         /* ⚠️ หยิบไฟล์ผิดใบที่มีหลายพันแถวเกิดขึ้นได้ · วาดทุกแถวแล้วจอค้างตอนวาด
          * ตัดเท่าหน้านำเข้า PO/Kit ที่มีอยู่ แล้วบอกว่าแสดงกี่จากกี่ (ผู้ตรวจ #96 ข้อ 2) */
         const cut = list => list.slice(0, SHOW_MAX);
