@@ -933,7 +933,7 @@ console.log('\n=== M-pool. แท็บ MRP: รายการหน้าร�
   ok('รหัสนอกสูตรที่เป็นรายการหน้ารายรหัส ไม่นับ Over · รหัสอื่นนับเหมือนเดิม (A เกิน = Over)',
      line('TM0001H963', X, pr).state === 'pool' && pat('TM0001H963').nOver === 1 && line('TM0001H963', A, pr).state === 'over');
   ok('ไม่ส่ง pool = เหมือนเดิมทุกใบ', run().map(r => r.state).join() === rows.map(r => r.state).join());
-  ok('ป้ายบรรทัด pool = "รายรหัส · ไม่ติดตาม" สีจาง', mrpLineLabel({ state: 'pool', diff: -1 }).join() === 'รายรหัส · ไม่ติดตาม,mute');
+  ok('บรรทัด pool ไม่มีป้ายสถานะ (ช่องว่าง · ประหยัดที่จอ)', mrpLineLabel({ state: 'pool', diff: -1 })[0] === '');
   const appP = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('app.js: แท็บ MRP ส่ง pool: isPoolCode', /tolOf: fracTolAt,\s*pool: isPoolCode \}\)/.test(appP));
 }

@@ -410,7 +410,7 @@ export function mrpLineLabel(l) {
   if (l.state === 'oskip') return ['เกิน ' + mrpNum(l.diff) + ' · จบเรื่องแล้ว', 'mute'];
   if (l.state === 'extra') return ['ไม่อยู่ใน BOM · Over ' + mrpNum(l.have), 'warn'];
   if (l.state === 'zero') return ['BOM ใช้ 0 · Over ' + mrpNum(l.have), 'warn'];
-  if (l.state === 'pool') return ['รายรหัส · ไม่ติดตาม', 'mute'];
+  // pool (รายการหน้ารายรหัส) = ช่องสถานะว่าง ไม่ต้องมีป้าย ประหยัดที่จอ (เจ้าของสั่ง 28 พ.ย. 2026) — ตกไปบรรทัดล่างสุดเอง
   return ['', 'mute'];
 }
 
