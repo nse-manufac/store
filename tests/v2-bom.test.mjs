@@ -473,5 +473,37 @@ console.log('\n=== V. BOM หลายรุ่น — PO ใช้สูตร�
      la.byPo.length === 2 && la.need === 40 && la.usage === 2, JSON.stringify(la));
 }
 
+console.log('\n=== V-perf. ตัวเลือกรุ่นที่ template เรียกทุกรอบวาดจอ ต้องถามดัชนี (ผู้ตรวจ #216) ===');
+{
+  const { bomIndex, bomVerId } = await import('../v2/master/bom.js');
+  const { bomExpect } = await import('../v2/master/weekly.js');
+  const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const A = '9100000701', B = '9100000702', C = '9100000703';
+  const leg = (code, usage, vf) => ({ id: bomId('PN-V', code), pn: 'PN-V', code, usage, valid_from: vf });
+  const ver = (code, usage, vf, x = {}) => ({ id: bomVerId('PN-V', vf, code), pn: 'PN-V', code, usage, valid_from: vf, ...x });
+
+  // ⚠️ poSince ถูกเรียกจาก template หน้ารับเข้ารวมรายสัปดาห์ทุกแถวทุกรอบวาดจอ (3 ครั้งต่อแถว)
+  //    poHeader กรองแล้วเรียงทั้งรายการ PO ทุกครั้ง — วัด 28 พ.ย. 2026: 0.1 ms → 120 ms ต่อรอบ
+  ok('poSince ถาม poIdx (ดัชนีทำครั้งเดียว) ไม่ใช่ poHeader ที่กรองทั้งรายการ PO ทุกครั้ง',
+     /const poSince = po => \(poIdx\.value\(po\) \|\| \{\}\)\.since \|\| ''/.test(app)
+     && !/const poSince = [^\n]*poHeader\(/.test(app));
+  ok('wkBomOf ถาม bomIdx.rowsOf ไม่ใช่ activeBomRowsOf ที่กรองทั้งตาราง BOM ทุกครั้ง',
+     /const wkBomOf = l => bomExpect\(bomIdx\.value\.rowsOf\(l\.pn, poSince\(l\.po\)\), l\.pn, l\.code, l\.orderQty\)/.test(app)
+     && !/const wkBomOf = [^\n]*activeBomRowsOf\(/.test(app));
+
+  // สลับไปใช้ดัชนีแล้วเลขบนจอต้องเท่าเดิมทุกเคส (รวมรหัสนอกสูตร · ไม่รู้จำนวนสั่ง · P/N ไม่มีสูตร)
+  const rows = [leg(A, 2, '2026-09-15'), leg(B, 0.5, '2026-09-15'),
+                ver(A, 2, '2026-11-20'), ver(B, 0.5, '2026-11-20'), ver(C, 1, '2026-11-20'),
+                ver('9100000799', 9, '2026-11-20', { deleted: true })];
+  const ixp = bomIndex(rows);
+  const cases = [];
+  for (const pn of ['PN-V', 'PN-ไม่มี', '']) for (const code of [A, B, C, '9999999999'])
+    for (const d of ['', '2026-11-10', '2026-11-20', '2099-01-01']) for (const q of [null, 0, 10, 7.5]) cases.push([pn, code, d, q]);
+  const diff = cases.filter(([pn, code, d, q]) =>
+    bomExpect(ixp.rowsOf(pn, d), pn, code, q) !== bomExpect(activeBomRowsOf(rows, pn, d), pn, code, q));
+  ok(`ยอดตามสูตรของหน้ารับเข้ารวมรายสัปดาห์: ถามดัชนี = ถามแบบกรองทั้งตาราง (${cases.length} เคส)`,
+     diff.length === 0, JSON.stringify(diff.slice(0, 3)));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

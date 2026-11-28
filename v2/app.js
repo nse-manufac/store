@@ -1119,7 +1119,9 @@ createApp({
 
     // บรรทัดสูตรของ P/N บนหัวใบ — ใช้ทั้งตอนกางรายการและตอนพนักงานคีย์รหัสเอง
     // รุ่นสูตรตามวันที่ของ PO บนหัวใบ (bom.js versionAt) — PO ที่ออกก่อนแก้สูตรใช้สูตรเดิม
-    const poSince = po => (poHeader(pos.value, po) || {}).since || '';
+    // ⚠️ ถาม poIdx (ดัชนี) ไม่ใช่ poHeader — poHeader กรองแล้วเรียงทั้งรายการ PO ทุกครั้งที่ถาม
+    //    ตัวนี้ถูกเรียกจาก template ทุกแถวทุกรอบวาดจอ (หน้ารับเข้ารวมรายสัปดาห์) จะช้าเป็นสิบ ๆ เท่า (ผู้ตรวจ #216)
+    const poSince = po => (poIdx.value(po) || {}).since || '';
     const inBomRows = computed(() => inH.pn ? activeBomRowsOf(bom.value, inH.pn, poSince(inH.po)) : []);
 
     /**
@@ -2398,7 +2400,9 @@ createApp({
       } finally { wkBusy.value = false; }
     }
 
-    const wkBomOf = l => bomExpect(activeBomRowsOf(bom.value, l.pn, poSince(l.po)), l.pn, l.code, l.orderQty);
+    // ⚠️ ถาม bomIdx.rowsOf (ดัชนี) ไม่ใช่ activeBomRowsOf — ตัวนั้นกรองทั้งตาราง BOM ทุกครั้งที่ถาม
+    //    template เรียกตัวนี้ 3 ครั้งต่อแถว และตารางมี v-model ทั้งใบ = พิมพ์ทีละตัวอักษรก็วิ่งใหม่หมด (ผู้ตรวจ #216)
+    const wkBomOf = l => bomExpect(bomIdx.value.rowsOf(l.pn, poSince(l.po)), l.pn, l.code, l.orderQty);
     const wkPctOf = l => pctDiff(l, wkBomOf(l));
 
     const wkCheck = computed(() => checkWeekly(wkLines.value, {
