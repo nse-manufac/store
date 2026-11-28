@@ -35,11 +35,11 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, fifoSplit, codeReturnHold, isPoolItem } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, fifoSplit, isPoolItem } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
-         overAll, overPending, overCutMatch, overSettled, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
+         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
@@ -1798,8 +1798,8 @@ createApp({
 
     const balShown = computed(() => {
       const t = balQ.value.trim().toUpperCase();
-      // รายรหัส = เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026 แทนเคมี + METAL PART) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
-      // ของอื่นดูราย P/N · ออก Bin Card กับรายการที่ควรไปดูยังนับทุกหมวด
+      // รายรหัส = เคมี · TERMINAL · SOLDER · TUBE · TAPE (เจ้าของสั่ง 28 พ.ย. 2026) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
+      // ของอื่นดูราย P/N · กลุ่มนี้ไม่คิด Short / Over (fsCalc กรองออก) → การ์ด Short / Over ราย PO ไม่ขึ้น · ช่อง N / O ในไฟล์ Bin Card เป็น "-"
       const pool = balAll.value.filter(r =>
         (balZero.value || r.qty !== 0) &&
         isPoolItem(r.category, r.desc) &&
@@ -1822,10 +1822,13 @@ createApp({
     const bpKey = (a, b) => a + '|' + b;
     const flip = (o, k) => { o[k] = !o[k]; };
     const bpOpenPos = computed(() => (mrpErr.value ? null : openPoKeep(mrpAll.value)));
+    /* รายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — กฎอยู่ที่ isPoolItem) ไม่ขึ้นหน้าราย P/N และเรื่อง short / over
+     * (เจ้าของสั่ง 28 พ.ย. 2026 — มูลค่าต่ำ เศษเยอะ ไม่คุ้มไล่เคลียร์) · รหัสที่ไม่มีในทะเบียน = ไม่ใช่กลุ่มนี้ (ยังขึ้นตามเดิม) */
+    const isPoolCode = c => { const m = matOf(c); return !!m && isPoolItem(m.category, m.description); };
     const bpAll = computed(() => {
       if (!entity.value) return [];
       return stockPnRows(poStocks(entries.value, entity.value), { headerOf: poIdx.value, bomRowsOf: bomIdx.value.rowsOf, catOf,
-                                                                  keepPo: bpClosed.value ? null : bpOpenPos.value });
+                                                                  keepPo: bpClosed.value ? null : bpOpenPos.value, skip: isPoolCode });
     });
     const bpShown = computed(() => {
       const q = balQ.value.trim().toUpperCase();
@@ -1928,9 +1931,9 @@ createApp({
         bpIss.open = false;
       } catch (err) { flash(err.message, true); }
     }
-    /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
+    /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
      * เคมีจ่ายรวมข้าม PO จึงให้เลือกใบเอง (ใบเก่าขึ้นก่อน · codePoRows) · โชว์ P/N ของใบ แต่ไม่คุมจ่ายสะสมตาม BOM (เจ้าของสั่ง)
-     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — เคมีจ่ายเป็นขวด ยังไม่รู้ขวดละกี่ KG ใส่ KG ตามประมาณ (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
+     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — ของกลุ่มนี้จ่ายตามประมาณ (เคมีเป็นขวด · ที่เหลือมูลค่าต่ำ) ทุกรายการใช้กฎเดียวกัน (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
      *    เตือนสีเหลือง + โชว์ยอดคงคลังรวมไว้คุมของจริง · ตัวเลขอยู่ที่ codeIssueCheck · อ่านจากสมุดทุกครั้งแบบ bpIssRow */
     const ciIss = reactive({ open: false, code: '', po: '', date: '', person: '', requester: '', qty: null, all: false, busy: false, done: [] });
     const ciFold = reactive({});   // P/N ที่กางอยู่ในกล่อง — กาง P/N แล้วเห็น PO ของ P/N นั้น แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026)
@@ -1945,10 +1948,7 @@ createApp({
     const ciIssTotal = computed(() => (ciIss.open ? bookBalances.value.get(ciIss.code) || 0 : 0));   // ยอดคงคลังรวมของรหัส (ทุก PO + ที่ไม่อ้าง PO) — ตัวเดียวกับคอลัมน์คงเหลือ
     const ciIssGroups = computed(() => codePnGroups(ciIssPos.value));
     const ciIssRow = computed(() => ciIssPos.value.find(p => p.po === ciIss.po) || null);
-    // ของเกิน BOM ที่ยังไม่คืน Delta ของรหัสนี้ — ต้องเก็บไว้คืน (เจ้าของสั่ง 28 พ.ย. 2026) · ใช้ของเกินชุดเดียวกับหน้า over (foCalc0)
-    const ciIssHold = computed(() => (ciIss.open ? codeReturnHold(foCalc0.value, ciIss.code, overSettled(shorts.value)) : { pos: [], total: 0, unknown: 0 }));
-    const ciHoldOf = po => (ciIssHold.value.pos.find(p => p.po === po) || {}).over || 0;
-    const ciIssChk = computed(() => (ciIssRow.value ? codeIssueCheck(ciIssRow.value, ciIssTotal.value, ciIss.qty, ciIssHold.value.total) : null));
+    const ciIssChk = computed(() => (ciIssRow.value ? codeIssueCheck(ciIssTotal.value, ciIss.qty) : null));
     // เกินคงเหลือใบที่เลือก → ตัดส่วนที่เกินจากใบอื่นที่ยังมีของ ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026) · จอโชว์ก่อนกดบันทึก
     const ciIssSplit = computed(() => (ciIssChk.value && ciIssChk.value.ok ? fifoSplit(ciIssLive.value, ciIssRow.value, ciIssChk.value.qty) : []));
     // ส่วนที่ของทุก PO รวมกันไม่พอ → ลงใบที่เลือก ใบนั้นติดลบเท่านี้ (0 = ไม่ติดลบ)
@@ -2580,8 +2580,9 @@ createApp({
     }
 
     /* ตัวเลข "ของขาด" บนหน้าแรก — กฎการกรองอยู่ใน master/follow.js ที่เทสถึง */
+    // ⚠️ หนี้: เรื่อง short / over เก่าของรายการหน้ารายรหัสแค่ "ซ่อน" ไว้ ยังค้างในข้อมูล ต้องมาเคลียร์ทีหลัง (เจ้าของสั่ง 28 พ.ย. 2026)
     const openShorts = computed(() =>
-      openFollow(shorts.value, { kind: 'short', entity: entity.value }));
+      openFollow(shorts.value, { kind: 'short', entity: entity.value }).filter(s => !isPoolCode(s.code)));
     const poToday = computed(() => {
       const d = todayLocal();
       return posVisible.value.filter(p => p.date === d);
@@ -2643,7 +2644,7 @@ createApp({
 
     /** แถวที่ยังไม่มีเจ้าของ — ขึ้นแถบเตือนแยก ไม่ปล่อยปนในตาราง
      *  ไม่งั้นคนจะคีย์ยอดของโรงงานตัวเองใส่แถวของโรงงานอื่นโดยไม่รู้ */
-    const fsNoEntity = computed(() => orphanFollow(shorts.value, { kind: 'short' }));
+    const fsNoEntity = computed(() => orphanFollow(shorts.value, { kind: 'short' }).filter(s => !isPoolCode(s.code)));
 
     /* ⚠️ เก็บกองเต็มไว้ แล้วค่อยตัดตอนแสดง — ตัดที่ SHOW_MAX เงียบ ๆ แล้วแถวที่เกิน
        จะหายไปโดยไม่มีอะไรบอก (ผู้ตรวจ #67) · หน้าจอต้องรู้ยอดเต็มถึงจะบอกได้ว่าถูกตัด */
@@ -2651,7 +2652,7 @@ createApp({
     const fsAll = computed(() => doneFirst(fsShowDone.value, listFollow(shorts.value, {
       kind: 'short', entity: entity.value, q: fsSearch.value,
       showDone: fsShowDone.value, today: todayLocal(), headerOf: poIdx.value
-    }).filter(r => (r.st === 'done') === fsShowDone.value)));
+    }).filter(r => (r.st === 'done') === fsShowDone.value && !isPoolCode(r.s.code))));
     /** P/N ที่ตาราง short แสดง — ไม่มีในเรื่อง = หาจากไฟล์ PO (ตัวจาง) · ตรรกะอยู่ที่ partNoOf */
     const fsPn = s => partNoOf(s, poIdx.value);
     // แถวที่กดมาจากป้าย "จบเรื่องแล้ว" ในแท็บ MRP — ขึ้นเสมอแม้เลย SHOW_MAX (sliceKeep) · ออกจากแท็บ short / over = ล้าง
@@ -2809,7 +2810,8 @@ createApp({
         return { rows: mrpRows(entries.value, entity.value, { poList: posVisible.value, bomRowsOf: bomIdx.value.rowsOf,
                                                               follows: shorts.value, today: todayLocal(),
                                                               plan: planMap(planShip.list), catOf,
-                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt }), err: '' };
+                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt,
+                                                              pool: isPoolCode }), err: '' };   // รายการหน้ารายรหัสไม่นับ Short / Over (28 พ.ย. 2026)
       } catch (e) { return { rows: [], err: 'คิด MRP ไม่ได้ — ' + e.message + ' · แจ้งเจ้าของพร้อมข้อความนี้' }; }
     });
     const mrpAll = computed(() => mrpCalc.value.rows);
@@ -2871,7 +2873,7 @@ createApp({
       if (!entity.value) return [];
       try {
         return shortAll(entries.value, entity.value, { headerOf: poIdx.value,
-                        bomRowsOf: bomIdx.value.rowsOf, all: true, tolOf: fracTolAt });
+                        bomRowsOf: bomIdx.value.rowsOf, all: true, tolOf: fracTolAt }).filter(r => !isPoolCode(r.code));
       } catch (err) { console.error(err); return []; }
     });
     const fsNew = computed(() =>
@@ -2905,7 +2907,8 @@ createApp({
       if (!entity.value) return [];
       try {
         // -Infinity = เก็บแถวที่เกินติดลบด้วย (คืนไปเกินแล้ว) ให้คำเตือนเห็น · การ์ดทุกใบกรองของตัวเองอีกชั้น
-        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity });
+        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity })
+          .filter(r => !isPoolCode(r.code));
       } catch (err) { console.error(err); return []; }
     });
     /** ยอดเกินที่ระบบคิดได้ตอนนี้ต่อ PO + รหัส · null = คิดไม่ได้ · ใช้เตือนตอนคืน / ยกเลิกเรื่อง */
@@ -2961,7 +2964,7 @@ createApp({
 
     const foAll = computed(() => doneFirst(foShowDone.value, listFollow(shorts.value, {
       kind: 'over', entity: entity.value, q: foSearch.value, showDone: foShowDone.value, headerOf: poIdx.value
-    }).filter(r => (r.st === 'done') === foShowDone.value)));
+    }).filter(r => (r.st === 'done') === foShowDone.value && !isPoolCode(r.s.code))));
     const foRows = computed(() => foAll.value.slice(0, SHOW_MAX));
 
     async function foStart(row) {
@@ -3142,15 +3145,16 @@ createApp({
     /* ── ล้างเรื่องซ้ำที่ค้างในข้อมูลเดิม (เจ้าของสั่ง 10 ต.ค. 2026) ── กติกาอยู่ที่ master/follow.js dupFollows
      * ติ๊กไว้ทุกแถวเป็นค่าตั้งต้น (dupSkip = แถวที่ติ๊กออก) · ยกเลิกแบบไม่ลบ (B1) */
     const dupLists = computed(() => entity.value
-      ? { short: dupFollows(shorts.value, { kind: 'short', entity: entity.value }),
-          over: dupFollows(shorts.value, { kind: 'over', entity: entity.value }) }
+      ? { short: dupFollows(shorts.value, { kind: 'short', entity: entity.value }).filter(d => !isPoolCode(d.row.code)),
+          over: dupFollows(shorts.value, { kind: 'over', entity: entity.value }).filter(d => !isPoolCode(d.row.code)) }
       : { short: [], over: [] });
     const dupSkip = reactive({});
     const dupShow = reactive({ short: false, over: false });
     // แสดงทีละ SHOW_MAX และยกเลิกเฉพาะที่แสดง — แถวที่เกินมองไม่เห็น ห้ามติดไปด้วย (ผู้ตรวจ #131)
     const dupShown = kind => dupLists.value[kind].slice(0, SHOW_MAX);
     const dupPicked = kind => dupShown(kind).filter(d => !dupSkip[d.row.id]);
-    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value }));
+    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value })
+      .filter(g => !isPoolCode(g.code)));   // เรื่องของรายการหน้ารายรหัสซ่อนแล้ว — การ์ดนี้พาไปหาไม่เจอ
     async function dupVoid(kind) {
       const list = dupPicked(kind);
       if (!list.length) return;
@@ -3206,7 +3210,7 @@ createApp({
         });
       } catch (err) { flash(err.message, true); }
     }
-    const fsStopped = computed(() => stoppedShorts(shorts.value, { entity: entity.value }));
+    const fsStopped = computed(() => stoppedShorts(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code)));
     // ค้นก่อนตัดที่ SHOW_MAX (ผู้ตรวจ #177) — pickStory ประกาศทีหลัง เรียกตอนคิดจึงไม่ติด
     const fsStopHit = computed(() => filterPick(fsStopped.value.filter(x => x.mark === fsSeg.value), { pick: x => pickStory(x.s), q: fsSearch.value }));
     const fsStopShown = computed(() => sliceKeep(fsStopHit.value, SHOW_MAX, x => x.s.id === followPin.value));
@@ -3250,16 +3254,18 @@ createApp({
         });
       } catch (err) { flash(err.message, true); }
     }
-    const foStopped = computed(() => stoppedOvers(shorts.value, { entity: entity.value }));
+    const foStopped = computed(() => stoppedOvers(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code)));
     const foStopHit = computed(() => filterPick(foStopped.value.filter(x => x.mark === foSeg.value), { pick: x => pickStory(x.s), q: foSearch.value }));
     const foStopShown = computed(() => sliceKeep(foStopHit.value, SHOW_MAX, x => x.s.id === followPin.value));
 
     /* ── หน้า short / over จัดกลุ่มราย PO (เจ้าของสั่ง 21 พ.ย. 2026) ── กฎอยู่ที่ master/follow.js groupByPo
      * ปุ่มกรองเลือกว่าจะจัดกลุ่มรายการไหน · ค่าตั้งต้นกางทุกใบ (fold[po] = true คือพับ) · ช่องค้นใช้ได้ทุกปุ่ม */
+    // ตัวเลขบนปุ่มกรองนับจากชุดเดียวกับตาราง — ไม่นับรายการหน้ารายรหัสที่ซ่อนไว้ (ไม่งั้นปุ่มบอกเลขมากกว่าแถวที่เห็น)
+    const shortsShown = computed(() => shorts.value.filter(s => !isPoolCode(s.code)));
     const fsCounts = computed(() => ({ new: fsNew.value.length, ...stopCounts(fsStopped.value),
-      ...followCounts(shorts.value, { kind: 'short', entity: entity.value }) }));
+      ...followCounts(shortsShown.value, { kind: 'short', entity: entity.value }) }));
     const foCounts = computed(() => ({ new: foNew.value.length, ...stopCounts(foStopped.value),
-      ...followCounts(shorts.value, { kind: 'over', entity: entity.value }) }));
+      ...followCounts(shortsShown.value, { kind: 'over', entity: entity.value }) }));
     const pickStory = s => ({ po: s.po, pn: partNoOf(s, poIdx.value).pn, code: s.code, text: s.void_reason });
     const groupsOf = (seg, q, calc, rows, stopped) =>
       seg === 'new' ? groupByPo(calc, { pick: r => r, q })
@@ -3649,8 +3655,13 @@ createApp({
           throw new Error('อ่านไฟล์แล้วไม่เจอแถวที่เป็นงานตามเลย — '
                         + 'ไฟล์ของ Delta หัวตารางต้องอยู่แถวที่สอง และต้องมีช่อง VAR.');
         }
+        // รายการหน้ารายรหัสไม่ตั้งเรื่อง short (เจ้าของสั่ง 28 พ.ย. 2026) — ข้ามแล้วบอกไว้ในตารางแถวที่ข้าม ไม่เงียบ
+        const poolRows = rows.filter(r => isPoolCode(r.code));
+        skipped.push(...poolRows.map(r => ({ sheet: r.sheet, line: r.line, po: r.po,
+          why: `${r.code} เป็นรายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE) — ไม่ติดตาม short` })));
+        // skip กรองทั้งแถวจากไฟล์ และกล่อง "ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้" (ผู้ตรวจ #215 ข้อ 1)
         const plan = planMatFollow(rows, shorts.value,
-                                   { by: fsBy.value, now: new Date().toISOString() });
+                                   { by: fsBy.value, now: new Date().toISOString(), skip: isPoolCode });
         /* ⚠️ หยิบไฟล์ผิดใบที่มีหลายพันแถวเกิดขึ้นได้ · วาดทุกแถวแล้วจอค้างตอนวาด
          * ตัดเท่าหน้านำเข้า PO/Kit ที่มีอยู่ แล้วบอกว่าแสดงกี่จากกี่ (ผู้ตรวจ #96 ข้อ 2) */
         const cut = list => list.slice(0, SHOW_MAX);
@@ -3691,6 +3702,8 @@ createApp({
       !!(entity.value && fu.code && fu.po && Number(fu.qty) > 0));
 
     async function fuSave() {
+      // รายการหน้ารายรหัสไม่ติดตาม short (เจ้าของสั่ง 28 พ.ย. 2026) — บันทึกไปก็ถูกซ่อน หาไม่เจอ จึงบอกตั้งแต่ตอนกด
+      if (isPoolCode(fu.code)) { flash(`${fu.code} เป็นรายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE) — ไม่ติดตาม short`, true); return; }
       try {
         const row = makeFollow({
           kind: 'short', entity: entity.value, code: fu.code, qty: Number(fu.qty),
@@ -4301,7 +4314,7 @@ createApp({
              outH, outLines, outHint, addOutLine, fillOutLine, expandOut, pickOutPo, clearIn, clearOut,
              outBalOf, outAfterOf, outIssuedOf, outLeftOf, outSuggestOf, useSuggested,
              outReady, outOver, saveOut, addFromOutLine,
-             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssHold, ciHoldOf, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
+             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
              cardCode, cardMat, cardBal, card, cardLots, cardVoided, traceOf, trace,
              openCard, closeCard,
              expBusy, expMsg, store, saveStore, fold, toggleFold, openTrace, cardPlan, exportOneCard, exportAllCards, localDate, localTime, badge, onBadge,
