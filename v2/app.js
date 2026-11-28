@@ -35,11 +35,11 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, codeIssueCheck, fifoSplit, codeReturnHold, isPoolItem } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
-         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
+         overAll, overPending, overCutMatch, overSettled, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
@@ -1798,10 +1798,11 @@ createApp({
 
     const balShown = computed(() => {
       const t = balQ.value.trim().toUpperCase();
-      // รายรหัสเหลือเฉพาะเคมี (เจ้าของสั่ง 22 พ.ย. 2026) + METAL PART (เจ้าของขอเพิ่ม 25 พ.ย.) — ของอื่นดูราย P/N · ออก Bin Card กับรายการที่ควรไปดูยังนับทุกหมวด
+      // รายรหัส = เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026 แทนเคมี + METAL PART) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
+      // ของอื่นดูราย P/N · ออก Bin Card กับรายการที่ควรไปดูยังนับทุกหมวด
       const pool = balAll.value.filter(r =>
         (balZero.value || r.qty !== 0) &&
-        (r.category === 'CHEMICAL' || r.category === 'METAL PART') &&
+        isPoolItem(r.category, r.desc) &&
         (!t || r.code.toUpperCase().includes(t) || r.desc.toUpperCase().includes(t)));
       return { rows: pool.slice(0, SHOW_MAX), total: pool.length };
     });
@@ -1830,6 +1831,25 @@ createApp({
       const q = balQ.value.trim().toUpperCase();
       return bpAll.value.filter(r => !r.empty && (!q || r.pn.toUpperCase().includes(q)
         || r.pos.some(p => p.po.toUpperCase().includes(q)) || r.lines.some(l => l.live && l.code.includes(q))));
+    });
+    /* ค้นด้วยรหัส = กาง P/N ที่มีรหัสนั้น แล้วโชว์แค่บรรทัดนั้น (เจ้าของขอ 28 พ.ย. 2026) · กฎอยู่ที่ stockPnFocus
+     * กางให้เฉพาะตอนพิมพ์รหัสเต็มตัว · คนกดพับเองแล้วไม่กางกลับจนกว่าคำค้นจะเปลี่ยน (watch ยิงตอนคำค้นเปลี่ยนเท่านั้น)
+     * คำค้นเปลี่ยน / ล้างช่อง = พับแถวที่คำค้นเก่ากางไว้ให้ก่อน (bpAuto) ไม่งั้นล้างช่องแล้วจอค้างกางเต็มหน้า */
+    const bpFocus = computed(() => stockPnFocus(bpShown.value, balQ.value));
+    const bpLinesOf = r => {
+      const base = r.lines.filter(x => bpFull[r.pn] || x.live), hit = bpFocus.value.hits.get(r.pn);
+      return hit ? base.filter(l => hit.has(l.code)) : base;
+    };
+    let bpAuto = [];
+    // ไม่ดูว่าอยู่มุมมองไหน — เคยกันไว้แล้วหลุด: สลับไปรายรหัส ล้างช่อง แล้วกลับมา แถวค้างกาง (ผู้ตรวจ #208 รอบ 1 ข้อ 1)
+    // ตอนอยู่รายรหัส ตาราง P/N ไม่ได้ขึ้นจอ กาง/พับไว้ก่อนก็ไม่มีผลอะไร
+    // ⚠️ ดูแค่ balQ ห้ามเอา bpFocus มาเป็นตัวที่ watch — watch รันทุกครั้งที่ของที่มันอ่านเปลี่ยน ไม่ว่าอยู่แท็บไหน
+    //    bpFocus ลาก bpAll (poStocks + stockPnRows + mrpAll) มาคิดใหม่ทุกครั้งที่บันทึก → หน้ารับเข้า/จ่ายออกช้าลง ~4 เท่า (ผู้ตรวจ #208 รอบ 3 · G2)
+    //    callback ของ watch ไม่นับเป็นของที่ watch ดู จึงอ่าน bpFocus ข้างในได้ (คิดเฉพาะตอนคำค้นเปลี่ยน)
+    watch(balQ, () => {
+      for (const x of bpAuto) { bpOpen[x.pn] = false; bpCode[bpKey(x.pn, x.code)] = false; }
+      bpAuto = bpFocus.value.exact;
+      for (const x of bpAuto) { bpOpen[x.pn] = true; bpCode[bpKey(x.pn, x.code)] = true; }
     });
     const bpDraw = drawing(bpShown, r => !!bpOpen[r.pn]);   // P/N ที่กางอยู่ขึ้นทันที
     // รายการเคลื่อนไหว — คิดเฉพาะ PO × รหัสที่กางอยู่ (แถวที่พับไม่คิด)
@@ -1879,27 +1899,77 @@ createApp({
       return (l && l.byPo.find(x => x.po === bpIss.po)) || null;
     });
     const bpIssChk = computed(() => (bpIssRow.value ? poIssueCheck(bpIssRow.value, bpIss.qty) : null));
+    /* บันทึกจ่ายออกอ้าง PO แล้วล้างเศษของ PO นั้น — กล่องจ่ายของหน้าราย P/N กับหน้ารายรหัสใช้ตัวเดียวกัน
+     * parts = [{ po, qty, note? }] ลงสมุดก้อนเดียว (หน้ารายรหัสแบ่งยอดลงหลาย PO · fifoSplit) · ทุกส่วนเวลาเดียวกัน P/N เดียวกัน
+     * ผู้เรียกเช็กกฎ (poIssueCheck / codeIssueCheck) กับวันอนาคต (futureBlocked) ก่อนเรียก · โยน error ให้ผู้เรียกขึ้นข้อความเอง */
+    async function postPoIssues(parts, { code, pn, date, person, requester }) {
+      const at = atFrom(date);   // เวลาเดียวกับล้างเศษ ให้ยกเลิกแล้วผูกคู่กันได้ (แบบ saveOut) · เรียกครั้งเดียวทุกส่วน
+      const es = parts.map(p => makeEntry({ entity: entity.value, kind: 'issue', material_code: code, qty: p.qty, lot: '', lot_inferred: false,
+                            doc_kind: 'po', doc_ref: p.po, part_no: pn, at, person, device: device.value,
+                            note: ['ผู้เบิก: ' + requester, p.note].filter(Boolean).join(' · ') }));   // ไม่มีช่องผู้เบิกแยก — เจ้าของเลือกใส่หมายเหตุ (28 พ.ย. 2026) ไม่ต้องแก้ Apps Script
+      await db.put('entries', es);
+      entries.value.push(...es);
+      let crumbs = [], crumbErr = '';
+      try {
+        for (const p of parts) crumbs.push(...fracSweep(entries.value, entity.value, p.po, [code], fracTolAt, { person, device: device.value, at, part_no: pn }));
+        if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
+      } catch (err) { crumbs = []; crumbErr = err.message; }
+      db.announce('entries');
+      flash(`บันทึกจ่ายออก ${code} · ` + parts.map(p => `PO ${p.po} × ${p.qty}`).join(' · ') + (crumbs.length ? ' · ล้างเศษแล้ว' : '')
+            + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : ''), !!crumbErr);
+    }
+    const postPoIssue = ({ po, qty, ...rest }) => postPoIssues([{ po, qty }], rest);
     async function bpIssSave() {
       const c = bpIssChk.value;
       if (!c || !c.ok || !bpIss.person || !bpIss.requester || !bpIss.date || futureBlocked(bpIss.date)) return;
       try {
-        const at = atFrom(bpIss.date);   // เวลาเดียวกับล้างเศษ ให้ยกเลิกแล้วผูกคู่กันได้ (แบบ saveOut)
-        const e = makeEntry({ entity: entity.value, kind: 'issue', material_code: bpIss.code, qty: c.qty, lot: '', lot_inferred: false,
-                              doc_kind: 'po', doc_ref: bpIss.po, part_no: bpIss.pn, at, person: bpIss.person, device: device.value,
-                              note: 'ผู้เบิก: ' + bpIss.requester });   // ไม่มีช่องผู้เบิกแยก — เจ้าของเลือกใส่หมายเหตุ (28 พ.ย. 2026) ไม่ต้องแก้ Apps Script
-        await db.put('entries', [e]);
-        entries.value.push(e);
-        let crumbs = [], crumbErr = '';
-        try {
-          crumbs = fracSweep(entries.value, entity.value, bpIss.po, [bpIss.code], fracTolAt,
-                             { person: bpIss.person, device: device.value, at, part_no: bpIss.pn });
-          if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
-        } catch (err) { crumbs = []; crumbErr = err.message; }
-        db.announce('entries');
-        flash(`บันทึกจ่ายออก ${bpIss.code} × ${c.qty} · PO ${bpIss.po}` + (crumbs.length ? ' · ล้างเศษแล้ว' : '')
-              + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : ''), !!crumbErr);
+        await postPoIssue({ po: bpIss.po, code: bpIss.code, pn: bpIss.pn, date: bpIss.date,
+                            person: bpIss.person, requester: bpIss.requester, qty: c.qty });
         bpIss.open = false;
       } catch (err) { flash(err.message, true); }
+    }
+    /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
+     * เคมีจ่ายรวมข้าม PO จึงให้เลือกใบเอง (ใบเก่าขึ้นก่อน · codePoRows) · โชว์ P/N ของใบ แต่ไม่คุมจ่ายสะสมตาม BOM (เจ้าของสั่ง)
+     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — เคมีจ่ายเป็นขวด ยังไม่รู้ขวดละกี่ KG ใส่ KG ตามประมาณ (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
+     *    เตือนสีเหลือง + โชว์ยอดคงคลังรวมไว้คุมของจริง · ตัวเลขอยู่ที่ codeIssueCheck · อ่านจากสมุดทุกครั้งแบบ bpIssRow */
+    const ciIss = reactive({ open: false, code: '', po: '', date: '', person: '', requester: '', qty: null, all: false, busy: false, done: [] });
+    const ciFold = reactive({});   // P/N ที่กางอยู่ในกล่อง — กาง P/N แล้วเห็น PO ของ P/N นั้น แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026)
+    function ciIssOpen(code) {
+      Object.assign(ciIss, { open: true, code, po: '', date: todayLocal(), requester: '', qty: null, all: false, busy: false, done: [] });   // ผู้จ่ายจำชื่อล่าสุดไว้ แบบ bpIss
+      for (const k of Object.keys(ciFold)) delete ciFold[k];
+      if (ciIssGroups.value.length === 1) ciFold[ciIssGroups.value[0].pn] = true;   // P/N เดียว กางให้เลย
+    }
+    const ciStocks = computed(() => (ciIss.open && entity.value ? poStocks(entries.value, entity.value) : new Map()));
+    const ciIssPos = computed(() => codePoRows(ciStocks.value, ciIss.code, poIdx.value, { all: ciIss.all }));
+    const ciIssLive = computed(() => codePoRows(ciStocks.value, ciIss.code, poIdx.value));   // ใบที่ยังมีของ (ไม่ขึ้นกับช่องติ๊ก) ไว้แบ่งยอด
+    const ciIssTotal = computed(() => (ciIss.open ? bookBalances.value.get(ciIss.code) || 0 : 0));   // ยอดคงคลังรวมของรหัส (ทุก PO + ที่ไม่อ้าง PO) — ตัวเดียวกับคอลัมน์คงเหลือ
+    const ciIssGroups = computed(() => codePnGroups(ciIssPos.value));
+    const ciIssRow = computed(() => ciIssPos.value.find(p => p.po === ciIss.po) || null);
+    // ของเกิน BOM ที่ยังไม่คืน Delta ของรหัสนี้ — ต้องเก็บไว้คืน (เจ้าของสั่ง 28 พ.ย. 2026) · ใช้ของเกินชุดเดียวกับหน้า over (foCalc0)
+    const ciIssHold = computed(() => (ciIss.open ? codeReturnHold(foCalc0.value, ciIss.code, overSettled(shorts.value)) : { pos: [], total: 0, unknown: 0 }));
+    const ciHoldOf = po => (ciIssHold.value.pos.find(p => p.po === po) || {}).over || 0;
+    const ciIssChk = computed(() => (ciIssRow.value ? codeIssueCheck(ciIssRow.value, ciIssTotal.value, ciIss.qty, ciIssHold.value.total) : null));
+    // เกินคงเหลือใบที่เลือก → ตัดส่วนที่เกินจากใบอื่นที่ยังมีของ ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026) · จอโชว์ก่อนกดบันทึก
+    const ciIssSplit = computed(() => (ciIssChk.value && ciIssChk.value.ok ? fifoSplit(ciIssLive.value, ciIssRow.value, ciIssChk.value.qty) : []));
+    // ส่วนที่ของทุก PO รวมกันไม่พอ → ลงใบที่เลือก ใบนั้นติดลบเท่านี้ (0 = ไม่ติดลบ)
+    const ciIssShort = computed(() => {
+      const r = ciIssRow.value, s = r && ciIssSplit.value.find(p => p.po === r.po);
+      return s ? round5(Math.max(0, s.qty - Math.max(0, r.bal))) : 0;
+    });
+    /* บันทึกแล้วกล่องไม่ปิด — จ่ายต่อให้ PO อื่นได้เลย (เจ้าของสั่ง 28 พ.ย. 2026) · ล้างแค่ PO กับจำนวน วันที่ / ผู้จ่าย / ผู้เบิกคงไว้
+     * จดรายการที่บันทึกในรอบนี้ไว้โชว์ในกล่อง · busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง (กล่องยังเปิดอยู่ กดซ้ำได้ง่าย) */
+    async function ciIssSave() {
+      const c = ciIssChk.value, r = ciIssRow.value;
+      if (ciIss.busy || !c || !c.ok || !r || !ciIss.person || !ciIss.requester || !ciIss.date || futureBlocked(ciIss.date)) return;
+      ciIss.busy = true;
+      try {
+        const parts = fifoSplit(ciIssLive.value, r, c.qty)   // คิดใหม่ตอนกด ไม่ใช้ค่าที่จอโชว์ค้าง — สมุดอาจขยับระหว่างกรอก
+          .map(p => ({ po: p.po, qty: p.qty, note: p.po === r.po ? '' : `แบ่งจากการจ่ายที่ PO ${r.po} (ตัดใบเก่าก่อน)` }));
+        await postPoIssues(parts, { code: ciIss.code, pn: r.pn, date: ciIss.date, person: ciIss.person, requester: ciIss.requester });
+        ciIss.done.push({ po: r.po, pn: r.pn, qty: c.qty, requester: ciIss.requester, parts });
+        Object.assign(ciIss, { po: '', qty: null });
+      } catch (err) { flash(err.message, true); }
+      finally { ciIss.busy = false; }
     }
     /* แก้รายการจ่ายที่เกิน (เจ้าของสั่ง 28 พ.ย. 2026) — แทนทางเดิมที่กดยอดติดลบแล้วพาไปแท็บ Log (19 พ.ย.) · เจ้าของให้ถอดทางนั้นออก — กดป้าย "จ่ายเกิน" (เกิน BOM) หรือยอดติดลบ (เกินรับเข้า) ของแถว PO
      * → เลือกรายการจ่ายที่ผิด → ใส่จำนวนที่ถูก
@@ -1927,7 +1997,7 @@ createApp({
       const c = bpFixChk.value, src = bpFixSrc.value, by = bpFix.by.trim();
       if (!c || !c.ok || !src || !by || bpFixWhy.value) return;
       try {
-        const { tw, all } = voidBundle(src, by, `แก้รายการจ่ายที่เกิน — ${src.qty} → ${c.qty}: ${bpFix.reason.trim()}`);
+        const { tw, all } = voidBundle(src, by, `แก้รายการจ่าย — ${src.qty} → ${c.qty}: ${bpFix.reason.trim()}`);
         const add = c.qty > 0 ? [makeEntry({ entity: src.entity, kind: 'issue', material_code: src.material_code, qty: c.qty,
           lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
           at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date,
@@ -4230,7 +4300,7 @@ createApp({
              outH, outLines, outHint, addOutLine, fillOutLine, expandOut, pickOutPo, clearIn, clearOut,
              outBalOf, outAfterOf, outIssuedOf, outLeftOf, outSuggestOf, useSuggested,
              outReady, outOver, saveOut, addFromOutLine,
-             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
+             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssHold, ciHoldOf, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
              cardCode, cardMat, cardBal, card, cardLots, cardVoided, traceOf, trace,
              openCard, closeCard,
              expBusy, expMsg, store, saveStore, fold, toggleFold, openTrace, cardPlan, exportOneCard, exportAllCards, localDate, localTime, badge, onBadge,
