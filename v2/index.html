@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.8">
+<meta name="app-version" content="2026-11-30.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -597,9 +597,12 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono">{{ p.incoming }}</td>
                     <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
+                        <span v-else-if="p.same" class="tag">เหมือนรุ่นเดิม</span>
                         <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
                         <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
-                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
+                        <div class="hint" v-if="!p.isNew && !p.same">{{ [p.diff.added && 'เพิ่ม ' + p.diff.added, p.diff.changed && 'เปลี่ยนยอด ' + p.diff.changed,
+                          p.diff.removed && 'ตัดออก ' + p.diff.removed].filter(Boolean).join(' · ') }}</div>
+                        <div class="hint" v-if="p.to && !p.same">ใช้ถึงก่อน {{ p.to }}</div></td>
                     <td>
                       <span v-if="incFlagsOf(p.pn).length" class="tag bad">
                         {{ incFlagsOf(p.pn).length }} บรรทัดน่าสงสัย</span>
