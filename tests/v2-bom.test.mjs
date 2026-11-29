@@ -213,9 +213,9 @@ console.log('\n=== ตั้ง BOM ทั้งใบจาก hard copy (เ�
      && r.diff.changed.length === 1 && r.diff.changed[0].from === 0.1 && r.diff.changed[0].to === 0.12
      && r.diff.same === 1 && r.diff.added.join() === '9100000105' && r.diff.removed.join() === '9100000103', JSON.stringify(r.diff));
   const oldSame = old.map(x => ({ ...x, valid_from: '2026-10-10' }));
-  const rs = P({ pn: 'PN-R', lines: [{ code: '9100000101', qty: 0.12 }, { code: '9100000102', qty: 1 }, { code: '9100000105', qty: 3, unit: 'PCE' }] }, oldSame);
-  ok('วันที่มีผลเดียวกับรุ่นเดิม = แทนรุ่นนั้น · บรรทัดที่ตัดออก = ติดธง deleted ไม่ลบทิ้ง (B1) · ที่ลบไปแล้วไม่นับซ้ำ · P/N อื่นไม่โดน',
-     rs.replacing === 3 && rs.removed.length === 3 && rs.removed.every(x => x.deleted === true && x.pn === 'PN-R' && x.imported_at === NOW)
+  const rs = P({ pn: 'PN-R', kind: 'fix', valid_from: '2026-10-10', lines: [{ code: '9100000101', qty: 0.12 }, { code: '9100000102', qty: 1 }, { code: '9100000105', qty: 3, unit: 'PCE' }] }, oldSame);
+  ok('แก้ไขรุ่นนี้ = แทนรุ่นวันเดียวกัน · บรรทัดที่ตัดออก = ติดธง deleted ไม่ลบทิ้ง (B1) · ที่ลบไปแล้วไม่นับซ้ำ · P/N อื่นไม่โดน',
+     rs.ok && rs.kind === 'fix' && rs.replacing === 3 && rs.removed.length === 3 && rs.removed.every(x => x.deleted === true && x.pn === 'PN-R' && x.imported_at === NOW)
      && rs.removed.some(x => x.id === bomId('PN-R', '9100000103')), JSON.stringify(rs.removed.map(x => x.id)));
   const later = [...old, { id: bomVerId('PN-R', '2026-12-01', '9100000101'), pn: 'PN-R', code: '9100000101', usage: 1, unit: 'MTR', valid_from: '2026-12-01' }];
   const rb = P({ pn: 'PN-R', valid_from: '2026-09-01', lines: [{ code: '9100000101', qty: 0.12 }] }, later);
@@ -614,7 +614,35 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
   const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('จอ: นำเข้า SAP / ใบเบิกบันทึกเป็นรุ่น (writeVersions) ไม่ลบแถวทิ้ง (db.del) อีก',
      (app.match(/writeVersions\(bom\.value/g) || []).length === 2 && !/db\.del\('bom'/.test(app));
+  // แยก "แก้ไขที่ผิด" กับ "Rev ใหม่" (เจ้าของสั่ง 29 พ.ย. 2026)
+  const mats2 = [{ material_code: 'A', description: 'a', unit: 'PCE' }, { material_code: 'B', description: 'b', unit: 'PCE' }];
+  const MP = (inp, ex) => manualBomPlan(inp, ex, { materials: mats2, now: '2026-11-29T03:00:00.000Z', today: '2026-11-29' });
+  const vAll = [...base, ...w.rows];   // รุ่นแบบเดิม 2026-09-15 + รุ่น 2026-11-20
+  const revSame = MP({ pn: 'PN-W', valid_from: '2026-11-20', lines: [{ code: 'A', qty: 1 }] }, vAll);
+  ok('Rev ใหม่ ลงวันที่ตรงกับรุ่นที่มีอยู่ = บันทึกไม่ได้ (กันกดผิดปุ่มแล้วไปแทนรุ่นเดิม)',
+     !revSame.ok && revSame.errors.some(e => e.kind === 'samedate'), JSON.stringify(revSame.errors));
+  const revNew = MP({ pn: 'PN-W', valid_from: '2026-11-25', lines: [{ code: 'A', qty: 1 }] }, vAll);
+  ok('Rev ใหม่ วันที่ใหม่ = รุ่นใหม่ ไม่แทนอะไร', revNew.ok && revNew.replacing === 0 && revNew.removed.length === 0 && revNew.from === '2026-11-25');
+  const fix = MP({ pn: 'PN-W', kind: 'fix', valid_from: '2026-11-20', lines: [{ code: 'A', qty: 2 }] }, vAll);
+  ok('แก้ไขรุ่นนี้ = แทนรุ่นเดิมวันเดิม · บรรทัดที่ไม่มีในใบติดธงลบ · รุ่นอื่นไม่โดน',
+     fix.ok && fix.from === '2026-11-20' && fix.replacing === 2 && fix.removed.length === 1 && fix.removed[0].code === 'D'
+     && fix.diff.changed.length === 1 && fix.diff.removed.join() === 'D', JSON.stringify([fix.errors, fix.diff]));
+  const undated = [L('A', 1, ''), L('B', 2, '')];
+  const fixU = MP({ pn: 'PN-W', kind: 'fix', valid_from: '', lines: [{ code: 'A', qty: 3 }] }, undated);
+  ok('แก้ไขรุ่นที่ไม่มีวันที่ = แก้รุ่นนั้น ไม่กลายเป็นรุ่นใหม่วันนี้',
+     fixU.ok && fixU.from === '' && fixU.replacing === 2 && fixU.rows[0].valid_from === '', JSON.stringify([fixU.errors, fixU.from]));
+  const future = [...base, ...writeVersion(base, 'PN-W', '2026-12-15', [{ pn: 'PN-W', code: 'A', usage: 1, unit: 'PCE' }], { now: 'T' }).rows];
+  ok('แก้ไขรุ่นที่ไฟล์ SAP ลงวันที่ล่วงหน้า = แก้ได้ (ไม่ติดกฎห้ามวันอนาคต) · Rev ใหม่วันอนาคต = ยังห้ามเหมือนเดิม',
+     MP({ pn: 'PN-W', kind: 'fix', valid_from: '2026-12-15', lines: [{ code: 'A', qty: 2 }] }, future).ok
+     && !MP({ pn: 'PN-W', valid_from: '2026-12-20', lines: [{ code: 'A', qty: 2 }] }, future).ok);
+  ok('แก้ไขรุ่นที่ไม่มีอยู่แล้ว (ถูกแทนจากเครื่องอื่น) = บันทึกไม่ได้ ไม่สร้างรุ่นใหม่เงียบ ๆ',
+     !MP({ pn: 'PN-W', kind: 'fix', valid_from: '2026-10-01', lines: [{ code: 'A', qty: 2 }] }, vAll).ok);
+
   const htmlW = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: การ์ดสูตรมีสองปุ่ม "แก้ไขรุ่นนี้" กับ "Rev ใหม่" · ฟอร์มแก้ไขล็อก P/N กับวันที่มีผล',
+     /@click="openFixBom"[^>]*>[\s\S]{0,120}แก้ไขรุ่นนี้<\/button>/.test(htmlW) && />Rev ใหม่<\/button>/.test(htmlW)
+     && /v-model="nb\.valid_from"[^>]*:disabled="nb\.kind === 'fix'"/.test(htmlW) && /data-nb-pn :disabled="nb\.kind === 'fix'"/.test(htmlW)
+     && !/คีย์ทั้งใบใหม่<\/button>/.test(htmlW));
   ok('จอ: รายชื่อ PO ของรุ่นอยู่ในบับเบิลตอนชี้ปุ่มรุ่น ไม่ใช่ในกล่อง (เจ้าของ 29 พ.ย. 2026 — ยาวเกิน ไม่มีใครอ่าน)',
      /:title="bomPosTip\(v\)"/.test(htmlW) && !/PO ของ P\/N นี้ที่ใช้รุ่นนี้/.test(htmlW));
   ok('จอ: เพิ่ม/แก้บรรทัดส่งรุ่นที่เปิดดูอยู่ (from) เข้า makeManualRow',

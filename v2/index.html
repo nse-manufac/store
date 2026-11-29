@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.6">
+<meta name="app-version" content="2026-11-29.7">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -789,23 +789,22 @@ textarea{font:inherit}
         <!-- ตั้ง BOM ทั้งใบจาก hard copy — Delta ไม่ได้ส่งไฟล์มา (เจ้าของสั่ง 10 ต.ค. 2026) -->
         <div class="card" v-if="nb.open">
           <div class="row">
-            <h2 style="margin:0">ตั้ง BOM จาก hard copy</h2>
-            <span class="hint">คีย์ทั้งใบแล้วบันทึกทีเดียว · ถ้า P/N มีสูตรอยู่แล้ว จะเก็บเป็นรุ่นใหม่ตามวันที่มีผล</span>
+            <h2 style="margin:0">{{ nb.kind === 'fix' ? 'แก้ไขรุ่น ตั้งแต่ ' + (nb.valid_from || '(ไม่มีวันที่)')
+                                   : nbPlan && !nbPlan.isNew ? 'Rev ใหม่' : 'ตั้ง BOM จาก hard copy' }}</h2>
             <div class="grow"></div>
             <button class="btn" @click="nb.open=false">ปิด</button>
           </div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="width:140px">P/N
-              <input v-model.trim="nb.pn" class="mono" list="pnlist" data-nb-pn>
+              <input v-model.trim="nb.pn" class="mono" list="pnlist" data-nb-pn :disabled="nb.kind === 'fix'">
               <!-- พิมพ์ P/N ผิดตัวเดียวจะได้สูตรใบใหม่เงียบ ๆ แทนที่จะแทนที่ใบที่ตั้งใจ (ผู้ตรวจ #127 ข้อ ฉ) -->
               <span class="tag" :class="nbPlan && nbPlan.isNew ? 'warn' : 'ok'" style="margin-top:3px"
-                    :style="{ visibility: nb.pn ? 'visible' : 'hidden' }">
-                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง'
-                   : nbPlan && nbPlan.replacing ? 'มีรุ่นวันที่นี้อยู่แล้ว — จะแทนรุ่นนั้น' : 'มีสูตรอยู่แล้ว — จะเพิ่มเป็นรุ่นใหม่' }}</span></label>
+                    :style="{ visibility: nb.pn && nb.kind !== 'fix' ? 'visible' : 'hidden' }">
+                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง' : 'มีสูตรอยู่แล้ว — เพิ่มเป็นรุ่นใหม่' }}</span></label>
             <label class="f" style="width:90px">REV
               <input v-model.trim="nb.rev" class="mono"></label>
             <label class="f" style="width:150px">มีผลตั้งแต่
-              <input v-model="nb.valid_from" type="date" :max="todayLocal()"></label>
+              <input v-model="nb.valid_from" type="date" :max="todayLocal()" :disabled="nb.kind === 'fix'"></label>
             <label class="f" style="width:140px">ผู้คีย์
               <input v-model.trim="bomBy" placeholder="ชื่อคนคีย์"></label>
             <label class="f grow" style="min-width:160px">หมายเหตุทั้งใบ
@@ -817,7 +816,7 @@ textarea{font:inherit}
             <label class="f" style="width:130px" v-if="nb.mode==='total'">จำนวนสั่ง (ชิ้น)
               <input v-model.number="nb.order" type="number" step="any" class="mono"></label>
             <div class="grow"></div>
-            <button class="btn" v-if="nbHasCur" @click="nbLoadCurrent">โหลดสูตรเดิมมาแก้</button>
+            <button class="btn" v-if="nbHasCur && nb.kind !== 'fix'" @click="nbLoadCurrent">โหลดสูตรเดิมมาแก้</button>
           </div>
           <div class="scroll" style="margin-top:10px;max-height:46vh">
             <table>
@@ -866,10 +865,10 @@ textarea{font:inherit}
               ยังไม่มีในทะเบียน (บันทึกได้ แต่ควรตั้งทะเบียนด้วย):
               <span class="mono">{{ nbPlan.warns.map(w => w.code).join(' · ') }}</span></div>
             <div class="msg" style="margin:10px 0 0" v-if="nbPlan.ok && !nbPlan.isNew">
-              <b>{{ nbPlan.replacing ? 'แทนรุ่นวันที่ ' + nbPlan.from + ' (เดิม ' + nbPlan.replacing + ' บรรทัด)' : 'เพิ่มเป็นรุ่นใหม่' }}</b>
-              — ใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ <b class="mono">{{ nbPlan.from }}</b>
-              {{ nbPlan.to ? 'ถึงก่อน ' + nbPlan.to : 'เป็นต้นไป' }}<br>
-              เทียบกับรุ่นตั้งแต่ <span class="mono">{{ nbPlan.basis || '(ไม่มีวันที่)' }}</span>:
+              <template v-if="nbPlan.kind === 'fix'"><b>แก้รุ่นเดิม</b> — เทียบกับก่อนแก้:</template>
+              <template v-else><b>รุ่นใหม่</b> — ใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ <b class="mono">{{ nbPlan.from }}</b>
+                {{ nbPlan.to ? 'ถึงก่อน ' + nbPlan.to : 'เป็นต้นไป' }}<br>
+                เทียบกับรุ่นตั้งแต่ <span class="mono">{{ nbPlan.basis || '(ไม่มีวันที่)' }}</span>:</template>
               เพิ่ม {{ nbPlan.diff.added.length }} · เปลี่ยนยอด {{ nbPlan.diff.changed.length }} ·
               เท่าเดิม {{ nbPlan.diff.same }} · ตัดออก {{ nbPlan.diff.removed.length }}
               <div class="mono hint" v-if="nbPlan.diff.added.length">เพิ่ม: {{ nbPlan.diff.added.join(' · ') }}</div>
@@ -893,8 +892,11 @@ textarea{font:inherit}
             <div class="grow"></div>
             <label class="f" style="width:140px">ผู้แก้
               <input v-model.trim="bomBy" placeholder="ชื่อคนแก้"></label>
+            <!-- แยก "แก้ไขที่ผิด" กับ "เปลี่ยน Rev ใหม่" (เจ้าของสั่ง 29 พ.ย. 2026) — พนักงานไม่ต้องจำเรื่องวันที่มีผล -->
+            <button class="btn" style="align-self:flex-end" @click="openFixBom" :disabled="!bomVerSel"
+                    title="คีย์ผิด — แก้ทั้งใบในรุ่นที่เปิดดูอยู่ วันที่ไม่เปลี่ยน">แก้ไขรุ่นนี้</button>
             <button class="btn" style="align-self:flex-end" @click="openNewBom(bomPn, true)"
-                    title="REV ใหม่จาก hard copy — เก็บเป็นรุ่นใหม่ตามวันที่มีผล">คีย์ทั้งใบใหม่</button>
+                    title="Delta เปลี่ยนสูตร — เก็บเป็นรุ่นใหม่ รุ่นเดิมยังอยู่">Rev ใหม่</button>
             <button class="btn" style="align-self:flex-end" @click="startBomRow(null)">+ เพิ่มบรรทัด</button>
             <button class="btn" style="align-self:flex-end" @click="bomPn=''">ปิด</button>
           </div>

@@ -479,7 +479,10 @@ const r10 = n => Math.round(n * 1e10) / 1e10;
  * ⚠️ บันทึกเป็นรุ่นที่มีผลตั้งแต่ valid_from (BOM หลายรุ่น) — รุ่นวันเดียวกันที่มีอยู่ถูกแทนทั้งรุ่น บรรทัดเดิมที่ไม่มีในใบใหม่ติดธง deleted
  *    ไม่ลบทิ้ง เพราะลบจริงแล้วเครื่องอื่นจะซิงค์มันกลับมา (กฎเดียวกับ deleteBomRow)
  * รหัสเดียวกันหลายบรรทัด = คนละขั้นตอนการผลิต รวมยอด (กฎเดียวกับใบเบิก/Kit List)
- * คืน { ok, rows, removed, errors: [{ i, why }], warns: [{ i, code, why }], isNew, diff, from, to, basis }
+ * kind (เจ้าของสั่ง 29 พ.ย. 2026 — แยก "แก้ไขที่ผิด" กับ "เปลี่ยน Rev ใหม่" ให้พนักงานไม่ต้องจำเรื่องวันที่)
+ *   'fix' = แก้ไขรุ่นนี้ — แทนรุ่นวันที่ valid_from (ต้องมีรุ่นนั้นอยู่) · วันที่ว่าง = รุ่นที่ไม่มีวันที่ ไม่ใช่วันนี้
+ *   'rev' (ค่าเริ่มต้น) = Rev ใหม่ — วันที่ตรงกับรุ่นที่มีอยู่ = ผิด (กันกดผิดปุ่มแล้วไปแทนรุ่นเดิม)
+ * คืน { ok, rows, removed, errors: [{ i, why }], warns: [{ i, code, why }], isNew, diff, from, to, basis, kind }
  *   from/to = ช่วงวันที่ PO ที่รุ่นนี้มีผล (to '' = ยังใช้อยู่) · basis = วันที่ของรุ่นที่ใช้เทียบ diff (null = P/N ใหม่)
  *   i = ลำดับแถวที่คีย์ (เริ่ม 0) · -1 = หัวใบ · แถวว่างทั้งแถวข้ามไปเฉย ๆ
  */
@@ -490,9 +493,11 @@ export function manualBomPlan(input = {}, existing = [], { materials = [], now =
   const errors = [], warns = [];
   if (!pn) errors.push({ i: -1, why: 'ต้องระบุ P/N' });
   if (mode === 'total' && !(order > 0)) errors.push({ i: -1, why: 'คีย์เป็นยอดรวม ต้องใส่จำนวนสั่ง (ชิ้น) ด้วย' });
+  const kind = input.kind === 'fix' ? 'fix' : 'rev';
   const vf = String(input.valid_from || '').trim();
   if (vf && !/^\d{4}-\d{2}-\d{2}$/.test(vf)) errors.push({ i: -1, why: 'วันที่มีผลไม่ถูกต้อง — เลือกวันที่ใหม่' });
-  else if (vf && today && futureDateErr(vf, today)) errors.push({ i: -1, why: futureDateErr(vf, today) });   // เจ้าของสั่ง 27 พ.ย. 2026
+  // แก้ไขรุ่นนี้ = วันที่ของรุ่นเดิม (ไฟล์ SAP ลงวันที่ล่วงหน้าได้) ไม่ใช่วันที่ที่พนักงานเลือก จึงไม่เช็กวันอนาคต
+  else if (kind === 'rev' && vf && today && futureDateErr(vf, today)) errors.push({ i: -1, why: futureDateErr(vf, today) });   // เจ้าของสั่ง 27 พ.ย. 2026
   const matOf = new Map((materials || []).map(m => [normCode(m.material_code), m]));
   const merged = new Map();
   // ยอดต่อชิ้นของแต่ละแถวที่คีย์ — ให้จอโชว์ค่าเดียวกับที่จะบันทึก ไม่คิดซ้ำในเทมเพลต (ผู้ตรวจ #127 ข้อ ง)
@@ -533,7 +538,8 @@ export function manualBomPlan(input = {}, existing = [], { materials = [], now =
 
   /* บันทึกเป็นรุ่นที่มีผลตั้งแต่ from (BOM หลายรุ่น) — ไม่แทนที่ทั้ง P/N อีกแล้ว
    * cur = รุ่นที่ PO ณ วันที่ from ใช้อยู่ตอนนี้ (ตัวเทียบให้เห็นว่าเปลี่ยนอะไร) · same = รุ่นวันเดียวกันที่จะถูกแทน */
-  const from = vf || today || now.slice(0, 10);
+  // แก้ไขรุ่นนี้: วันที่ว่าง = รุ่นที่ไม่มีวันที่ (ใบเบิกที่อ่านวันที่ไม่เจอ) ห้ามตกไปใช้วันนี้ ไม่งั้นกลายเป็นรุ่นใหม่
+  const from = kind === 'fix' ? vf : (vf || today || now.slice(0, 10));
   const vers = versionsOfPn(existing, pn);
   const basis = versionAt(vers, from);
   const cur = basis ? basis.rows : [];
@@ -566,8 +572,11 @@ export function manualBomPlan(input = {}, existing = [], { materials = [], now =
     } else diff.same++;
   }
   const t = versionTarget(existing, pn, from);
+  if (pn && kind === 'rev' && t.replacing) errors.push({ i: -1, kind: 'samedate',
+    why: `วันที่ ${from} มีรุ่นอยู่แล้ว — ถ้าจะแก้รุ่นนั้น กด "แก้ไขรุ่นนี้" บนการ์ดสูตร` });
+  if (pn && kind === 'fix' && !t.replacing) errors.push({ i: -1, why: `ไม่พบรุ่นวันที่ ${from || '(ไม่มีวันที่)'} ของ ${pn} — ปิดแล้วเปิดการ์ดสูตรใหม่` });
   return { ok: !errors.length, rows, removed, errors, warns, isNew: t.isNew, replacing: t.replacing, diff, lineUsage,
-           from, to: t.to, basis: basis && !t.isNew ? basis.from : null };
+           from, to: t.to, basis: basis && !t.isNew ? basis.from : null, kind };
 }
 
 /** บรรทัดที่แก้มือไว้ของ P/N พวกนี้ — ใช้เตือนก่อนนำเข้าไฟล์ทับ */

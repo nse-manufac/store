@@ -604,13 +604,24 @@ createApp({
 
     // ── ตั้ง BOM ทั้งใบจาก hard copy (เจ้าของสั่ง 10 ต.ค. 2026 · ตรรกะอยู่ที่ master/bom.js) ──
     const nbLine = () => ({ code: '', desc: '', qty: null, unit: '', note: '' });
+    // kind: 'rev' = Rev ใหม่ / P/N ใหม่ · 'fix' = แก้ไขรุ่นนี้ (แทนรุ่นเดิม วันที่ล็อก) — เจ้าของสั่ง 29 พ.ย. 2026
     const nb = reactive({ open: false, pn: '', rev: '', valid_from: '', mode: 'unit', order: null,
-                          note: '', lines: [], busy: false });
+                          note: '', lines: [], busy: false, kind: 'rev' });
     function openNewBom(pn = '', loadCurrent = false) {
       Object.assign(nb, { open: true, pn: String(pn || ''), rev: '', valid_from: todayLocal(), mode: 'unit',
-                          order: null, note: '', lines: [nbLine(), nbLine(), nbLine()], busy: false });
+                          order: null, note: '', lines: [nbLine(), nbLine(), nbLine()], busy: false, kind: 'rev' });
       if (loadCurrent) nbLoadCurrent();
       nextTick(() => { const el = document.querySelector('[data-nb-pn]'); if (el) el.focus(); });
+    }
+    /** แก้ไขรุ่นนี้ — โหลดบรรทัดของรุ่นที่เปิดดูอยู่ · วันที่มีผลล็อกเป็นของรุ่นนั้น · บันทึกแล้วแทนรุ่นเดิม */
+    function openFixBom() {
+      const v = bomVerSel.value;
+      if (!v) return;
+      const rows = [...v.rows].sort((a, b) => String(a.code).localeCompare(String(b.code)));
+      Object.assign(nb, { open: true, pn: String(bomPn.value), rev: v.rev || '', valid_from: v.from, mode: 'unit',
+                          order: null, note: '', busy: false, kind: 'fix',
+                          lines: [...rows.map(r => ({ code: r.code, desc: r.desc, qty: r.usage, unit: r.unit, note: '' })), nbLine()] });
+      nb.lines.forEach(nbFill);
     }
     /** REV ใหม่ที่เปลี่ยนไม่กี่บรรทัด — โหลดสูตรเดิมมาแก้ แทนที่จะคีย์ใหม่หมด */
     function nbLoadCurrent() {
@@ -671,8 +682,8 @@ createApp({
     async function nbSave() {
       const p = nbPlan.value;
       if (!p || !p.ok || nb.busy) return;
-      if (!p.isNew && !confirm((p.replacing
-            ? `แทนรุ่นวันที่ ${p.from} ของ ${nb.pn} (เดิม ${p.replacing} บรรทัด → ใหม่ ${p.rows.length} บรรทัด)`
+      if (!p.isNew && !confirm((p.kind === 'fix'
+            ? `แก้ไขรุ่นตั้งแต่ ${p.from || '(ไม่มีวันที่)'} ของ ${nb.pn} (เดิม ${p.replacing} บรรทัด → ใหม่ ${p.rows.length} บรรทัด)`
             : `บันทึกเป็นรุ่นใหม่ของ ${nb.pn} — ${p.rows.length} บรรทัด`)
           + `\n\nใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ ${p.from}` + (p.to ? ` ถึงก่อน ${p.to}` : ' เป็นต้นไป')
           + `\nเทียบกับรุ่นตั้งแต่ ${p.basis || '(ไม่มีวันที่)'}: เพิ่ม ${p.diff.added.length} · เปลี่ยนยอด ${p.diff.changed.length} · ตัดออก ${p.diff.removed.length}`)) return;
@@ -4461,7 +4472,7 @@ createApp({
              bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
              nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
-             saveBomRow, deleteBomRow, bomManualHit,
+             saveBomRow, deleteBomRow, bomManualHit, openFixBom,
              counts, cs, csBusy, csNew, csRefText, csRef, countHistory, csPreview,
              csRows, csFilled, csPlanRows, ci, ciOpen, ciFile, ciAt, ciPlan, ciErr, ciNoMatch, ciTicked, ciTickAll, ciApply, localDateTime, todayLocal, csSum,
              startCount, saveCount, postCountNow, printSheet,
