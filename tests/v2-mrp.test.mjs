@@ -1034,26 +1034,44 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
     ok('หัวกับช่องซ่อน/โชว์ตรงกันทีละตำแหน่ง (ตารางไม่เลื่อน)',
        th.length > 10 && th.length === td.length && th.every((c, i) => c === td[i]));
   }
-  ok('การ์ดรหัสหน้ารายรหัส: เข้า / ออก แยกสองช่อง (ยอดเข้า · ยอดออก) · รหัสอื่นยังช่องเดียว',
-     /<th v-if="!cardPool"[^>]*>เข้า\/ออก<\/th>/.test(mv) && /<th v-if="cardPool"[^>]*>ยอดเข้า<\/th><th v-if="cardPool"[^>]*>ยอดออก<\/th>/.test(mv)
-     && /<td v-if="cardPool" class="mono"><b v-if="r\.moved >= 0"[^>]*>\{\{ r\.moved \}\}/.test(mv)
-     && /<td v-if="cardPool" class="mono"><b v-if="r\.moved < 0"[^>]*>\{\{ -r\.moved \}\}/.test(mv)
-     && (mv.match(/<th v-if="cardPool"/g) || []).length === (mv.match(/<td v-if="cardPool"/g) || []).length);
+  ok('การ์ดรหัสหน้ารายรหัส: เข้า / ออก แยกสองช่อง (ยอดเข้า · ยอดออก) · ไม่มีช่องประเภท · รหัสอื่นยังช่องเดียว + ประเภท',
+     /<th v-if="!cardPool"[^>]*>เข้า\/ออก<\/th>/.test(mv) && /<th v-if="!cardPool"[^>]*>ประเภท<\/th>/.test(mv)
+     && /<th v-if="cardPool"[^>]*>ยอดเข้า<\/th><th v-if="cardPool"[^>]*>ยอดออก<\/th>/.test(mv)
+     && /<td v-if="cardPool" class="mono"><template v-if="r\.moved >= 0"><b[^>]*>\{\{ r\.moved \}\}/.test(mv)
+     && /<td v-if="cardPool" class="mono"><template v-if="r\.moved < 0"><b[^>]*>\{\{ -r\.moved \}\}/.test(mv)
+     && (mv.match(/moveTagOf\(r\)\.tag/g) || []).length === 2);
   ok('การ์ด: ยกเลิกอยู่หน้าแก้ไขเสมอ (เรียงตรงกันทุกแถว) · สองปุ่มคนละสีผ่าน class (hover ยังทำงาน)',
      /class="btn void-soft"[\s\S]{0,60}askVoid\(r\)">ยกเลิก<\/button><button v-if="cardPool && r\.kind === 'issue'" class="btn edit-soft"/.test(mv));
   ok('ปุ่มสีอ่อนมี hover · ไม่มี background แบบ inline ทับ',
      /\.btn\.void-soft:hover,\.btn\.edit-soft:hover\{/.test(htmlC) && !/askVoid\(r\)[^\n]*background:/.test(mv) && !/style="[^"]*background:var\(--(badbg|soft)\)/.test(mv));
-  ok('การ์ดรหัสหน้ารายรหัส: แถวปรับยอดบอกที่มาใต้ป้าย (ล้างเศษ · นับได้ X · เหตุผล)',
-     /cardPool && isFracAdj\(r\) \? 'ล้างเศษ' : r\.kindLabel/.test(mv)
-     && /v-if="cardPool && r\.kind === 'adjust' && !isFracAdj\(r\)"[\s\S]{0,120}r\.counted_qty != null \? 'นับได้ ' \+ r\.counted_qty : reasonLabel\(r\)/.test(mv));
+  {
+    const { moveTagOf, requesterOf } = await import('../v2/master/mrp.js');
+    const T = e => JSON.stringify(moveTagOf(e));
+    ok('moveTagOf: รับเข้า / จ่ายออกธรรมดาไม่มีป้าย · ส่งคืน Delta · ยกยอดมา · ของเสีย มีป้ายชื่อชนิด',
+       moveTagOf({ kind: 'receive' }) === null && moveTagOf({ kind: 'issue' }) === null
+       && T({ kind: 'sendback', reason_code: 'over' }) === '{"tag":"ส่งคืน Delta","sub":""}'
+       && T({ kind: 'open' }) === '{"tag":"ยกยอดมา","sub":""}' && moveTagOf({ kind: 'scrap' }).tag === 'ของเสีย');
+    ok('moveTagOf: ล้างเศษ = "ล้างเศษ" · ปรับจากการนับ = "ปรับยอด / นับได้ X" · นับได้ 0 ไม่หาย · ไม่มีเลขนับ = เหตุผล',
+       T({ kind: 'adjust', reason_code: 'frac', counted_qty: 0 }) === '{"tag":"ล้างเศษ","sub":""}'
+       && T({ kind: 'adjust', reason_code: 'count', counted_qty: 28.634 }) === '{"tag":"ปรับยอด","sub":"นับได้ 28.634"}'
+       && T({ kind: 'adjust', reason_code: 'count', counted_qty: 0 }) === '{"tag":"ปรับยอด","sub":"นับได้ 0"}'
+       && moveTagOf({ kind: 'adjust', reason_code: 'xyz' }).sub === 'xyz');
+    ok('requesterOf: อ่าน "ผู้เบิก: X" ต้นหมายเหตุ · ตัดหลัง · · ไม่มี = ว่าง',
+       requesterOf({ note: 'ผู้เบิก: ซายหน่อง' }) === 'ซายหน่อง'
+       && requesterOf({ note: 'ผู้เบิก: วาย หน่อง · แทนรายการ T1 ที่ยกเลิก (แก้โดย A)' }) === 'วาย หน่อง'
+       && requesterOf({ note: 'จ่ายตาม kit · ผู้เบิก: X' }) === '' && requesterOf({ note: '' }) === '' && requesterOf(null) === '');
+    ok('การ์ดรหัสหน้ารายรหัส: ป้ายติดตัวเลข (moveTagOf) · ผู้เบิกเฉพาะแถวจ่ายออก · ผู้จ่าย / ผู้รับ = person',
+       /<th v-if="cardPool"[^>]*>ผู้เบิก<\/th><th v-if="cardPool"[^>]*>ผู้จ่าย \/ ผู้รับ<\/th>/.test(mv)
+       && /<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && requesterOf\(r\)\) \|\| '—' \}\}<\/td>\s*<td v-if="cardPool">\{\{ r\.person \|\| '—' \}\}<\/td>/.test(mv)
+       && /<th v-if="!cardPool"[^>]*>ผู้ทำ<\/th>/.test(mv));
+  }
   {
     const appC = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
-    ok('isFracAdj · reasonLabel ส่งออกให้หน้าจอใช้', /reasonLabel, noteCell, isFracAdj/.test(appC));
+    ok('moveTagOf · requesterOf ส่งออกให้หน้าจอใช้', /moveTagOf, requesterOf,\s*\n\s*voidBox/.test(appC.replace(/\r\n/g, '\n')) && /isPoolItem, moveTagOf, requesterOf \} from '\.\/master\/mrp\.js'/.test(appC));
   }
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
-  ok('P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
-     /<th style="width:110px">P\/N<\/th>/.test(mv)
-     && /<th style="width:110px">เอกสาร<\/th>/.test(mv) && /<th style="width:100px">ผู้ทำ<\/th>/.test(mv));
+  ok('P/N · เอกสาร ยังอยู่ทุกรหัส',
+     /<th style="width:110px">P\/N<\/th>/.test(mv) && /<th style="width:110px">เอกสาร<\/th>/.test(mv));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

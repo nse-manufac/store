@@ -43,7 +43,7 @@
  * ⚠️ ห้ามกรองนิติบุคคลของรายการด้วยอย่างอื่นนอกจาก e.entity === entity (A3)
  *    เรื่องติดตามใช้ sameEntity (เรื่องที่ยังไม่มีเจ้าของนับให้ทุกนิติบุคคล — แบบการ์ด short)
  */
-import { round5 } from '../core/ledger.js';
+import { round5, KINDS, REASONS, isFracAdj } from '../core/ledger.js';
 import { lastIssueAt } from '../core/balance.js';
 import { shortWhyOf, shortSettledBy, overSettledBy, sameEntity, OVER_MIN } from './follow.js';
 import { poHeaderIndex } from './po-kit.js';
@@ -804,4 +804,30 @@ export function isPoolItem(category, desc) {
   if (POOL_CATS.includes(txt(category).toUpperCase())) return true;
   const d = txt(desc).toUpperCase();
   return POOL_WORDS.some(w => new RegExp('(?:^|[^A-Z])' + w).test(d));
+}
+
+/**
+ * การ์ดรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ไม่มีช่องประเภท / หมายเหตุ / ผู้ทำ
+ *
+ * moveTagOf: ป้ายสั้นติดตัวเลขเข้า/ออก เฉพาะรายการที่ไม่ใช่รับเข้า / จ่ายออกธรรมดา — ไม่งั้นแถวส่งคืน Delta
+ *   จะดูเหมือนจ่ายออก · คืน { tag, sub } หรือ null
+ *   ล้างเศษที่ระบบทำเอง = "ล้างเศษ" · ปรับจากการนับ = "ปรับยอด" + "นับได้ X" · ปรับเหตุผลอื่น = "ปรับยอด" + เหตุผล
+ */
+export function moveTagOf(e) {
+  if (!e || e.kind === 'receive' || e.kind === 'issue') return null;
+  if (isFracAdj(e)) return { tag: 'ล้างเศษ', sub: '' };
+  const tag = (KINDS[e.kind] || {}).label || String(e.kind || '');
+  if (e.kind !== 'adjust') return { tag, sub: '' };
+  if (e.counted_qty != null) return { tag, sub: 'นับได้ ' + e.counted_qty };
+  const r = (REASONS.adjust || []).find(x => x.code === e.reason_code);
+  return { tag, sub: r ? r.label : String(e.reason_code || '') };
+}
+
+/**
+ * ผู้เบิกของรายการจ่าย — กล่องจ่ายเก็บไว้ต้นหมายเหตุ "ผู้เบิก: X · …" (#204 · ไม่มีช่องแยก ไม่ต้องแก้ Apps Script)
+ * รายการที่คีย์ก่อนมีช่องผู้เบิก / นำเข้าจากไฟล์ = ''
+ */
+export function requesterOf(e) {
+  const m = /^ผู้เบิก:\s*([^·]*?)\s*(?:·|$)/.exec(String((e && e.note) || ''));
+  return m ? m[1] : '';
 }
