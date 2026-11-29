@@ -1171,7 +1171,8 @@ export const shortCheckOf = (follow, calcRows) => shortChecker(calcRows)(follow)
  * ⚠️ เรื่องที่ไฟล์ MAT'L FOLLOWING ของ Delta ทับยอดแช่แข็งไปแล้ว ห้ามประกาศเหตุจากสามช่องนั้น — ดูคอมเมนต์ที่ deltaShaped
  * แล้วบอกเรื่องอื่นของคู่ PO + รหัสเดียวกันที่ยังไม่ยกเลิก (เช่นเรื่องที่ปิดไปแล้ว แต่มีคนเอาเรื่องเก่ากลับมา)
  *
- * calcRows = shortAll(..., { all: true }) · follows = เรื่องทั้งหมด · bomRowOf(pn, code) = บรรทัดสูตรตอนนี้ (ไม่ส่ง = ไม่บอกที่มาสูตร)
+ * calcRows = shortAll(..., { all: true }) · follows = เรื่องทั้งหมด · bomRowOf(pn, code, po) = บรรทัดสูตรรุ่นที่ PO นี้ใช้ (ไม่ส่ง = ไม่บอกที่มาสูตร)
+ *   ⚠️ ต้องเป็นรุ่นเดียวกับที่ shortAll ใช้คิดยอด (รุ่นตามวันที่ PO) — ไม่ใช่รุ่นล่าสุด ไม่งั้นบอกชื่อใบเบิกผิดใบ (ผู้ตรวจ #209 รอบ 16–17)
  * คืน follow => [ข้อความ] · [] = ไม่มีอะไรต้องอธิบาย (ตรงกัน หรือคิดไม่ได้)
  */
 export function shortDiffExplainer(calcRows, follows, bomRowOf) {
@@ -1234,10 +1235,10 @@ export function shortDiffExplainer(calcRows, follows, bomRowOf) {
          *    เศษปัดไม่หักล้างกัน (ต่อชิ้น 1/12 · สั่ง 1000 → 1200) เคยขึ้น "ต่อชิ้น 0.08333 → 0.08333" ทั้งที่สูตรไม่เปลี่ยน (ผู้ตรวจ #209 รอบ 9–13) */
         const perPiece = n(u0) !== n(u1);
         if (perPiece) parts.push(`ต่อชิ้น ${n(u0)} → ${n(u1)}`);
-        const b = typeof bomRowOf === 'function' ? bomRowOf(now.pn, now.code) : null;
+        const b = typeof bomRowOf === 'function' ? bomRowOf(now.pn, now.code, now.po) : null;
         // ที่มาของสูตรบอกเมื่อต่อชิ้นเปลี่ยนจริง (หรือบอกเหตุอื่นไม่ได้) — เปลี่ยนแค่จำนวนสั่งแล้วชี้ไปใบเบิก = พาไปไล่ผิดไฟล์
         const from = (perPiece || !parts.length) && b && (b.source || b.imported_at)
-          ? ` · สูตรตอนนี้มาจาก ${txt(b.source) || '—'}${b.imported_at ? ' โหลด ' + localDate(b.imported_at) : ''}` : '';
+          ? ` · สูตรที่ PO นี้ใช้มาจาก ${txt(b.source) || '—'}${b.imported_at ? ' โหลด ' + localDate(b.imported_at) : ''}` : '';
         out.push(`ตามสูตรเปลี่ยนหลังตั้งเรื่อง ${n(fb)} → ${n(now.need)} (${sign(dNeed)})`
           + (parts.length ? ': ' + parts.join(' · ') : '') + from);
       }

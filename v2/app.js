@@ -2991,7 +2991,8 @@ createApp({
     const fsWhyById = computed(() => {
       const rowsOf = bomIdx.value.rowsOf;
       const explain = shortDiffExplainer(fsCalc.value, shorts.value,
-        (pn, code) => rowsOf(pn).find(b => normCode(b.code) === normCode(code)) || null);
+        // รุ่นตามวันที่ PO ให้ตรงกับที่ shortAll คิดยอด · () => true = รหัสที่ยืมข้ามรุ่นได้แถวเดียวกับที่ shortAll ใช้
+        (pn, code, po) => rowsOf(pn, poSince(po), () => true).find(b => normCode(b.code) === normCode(code)) || null);
       const m = new Map();
       for (const r of fsRows.value) { const w = explain(r.s); if (w.length) m.set(r.s.id, w); }
       return m;

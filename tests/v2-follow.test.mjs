@@ -1175,20 +1175,20 @@ console.log('\n=== R. ของขาดที่คิดจากการร�
     const orderUp = shortDiffExplainer([{ ...nowRow, order: 250, need: 3.25, short: 3.25 }], [], null)(old);
     ok('จำนวนสั่งเปลี่ยน — บอกจำนวนสั่งเดิม → ใหม่ ไม่บอกต่อชิ้น (ต่อชิ้นเท่าเดิม)',
        orderUp.length === 1 && orderUp[0].includes('2.6 → 3.25') && orderUp[0].includes('จำนวนสั่ง 200 → 250')
-       && !orderUp[0].includes('ต่อชิ้น') && !orderUp[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(orderUp));
+       && !orderUp[0].includes('ต่อชิ้น') && !orderUp[0].includes('สูตรที่ PO นี้ใช้มาจาก'), JSON.stringify(orderUp));
     // ผู้ตรวจ #209 รอบ 9–13: ต่อชิ้นทศนิยมไม่จบ (กล่อง 1/12) · เปลี่ยนแค่จำนวนสั่ง — ยอดที่ผ่าน round5 หารคืนแล้วเศษไม่หักล้าง
-    //   เดิมขึ้น "ต่อชิ้น 0.08333 → 0.08333" + "สูตรตอนนี้มาจาก ใบเบิก…" ทั้งที่สูตรไม่เปลี่ยน
+    //   เดิมขึ้น "ต่อชิ้น 0.08333 → 0.08333" + "สูตรที่ PO นี้ใช้มาจาก ใบเบิก…" ทั้งที่สูตรไม่เปลี่ยน
     {
       const u = 1 / 12, fb12 = round5(u * 1000), need12 = round5(u * 1200);
       const s12 = { ...old, qty: fb12, order_qty: 1000, bom_qty: fb12, recv_qty: 0 };
       const w12 = shortDiffExplainer([{ ...nowRow, order: 1200, need: need12, have: 0, short: need12 }], [], () => bomRow)(s12);
       ok('ต่อชิ้น 1/12 เปลี่ยนแค่จำนวนสั่ง 1000 → 1200 — ไม่กุ "ต่อชิ้น A → A" และไม่ชี้ไปใบเบิก',
          w12.length === 1 && w12[0].includes('จำนวนสั่ง 1000 → 1200')
-         && !w12[0].includes('ต่อชิ้น') && !w12[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(w12));
+         && !w12[0].includes('ต่อชิ้น') && !w12[0].includes('สูตรที่ PO นี้ใช้มาจาก'), JSON.stringify(w12));
       const both = shortDiffExplainer([{ ...nowRow, order: 1200, need: round5(u * 2 * 1200), have: 0, short: round5(u * 2 * 1200) }], [], () => bomRow)(s12);
       ok('ต่อชิ้นเปลี่ยนจริงพร้อมจำนวนสั่ง — บอกครบสองท่อน + ที่มาของสูตร',
          both.length === 1 && both[0].includes('จำนวนสั่ง 1000 → 1200') && both[0].includes('ต่อชิ้น 0.08333 → 0.16667')
-         && both[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(both));
+         && both[0].includes('สูตรที่ PO นี้ใช้มาจาก'), JSON.stringify(both));
       const grid = [1/12, 1/6, 1/3, 1/7, 1/24, 1/48, 2/3, 5/6, 0.013, 0.01389, 0.0025, 1];
       const pairs = [[1000, 1200], [200, 250], [500, 480], [7, 9], [1, 3], [300, 1000]];
       const fake = [];
@@ -1196,10 +1196,30 @@ console.log('\n=== R. ของขาดที่คิดจากการร�
         const f0 = round5(g * a), n1 = round5(g * c);
         const w = shortDiffExplainer([{ ...nowRow, order: c, need: n1, have: 0, short: n1 }], [], () => bomRow)
                   ({ ...old, qty: f0, order_qty: a, bom_qty: f0, recv_qty: 0 });
-        if (w.some(x => x.includes('ต่อชิ้น') || x.includes('สูตรตอนนี้มาจาก'))) fake.push(`${g}:${a}→${c}`);
+        if (w.some(x => x.includes('ต่อชิ้น') || x.includes('สูตรที่ PO นี้ใช้มาจาก'))) fake.push(`${g}:${a}→${c}`);
       }
       ok('กริดต่อชิ้น 12 ค่า × จำนวนสั่งเปลี่ยน 6 คู่ (สูตรไม่เปลี่ยนเลย) — ไม่มีเหตุ "ต่อชิ้น" / ที่มาของสูตรสักเคส',
          fake.length === 0, fake.join(' '));
+
+      // ผู้ตรวจ #209 รอบ 16–17: P/N มีสูตรหลายรุ่น (BOM หลายรุ่น 29 พ.ย. 2026) — ชื่อใบเบิกต้องเป็นรุ่นที่ PO ใช้คิดยอด ไม่ใช่รุ่นล่าสุด
+      //   เดิม rowsOf(pn) ไม่ส่งวันที่ = รุ่นล่าสุด → ยอดมาจากชีต 150 แต่ bubble ส่งไปเปิดชีต 220 (เลขสมมติทั้งหมด)
+      const { bomIndex } = await import('../v2/master/bom.js');
+      const PNV = '9900000009', CV = '9100000901', POV = 'TM0009H001';
+      const V = (from, usage, sheet) => ({ id: `${PNV}@${from}|${CV}`, pn: PNV, code: CV, usage, valid_from: from,
+                                           source: `ใบเบิก ชีต ${sheet}`, imported_at: from + 'T01:00:00.000Z' });
+      const ixV = bomIndex([V('2026-09-29', 0.013, 113), V('2026-10-02', 0.01389, 150), V('2026-11-20', 0.02, 220)]);
+      const headV = po => po === POV ? { pn: PNV, order: 200, since: '2026-10-05' } : null;
+      const calcV = shortAll([{ entity: E, kind: 'receive', doc_ref: POV, material_code: '9100000999', qty: 1 }], E,
+                             { headerOf: headV, bomRowsOf: ixV.rowsOf, all: true }).filter(r => r.code === CV);
+      const storyV = { ...old, po: POV, code: CV, part_no: PNV, qty: 2.6, order_qty: 200, bom_qty: 2.6, recv_qty: 0 };
+      // ต่อสายแบบเดียวกับ app.js (fsWhyById): รุ่นตามวันที่ PO · () => true
+      const wV = shortDiffExplainer(calcV, [], (pn, code, po) =>
+        ixV.rowsOf(pn, (headV(po) || {}).since || '', () => true).find(b => normCode(b.code) === normCode(code)) || null)(storyV);
+      ok('สูตรหลายรุ่น — bubble บอกใบเบิกของรุ่นที่ PO ใช้คิดยอด (ชีต 150) ไม่ใช่รุ่นล่าสุด (ชีต 220)',
+         calcV.length === 1 && calcV[0].need === 2.778 && wV.length === 1 && wV[0].includes('ต่อชิ้น 0.013 → 0.01389')
+         && wV[0].includes('สูตรที่ PO นี้ใช้มาจาก ใบเบิก ชีต 150') && !wV[0].includes('ชีต 220'), JSON.stringify({ calcV, wV }));
+      ok('จอ: ส่งเลข PO ไปเลือกรุ่นสูตรตามวันที่ PO (poSince) แบบเดียวกับ shortAll',
+         appSrc.includes('(pn, code, po) => rowsOf(pn, poSince(po), () => true).find(b => normCode(b.code) === normCode(code)) || null)'));
     }
 
     const recv = shortDiffExplainer([{ ...nowRow, need: 2.6, have: 1, short: 1.6 }], [], null)(old);
