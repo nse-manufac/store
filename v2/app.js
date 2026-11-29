@@ -10,7 +10,7 @@ import { CATEGORIES, categorize, checkCode, makeMaterial, addedOnFloor,
          searchMaterials, duplicateDescriptions, normCode , codeSuggest, parsePriceFile } from './master/materials.js';
 import { parseBomHtml, summarize } from './master/sap-bom.js';
 import { makeBomRows, pnSummary, pnsMissingPackMat, unknownCodes,
-         importPlan, registryPlan, makeManualRow, manualRowsOf, manualBomPlan,
+         importPlan, registryPlan, manualRowsOf, manualBomPlan,
          bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, latestRowPerCode, writeVersions,
          versionAt, versionDiff, posOfVersions, versionSaved } from './master/bom.js';
 import { makeSession, sheetRows, planCount, planSummary, postCount, STATUS,
@@ -516,7 +516,6 @@ createApp({
     // ไฟล์ SAP ไม่ได้มาทุกครั้งที่สูตรเปลี่ยน บางทีแก้ปากเปล่าหน้างานก่อนแล้วเอกสารตามมาทีหลัง
     // ถ้าแก้เองไม่ได้ ช่วงนั้นจะคีย์รับเข้าโดยไม่มียอดตามสูตรให้เทียบเลย
     const bomPn = ref('');            // P/N ที่กางดูอยู่
-    const bomEdit = ref(null);
     const bomBy = ref('');
 
     // BOM หลายรุ่น — เลือกดู/แก้ทีละรุ่น · bomVer = วันที่มีผลของรุ่นที่เลือก (null = ยังไม่เลือก → รุ่นล่าสุด)
@@ -558,49 +557,9 @@ createApp({
     const bomVerNow = computed(() => versionAt(bomVers.value, todayLocal()));
     const bomVerSaved = computed(() => versionSaved(bomVerSel.value));
 
-    function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = null; bomEdit.value = null; }
-    function startBomRow(r) {
-      // from = รุ่นที่เปิดดูอยู่ — แก้/เพิ่มบรรทัดลงรุ่นนี้ ไม่สร้างรุ่นใหม่ (makeManualRow)
-      const from = bomVerSel.value ? bomVerSel.value.from : todayLocal();
-      bomEdit.value = r
-        ? { ...r, from, _new: false }
-        : { pn: bomPn.value, from, code: '', desc: '', usage: null, unit: '', note: '', _new: true };
-    }
-    // เลือกรหัสจากช่องค้นหาร่วม แล้วเติมชื่อกับหน่วยจากทะเบียนให้เลย
-    function onBomCode() {
-      const e = bomEdit.value;
-      if (!e) return;
-      const m = matOf(e.code);
-      if (m) { if (!e.desc) e.desc = m.description; if (!e.unit) e.unit = m.unit; }
-    }
-
-    async function saveBomRow() {
-      const e = bomEdit.value;
-      if (!e) return;
-      try {
-        const rec = makeManualRow({ ...e, by: bomBy.value || 'หน้างาน' }, bom.value);
-        await db.put('bom', rec);
-        const i = bom.value.findIndex(r => r.id === rec.id);
-        if (i >= 0) bom.value.splice(i, 1, rec); else bom.value.push(rec);
-        db.announce('bom');
-        flash(`บันทึกสูตร ${rec.pn} · ${rec.code} แล้ว`);
-        bomEdit.value = null;
-      } catch (err) { flash(err.message, true); }
-    }
-
-    /**
-     * ลบบรรทัดสูตร — ติดธง deleted ไม่ใช่ลบทิ้งจากเครื่อง
-     * ถ้าลบจริง เครื่องอื่นที่ยังมีแถวนั้นอยู่จะซิงค์มันกลับมาให้ใหม่รอบหน้า
-     */
-    async function deleteBomRow(r) {
-      if (!confirm(`ลบ ${r.code} ออกจากสูตรของ ${r.pn} ไหม`)) return;
-      const rec = { ...plain(r), deleted: true, imported_at: new Date().toISOString() };
-      await db.put('bom', rec);
-      const i = bom.value.findIndex(x => x.id === r.id);
-      bom.value.splice(i, 1, rec);
-      db.announce('bom');
-      flash('ลบแล้ว');
-    }
+    // แก้สูตรมีทางเดียว = ฟอร์ม "แก้ไขรุ่นนี้" / "Rev ใหม่" (openFixBom · openNewBom) — ปุ่มแก้/ลบ/เพิ่มทีละบรรทัดเอาออกแล้ว
+    //   (เจ้าของ 29 พ.ย. 2026 — มีสองทางแล้วพนักงานงง) · ลบบรรทัด = ลบแถวนั้นในฟอร์ม แล้วบันทึก (แถวที่หายติดธง deleted ตาม B1)
+    function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = null; }
 
     // ── ตั้ง BOM ทั้งใบจาก hard copy (เจ้าของสั่ง 10 ต.ค. 2026 · ตรรกะอยู่ที่ master/bom.js) ──
     const nbLine = () => ({ code: '', desc: '', qty: null, unit: '', note: '' });
@@ -991,7 +950,6 @@ createApp({
       if (!t) return;
       t.code = m.material_code;
       if (t === mk) onMkCode();
-      else if (t === bomEdit.value) onBomCode();
       // ล้างก่อนเติม เหมือน nbChoose — ไม่งั้นหน่วยของรหัสเดิมติดไปกับรหัสใหม่ที่ทะเบียนยังไม่มีหน่วย
       // แล้วด่าน "ไม่มีหน่วย" ถูกข้าม สูตรได้หน่วยผิดเงียบ ๆ (ผู้ตรวจ #127 รอบ 4)
       // ⚠️ ห้ามย้ายการล้างไปไว้ใน nbFill เอง — nbLoadCurrent เรียก nb.lines.forEach(nbFill)
@@ -4470,10 +4428,10 @@ createApp({
              inc, incBusy, incDrag, incPick, incOpen, incPicked, incPickedLines,
              incFlagsOf, onDropInc, onPickInc, incPickAll, applyIncome,
              incRegUsed, incRegAll, applyIncomeRegistry,
-             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
+             bomPn, bomBy, bomRowsOfPn, openBomPn, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
              nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
-             saveBomRow, deleteBomRow, bomManualHit, openFixBom,
+             bomManualHit, openFixBom,
              counts, cs, csBusy, csNew, csRefText, csRef, countHistory, csPreview,
              csRows, csFilled, csPlanRows, ci, ciOpen, ciFile, ciAt, ciPlan, ciErr, ciNoMatch, ciTicked, ciTickAll, ciApply, localDateTime, todayLocal, csSum,
              startCount, saveCount, postCountNow, printSheet,

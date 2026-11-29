@@ -890,14 +890,12 @@ textarea{font:inherit}
             <h2 style="margin:0">สูตรของ {{ bomPn }}</h2>
             <span class="hint">{{ bomRowsOfPn.length }} บรรทัด · {{ bomVers.length }} รุ่น</span>
             <div class="grow"></div>
-            <label class="f" style="width:140px">ผู้แก้
-              <input v-model.trim="bomBy" placeholder="ชื่อคนแก้"></label>
-            <!-- แยก "แก้ไขที่ผิด" กับ "เปลี่ยน Rev ใหม่" (เจ้าของสั่ง 29 พ.ย. 2026) — พนักงานไม่ต้องจำเรื่องวันที่มีผล -->
+            <!-- แยก "แก้ไขที่ผิด" กับ "เปลี่ยน Rev ใหม่" (เจ้าของสั่ง 29 พ.ย. 2026) — พนักงานไม่ต้องจำเรื่องวันที่มีผล
+                 แก้สูตรมีทางเดียวคือสองปุ่มนี้ · ปุ่ม แก้ / ลบ / + เพิ่มบรรทัด รายบรรทัดเอาออกแล้ว ไม่งั้นงงว่าใช้อันไหน (เจ้าของ 29 พ.ย. 2026) -->
             <button class="btn" style="align-self:flex-end" @click="openFixBom" :disabled="!bomVerSel"
                     title="คีย์ผิด — แก้ทั้งใบในรุ่นที่เปิดดูอยู่ วันที่ไม่เปลี่ยน">แก้ไขรุ่นนี้</button>
             <button class="btn" style="align-self:flex-end" @click="openNewBom(bomPn, true)"
                     title="Delta เปลี่ยนสูตร — เก็บเป็นรุ่นใหม่ รุ่นเดิมยังอยู่">Rev ใหม่</button>
-            <button class="btn" style="align-self:flex-end" @click="startBomRow(null)">+ เพิ่มบรรทัด</button>
             <button class="btn" style="align-self:flex-end" @click="bomPn=''">ปิด</button>
           </div>
 
@@ -905,7 +903,7 @@ textarea{font:inherit}
           <div class="row" style="margin-top:10px;gap:6px" v-if="bomVers.length">
             <span class="hint">รุ่น:</span>
             <button v-for="v in bomVers" :key="v.from" class="btn" style="padding:3px 10px"
-                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" :title="bomPosTip(v)" @click="bomVer = v.from; bomEdit = null">
+                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" :title="bomPosTip(v)" @click="bomVer = v.from">
               ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
               <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
           </div>
@@ -916,7 +914,7 @@ textarea{font:inherit}
             <table>
               <thead><tr><th style="width:125px">รหัส</th><th>ชื่อ</th>
                 <th style="width:110px">ต่อชิ้น</th><th style="width:70px">หน่วย</th>
-                <th style="width:95px">ที่มา</th><th style="width:115px"></th></tr></thead>
+                <th style="width:95px">ที่มา</th></tr></thead>
               <tbody><tr v-for="r in bomRowsOfPn" :key="r.id">
                 <td class="mono"><b>{{ r.code }}</b>
                   <div v-if="bomDiffOf(r) && bomDiffOf(r).added"><span class="tag ok">เพิ่มในรุ่นนี้</span></div></td>
@@ -927,52 +925,15 @@ textarea{font:inherit}
                 <td class="mono">{{ r.unit }}</td>
                 <td><span class="tag" :class="String(r.source||'').startsWith('มือ') ? 'warn' : ''">
                   {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : String(r.source||'').startsWith('ใบเบิก') ? 'ใบเบิก' : 'SAP' }}</span></td>
-                <td class="row" style="gap:4px;flex-wrap:nowrap">
-                  <button class="btn" style="padding:2px 9px" @click="startBomRow(r)">แก้</button>
-                  <button class="btn" style="padding:2px 9px" @click="deleteBomRow(r)">ลบ</button>
-                </td>
               </tr></tbody>
             </table>
             <p v-if="!bomRowsOfPn.length" class="empty">
-              P/N นี้ยังไม่มีบรรทัดสูตร — กด "เพิ่มบรรทัด" เพื่อคีย์เอง</p>
+              P/N นี้ยังไม่มีบรรทัดสูตร — กด "Rev ใหม่" เพื่อคีย์</p>
             <div class="msg warn" style="margin:8px 0 0" v-if="bomVerDiff.removed.length">
               ตัดออกจากรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>) {{ bomVerDiff.removed.length }} รหัส:
               <span class="mono">{{ bomVerDiff.removed.map(r => r.code + ' ' + (r.desc || '') + ' (เดิม ' + r.usage + ')').join(' · ') }}</span></div>
           </div>
 
-          <div v-if="bomEdit" style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
-            <div class="row">
-              <label class="f" style="width:120px">P/N
-                <input v-model.trim="bomEdit.pn" class="mono" :disabled="!bomEdit._new"></label>
-              <label class="f" style="width:185px">รหัสวัตถุดิบ
-                <div class="row" style="gap:3px;flex-wrap:nowrap">
-                  <input v-model.trim="bomEdit.code" class="mono grow"
-                         :disabled="!bomEdit._new" @change="onBomCode">
-                  <button class="btn" style="padding:6px 9px" v-if="bomEdit._new"
-                          @click="openPick(bomEdit)">🔍</button>
-                </div></label>
-              <label class="f grow" style="min-width:170px">ชื่อ
-                <input v-model.trim="bomEdit.desc"></label>
-              <label class="f" style="width:120px">ใช้ต่อชิ้น
-                <input v-model.number="bomEdit.usage" type="number" step="any" class="mono"></label>
-              <label class="f" style="width:85px">หน่วย
-                <input v-model.trim="bomEdit.unit" class="mono"></label>
-            </div>
-            <div class="row" style="margin-top:8px">
-              <label class="f grow">หมายเหตุ
-                <input v-model.trim="bomEdit.note" placeholder="เช่น Delta แจ้งทางโทรศัพท์ รอเอกสาร"></label>
-            </div>
-            <div class="msg warn" style="margin:10px 0 0">
-              แก้/เพิ่มบรรทัดลงรุ่นตั้งแต่ <b class="mono">{{ bomEdit.from }}</b> · บรรทัดที่แก้มือจะถูกติดธงไว้ —
-              ถ้านำเข้าไฟล์ที่วันที่มีผลตรงกับรุ่นนี้ ระบบจะแทนรุ่นนี้ทั้งรุ่นและบรรทัดนี้จะหายไป (จะเตือนก่อน)
-            </div>
-            <div class="row" style="margin-top:10px">
-              <div class="grow"></div>
-              <button class="btn" @click="bomEdit=null">ยกเลิก</button>
-              <button class="btn primary" @click="saveBomRow"
-                      :disabled="!bomEdit.code || !(bomEdit.usage > 0)">บันทึก</button>
-            </div>
-          </div>
         </div>
 
           <div class="scroll" style="margin-top:10px" v-if="bomPns.length">

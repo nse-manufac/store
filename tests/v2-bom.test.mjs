@@ -645,8 +645,8 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
      && !/คีย์ทั้งใบใหม่<\/button>/.test(htmlW));
   ok('จอ: รายชื่อ PO ของรุ่นอยู่ในบับเบิลตอนชี้ปุ่มรุ่น ไม่ใช่ในกล่อง (เจ้าของ 29 พ.ย. 2026 — ยาวเกิน ไม่มีใครอ่าน)',
      /:title="bomPosTip\(v\)"/.test(htmlW) && !/PO ของ P\/N นี้ที่ใช้รุ่นนี้/.test(htmlW));
-  ok('จอ: เพิ่ม/แก้บรรทัดส่งรุ่นที่เปิดดูอยู่ (from) เข้า makeManualRow',
-     /const from = bomVerSel\.value \? bomVerSel\.value\.from : todayLocal\(\);/.test(app) && /\{ \.\.\.r, from, _new: false \}/.test(app));
+  ok('จอ: การ์ดสูตรไม่มีปุ่ม แก้ / ลบ / + เพิ่มบรรทัด รายบรรทัดแล้ว — แก้สูตรมีทางเดียว (เจ้าของ 29 พ.ย. 2026)',
+     !/startBomRow|saveBomRow|deleteBomRow|bomEdit/.test(app) && !/startBomRow|deleteBomRow|bomEdit/.test(htmlW));
 }
 
 console.log('\n=== W2. การ์ดสูตรต้องเปิดรุ่นล่าสุด แม้มีรุ่นที่ไม่มีวันที่ (ผู้ตรวจ #219 รอบ 1 ข้อ 1) ===');
