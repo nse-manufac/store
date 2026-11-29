@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.7">
+<meta name="app-version" content="2026-11-29.8">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1869,7 +1869,9 @@ textarea{font:inherit}
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
                   <th v-if="!cardPool" style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
                   <th style="width:110px">เอกสาร</th><th v-if="!cardPool" style="width:100px">ผู้ทำ</th>
-                  <!-- ผู้เบิก (จากหมายเหตุ "ผู้เบิก: X" · requesterOf) · ผู้จ่าย = คนที่บันทึกการจ่าย — สองช่องนี้ขึ้นเฉพาะแถวจ่ายออก ไม่โชว์ผู้รับ (เจ้าของเลือก 29 พ.ย. 2026) -->
+                  <!-- สองช่องนี้ขึ้นเฉพาะแถวจ่ายออก ไม่โชว์ผู้รับ (เจ้าของเลือก 29 พ.ย. 2026)
+                       ผู้เบิก = หมายเหตุ "ผู้เบิก: X" (requesterOf) · ถ้าไม่มี แถวนั้นมาจากหน้าจ่ายออกหลัก ซึ่ง person คือผู้เบิก จึงลงช่องนี้
+                       ผู้จ่าย = person เฉพาะแถวที่รู้แน่ว่า person เป็นผู้จ่าย คือแถวที่มี "ผู้เบิก:" คู่กัน (ผู้ตรวจ #220 รอบ 3 ข้อ 1) -->
                   <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย</th>
                   <th v-if="!cardPool">หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
                 <tbody><tr v-for="r in card" :key="r.id">
@@ -1877,7 +1879,7 @@ textarea{font:inherit}
                   <td v-if="!cardPool"><span class="tag">{{ r.kindLabel }}</span></td>
                   <td v-if="!cardPool" class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
                     {{ r.moved > 0 ? '+' + r.moved : r.moved }}</b></td>
-                  <!-- ป้ายติดตัวเลข: ส่งคืน Delta · ยกยอดมา · ล้างเศษ · ปรับยอด (+ นับได้ X / เหตุผล) — รับเข้า / จ่ายออกธรรมดาไม่มีป้าย
+                  <!-- ป้ายติดตัวเลข: ส่งคืน Delta · ยกยอดมา · ล้างเศษ · ปรับยอด (+ เหตุผล · นับได้ X) — รับเข้า / จ่ายออกธรรมดาไม่มีป้าย
                        แทนช่องประเภท + หมายเหตุที่ซ่อน (ผู้ตรวจ #220 · เจ้าของสั่ง 29 พ.ย. 2026) -->
                   <td v-if="cardPool" class="mono"><template v-if="r.moved >= 0"><b style="color:var(--ok)">{{ r.moved }}</b>
                       <span v-if="moveTagOf(r)" class="tag" style="margin-left:6px">{{ moveTagOf(r).tag }}</span>
@@ -1899,8 +1901,8 @@ textarea{font:inherit}
                   <td class="mono">{{ r.part_no || '—' }}</td>
                   <td class="mono">{{ r.doc_ref || '—' }}</td>
                   <td v-if="!cardPool">{{ r.person || '—' }}</td>
-                  <td v-if="cardPool">{{ (r.kind === 'issue' && requesterOf(r)) || '—' }}</td>
-                  <td v-if="cardPool">{{ (r.kind === 'issue' && r.person) || '—' }}</td>
+                  <td v-if="cardPool">{{ (r.kind === 'issue' && (requesterOf(r) || r.person)) || '—' }}</td>
+                  <td v-if="cardPool">{{ (r.kind === 'issue' && requesterOf(r) && r.person) || '—' }}</td>
                   <td v-if="!cardPool" class="hint">{{ noteCell(r) }}</td>
                   <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด
                        ยกเลิกอยู่หน้าเสมอ ให้เรียงตรงกันทุกแถว · ยกเลิกแดงอ่อน · แก้ไขฟ้าอ่อน ให้แยกออกจากกันชัด (เจ้าของสั่ง 29 พ.ย. 2026) -->

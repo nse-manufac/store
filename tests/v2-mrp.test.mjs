@@ -1051,19 +1051,47 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
        moveTagOf({ kind: 'receive' }) === null && moveTagOf({ kind: 'issue' }) === null
        && T({ kind: 'sendback', reason_code: 'over' }) === '{"tag":"ส่งคืน Delta","sub":""}'
        && T({ kind: 'open' }) === '{"tag":"ยกยอดมา","sub":""}' && moveTagOf({ kind: 'scrap' }).tag === 'ของเสีย');
-    ok('moveTagOf: ล้างเศษ = "ล้างเศษ" · ปรับจากการนับ = "ปรับยอด / นับได้ X" · นับได้ 0 ไม่หาย · ไม่มีเลขนับ = เหตุผล',
-       T({ kind: 'adjust', reason_code: 'frac', counted_qty: 0 }) === '{"tag":"ล้างเศษ","sub":""}'
-       && T({ kind: 'adjust', reason_code: 'count', counted_qty: 28.634 }) === '{"tag":"ปรับยอด","sub":"นับได้ 28.634"}'
-       && T({ kind: 'adjust', reason_code: 'count', counted_qty: 0 }) === '{"tag":"ปรับยอด","sub":"นับได้ 0"}'
-       && moveTagOf({ kind: 'adjust', reason_code: 'xyz' }).sub === 'xyz');
+    // แถว adjust ที่ makeEntry สร้างได้จริงมี counted_qty เสมอ จึงต้องเทียบกับของจริง ไม่ใช่ object ปลอมที่ไม่มีเลขนับ
+    // (เทสเดิมยืนยัน state ที่สร้างไม่ได้ จึงเขียวทั้งที่บรรทัดเหตุผลวิ่งไม่ถึง — ผู้ตรวจ #220 รอบ 3 ข้อ 2)
+    const { makeEntry } = await import('../v2/core/ledger.js');
+    const adj = (reason_code, counted_qty = 28.634) => makeEntry({ entity: EN, kind: 'adjust', material_code: A,
+      reason_code, counted_qty, book_qty: 10, person: 'ก', device: 'd1', at: TODAY + 'T01:00:00.000Z' });
+    ok('moveTagOf: แถวปรับยอดบอกเหตุผลที่เลือกไว้จริง ไม่ใช่ "นับได้ X" เหมือนกันหมด (ของจริงจาก makeEntry)',
+       T(adj('count')) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 28.634"}'
+       && T(adj('keyerr')) === '{"tag":"ปรับยอด","sub":"คีย์ผิดแล้วเพิ่งรู้ · นับได้ 28.634"}'
+       && T(adj('found')) === '{"tag":"ปรับยอด","sub":"เจอของที่ไม่เคยบันทึก · นับได้ 28.634"}',
+       T(adj('keyerr')));
+    ok('moveTagOf: ล้างเศษที่ระบบทำเองยังเป็น "ล้างเศษ" เฉย ๆ · นับได้ 0 ไม่หาย · เหตุผลที่ไม่รู้จักขึ้นรหัสดิบ',
+       T(adj('frac', 0)) === '{"tag":"ล้างเศษ","sub":""}'
+       && T(adj('count', 0)) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 0"}'
+       && T({ kind: 'adjust', reason_code: 'xyz' }) === '{"tag":"ปรับยอด","sub":"xyz"}');
     ok('requesterOf: อ่าน "ผู้เบิก: X" ต้นหมายเหตุ · ตัดหลัง · · ไม่มี = ว่าง',
        requesterOf({ note: 'ผู้เบิก: ซายหน่อง' }) === 'ซายหน่อง'
        && requesterOf({ note: 'ผู้เบิก: วาย หน่อง · แทนรายการ T1 ที่ยกเลิก (แก้โดย A)' }) === 'วาย หน่อง'
        && requesterOf({ note: 'จ่ายตาม kit · ผู้เบิก: X' }) === '' && requesterOf({ note: '' }) === '' && requesterOf(null) === '');
-    ok('การ์ดรหัสหน้ารายรหัส: ผู้เบิก · ผู้จ่าย สองช่อง ขึ้นเฉพาะแถวจ่ายออก · ไม่โชว์ผู้รับ',
+    ok('การ์ดรหัสหน้ารายรหัส: ผู้เบิก · ผู้จ่าย สองช่อง · รหัสอื่นยังเป็นช่อง "ผู้ทำ" เดิม',
        /<th v-if="cardPool"[^>]*>ผู้เบิก<\/th><th v-if="cardPool"[^>]*>ผู้จ่าย<\/th>/.test(mv)
-       && /<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && requesterOf\(r\)\) \|\| '—' \}\}<\/td>\s*<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && r\.person\) \|\| '—' \}\}<\/td>/.test(mv)
        && /<th v-if="!cardPool"[^>]*>ผู้ทำ<\/th>/.test(mv));
+    {
+      /* ค่าที่ขึ้นในสองช่องนั้นเป็นของใคร — ดึงนิพจน์จาก template จริงมารันกับรายการที่ makeEntry สร้างตามแต่ละทาง
+       * person ของแถวจ่ายมีสองความหมาย: saveOut = ผู้เบิก (ช่องบนจอชื่อ "ผู้เบิก" · ไม่มี "ผู้เบิก:" ในหมายเหตุ)
+       * postPoIssues = ผู้จ่าย (มี "ผู้เบิก: X" คู่กันเสมอ) — ลงช่องผิดแปลว่าจอบอกว่าคนมาเบิกเป็นคนจ่าย (ผู้ตรวจ #220 รอบ 3 ข้อ 1) */
+      const cells = [...mv.matchAll(/<td v-if="cardPool">\{\{ ([\s\S]+?) \}\}<\/td>/g)].map(m => m[1]);
+      const fns = cells.map(src => new Function('r', 'requesterOf', 'return (' + src + ');'));
+      const show = e => fns.map(f => f(e, requesterOf)).join(' | ');
+      const iss = (person, note = '') => makeEntry({ entity: EN, kind: 'issue', material_code: A, qty: 3,
+        doc_kind: 'po', doc_ref: 'TM0001H961', part_no: 'PN-A', person, note, device: 'd1', at: TODAY + 'T01:00:00.000Z' });
+      ok('ช่องผู้เบิก / ผู้จ่าย: ดึงนิพจน์จาก template ได้สองช่อง', cells.length === 2, 'เจอ ' + cells.length);
+      ok('แถวจ่ายจากหน้าจ่ายออกหลัก (ไม่มี "ผู้เบิก:" ในหมายเหตุ): ชื่อลงช่องผู้เบิก ไม่ใช่ผู้จ่าย',
+         show(iss('สมหญิง')) === 'สมหญิง | —', show(iss('สมหญิง')));
+      ok('แถวจ่ายจากกล่องจ่ายหน้ารายรหัส: ผู้เบิกจากหมายเหตุ · ผู้จ่าย = person',
+         show(iss('สมชาย', 'ผู้เบิก: สมหญิง · แบ่งจาก PO อื่น')) === 'สมหญิง | สมชาย',
+         show(iss('สมชาย', 'ผู้เบิก: สมหญิง · แบ่งจาก PO อื่น')));
+      ok('แถวที่ไม่ใช่จ่ายออกไม่โชว์ชื่อทั้งสองช่อง (ไม่โชว์ผู้รับ — เจ้าของเลือก 29 พ.ย. 2026)',
+         show(makeEntry({ entity: EN, kind: 'receive', material_code: A, qty: 5, lot: 'L1', doc_kind: 'po',
+           doc_ref: 'TM0001H961', person: 'สมปอง', device: 'd1', at: TODAY + 'T01:00:00.000Z' })) === '— | —'
+         && show(adj('count')) === '— | —');
+    }
   }
   {
     const appC = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
