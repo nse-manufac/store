@@ -723,7 +723,6 @@ export function codePnGroups(rows) {
     || (a.date || '9999').localeCompare(b.date || '9999') || a.pn.localeCompare(b.pn));
 }
 
-
 /**
  * ตัวเลขของกล่องจ่ายหน้ารายรหัส (เจ้าของสั่ง 28 พ.ย. 2026) — จ่ายตามประมาณ (เคมีเป็นขวด ยังไม่รู้ว่าขวดละกี่ KG · TUBE / TAPE / TERMINAL / SOLDER ใช้กฎเดียวกัน)
  *   จึง **ไม่บล็อก** จ่ายเกินคงเหลือ PO / เกินยอดคงคลังรวม (ข้อยกเว้นของ A4) และไม่คุม BOM — เตือนอย่างเดียว ให้เห็นยอดรวมไว้คุมของจริง
@@ -734,6 +733,21 @@ export function codePnGroups(rows) {
 export function codeIssueCheck(total, qty) {
   const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
   return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
+}
+
+/**
+ * แก้รายการจ่ายของรหัสหน้ารายรหัสจากการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กฎเดียวกับกล่องจ่ายหน้ารายรหัส (A4 ข้อยกเว้น)
+ *   ไม่บล็อกเกินคงเหลือ PO / ยอดรวม ไม่คุม BOM · บอกยอดคงคลังรวมก่อน → หลังแก้ ให้คุมของจริง
+ *   total = ยอดคงคลังรวมของรหัส · oldQty = จำนวนเดิม · newQty = จำนวนที่ถูก (0 = ยกเลิกอย่างเดียว)
+ *   ok เมื่อใส่ตัวเลข ≥ 0 และไม่เท่าเดิม
+ */
+export function codeFixCheck(total, oldQty, newQty) {
+  const old = round5(Number(oldQty) || 0), tot = round5(Number(total) || 0);
+  const blank = newQty === '' || newQty == null || !isFinite(Number(newQty));
+  const q = blank ? null : round5(Number(newQty));
+  return { qty: q, old, same: q !== null && q === old,
+           totalAfter: q === null ? null : round5(tot + old - q),
+           ok: q !== null && q >= 0 && q !== old };
 }
 
 /**
