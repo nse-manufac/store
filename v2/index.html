@@ -1746,7 +1746,7 @@ textarea{font:inherit}
             </div>
           </div>
 
-          <!-- รหัสหน้ารายรหัส (cardPool) ซ่อนล็อต · Short · Over · หมายเหตุ ในการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กลุ่มนี้จ่ายข้าม PO ไม่ตามล็อต -->
+          <!-- รหัสหน้ารายรหัส (cardPool) ซ่อนล็อต · ต้องใช้ · Short · Over · หมายเหตุ ในการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กลุ่มนี้จ่ายข้าม PO ไม่ตามล็อต -->
           <div class="card" v-if="cardLots.length && !cardPool">
             <h2><button class="fold-btn" @click="toggleFold('lots')" :aria-expanded="!fold.lots"><span class="fold-i">{{ fold.lots ? '▸' : '▾' }}</span>ล็อตที่ยังมีของ <span class="hint">({{ cardLots.length }})</span></button></h2>
             <table :class="{ 'fold-shut': fold.lots }"><thead><tr><th style="width:180px">ล็อต</th><th style="width:110px">คงเหลือ</th>
@@ -1835,7 +1835,7 @@ textarea{font:inherit}
                   <!-- รหัสหน้ารายรหัส: แยกเข้า / ออกเป็นสองช่องแบบการ์ดกระดาษ (เจ้าของสั่ง 29 พ.ย. 2026) · ประเภทบอกว่าเข้า/ออกเพราะอะไร -->
                   <th v-if="cardPool" style="width:90px">ยอดเข้า</th><th v-if="cardPool" style="width:90px">ยอดออก</th>
                   <th style="width:95px">คงเหลือ</th>
-                  <th style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
+                  <th v-if="!cardPool" style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
                   <th v-if="!cardPool" style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
@@ -1849,7 +1849,7 @@ textarea{font:inherit}
                   <td v-if="cardPool" class="mono"><b v-if="r.moved >= 0" style="color:var(--ok)">{{ r.moved }}</b><span v-else class="hint">—</span></td>
                   <td v-if="cardPool" class="mono"><b v-if="r.moved < 0" style="color:var(--bad)">{{ -r.moved }}</b><span v-else class="hint">—</span></td>
                   <td class="mono"><b>{{ r.balance }}</b></td>
-                  <td class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
+                  <td v-if="!cardPool" class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
                   <!-- ล็อตที่ใช้หมดแล้วจะไม่อยู่ในตารางข้างบน แต่เป็นล็อตที่ลูกค้าถามถึงบ่อยที่สุด

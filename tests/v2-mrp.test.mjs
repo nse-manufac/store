@@ -1021,9 +1021,9 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
   const htmlC = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const mv = htmlC.slice(htmlC.indexOf("toggleFold('moves')"), htmlC.indexOf('รหัสนี้ยังไม่มีความเคลื่อนไหว'));
   const th = h => new RegExp(`<th v-if="!cardPool"[^>]*>${h}</th>`).test(mv);
-  ok('หัวคอลัมน์ Short · Over · ล็อต · หมายเหตุ ซ่อนเมื่อ cardPool', ['Short', 'Over', 'ล็อต', 'หมายเหตุ'].every(th));
-  ok('ช่องในแถวซ่อนตามหัว (short · over · ล็อต · หมายเหตุ)',
-     /<td v-if="!cardPool"[^>]*>\{\{ r\.short != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.over != null/.test(mv)
+  ok('หัวคอลัมน์ ต้องใช้ · Short · Over · ล็อต · หมายเหตุ ซ่อนเมื่อ cardPool', ['ต้องใช้', 'Short', 'Over', 'ล็อต', 'หมายเหตุ'].every(th));
+  ok('ช่องในแถวซ่อนตามหัว (ต้องใช้ · short · over · ล็อต · หมายเหตุ)',
+     /<td v-if="!cardPool"[^>]*>\{\{ r\.need != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.short != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.over != null/.test(mv)
      && /<td v-if="!cardPool" class="mono"><a v-if="r\.lot"/.test(mv) && /<td v-if="!cardPool" class="hint">\{\{ noteCell\(r\) \}\}<\/td>/.test(mv));
   ok('จำนวนหัวที่ซ่อน = จำนวนช่องที่ซ่อน (ตารางไม่เลื่อน)',
      (mv.match(/<th v-if="!cardPool"/g) || []).length === (mv.match(/<td v-if="!cardPool"/g) || []).length);
@@ -1033,8 +1033,8 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
      && /<td v-if="cardPool" class="mono"><b v-if="r\.moved < 0"[^>]*>\{\{ -r\.moved \}\}/.test(mv)
      && (mv.match(/<th v-if="cardPool"/g) || []).length === (mv.match(/<td v-if="cardPool"/g) || []).length);
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
-  ok('ต้องใช้ · P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
-     /<th style="width:85px"[^>]*>ต้องใช้<\/th>/.test(mv) && /<th style="width:110px">P\/N<\/th>/.test(mv)
+  ok('P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
+     /<th style="width:110px">P\/N<\/th>/.test(mv)
      && /<th style="width:110px">เอกสาร<\/th>/.test(mv) && /<th style="width:100px">ผู้ทำ<\/th>/.test(mv));
 }
 
