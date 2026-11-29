@@ -815,6 +815,8 @@ export function isPoolItem(category, desc) {
  *   ⚠ แถว adjust มี counted_qty เสมอ (makeEntry โยน error ถ้าไม่ส่ง · core/ledger.js) — ถ้าเช็ก counted_qty ก่อน
  *   บรรทัดเหตุผลจะวิ่งไม่ถึงเลย แล้วแถว "คีย์ผิดแล้วเพิ่งรู้" / "เจอของที่ไม่เคยบันทึก" จะขึ้นว่า "นับได้ X"
  *   ทั้งที่ไม่ได้มาจากการนับ (ผู้ตรวจ #220 รอบ 2 · 3) · ต่อเหตุผลกับเลขนับเหมือน noteCell ในหน้าอื่น
+ *   ⚠ ต้องต่อ e.note ด้วย เพราะเหตุผล other บังคับให้เขียนอธิบายเพิ่ม (core/ledger.js) แล้วป้ายขึ้นว่า
+ *   "อื่น ๆ (ต้องเขียนเพิ่ม)" — ถ้าไม่ต่อ note การ์ดนี้จะบอกว่ามีข้อความอยู่แต่ไม่โชว์ (ผู้ตรวจ #220 รอบ 5)
  */
 export function moveTagOf(e) {
   if (!e || e.kind === 'receive' || e.kind === 'issue') return null;
@@ -823,7 +825,8 @@ export function moveTagOf(e) {
   if (e.kind !== 'adjust') return { tag, sub: '' };
   const r = (REASONS.adjust || []).find(x => x.code === e.reason_code);
   const why = r ? r.label : String(e.reason_code || '');
-  return { tag, sub: [why, e.counted_qty != null ? 'นับได้ ' + e.counted_qty : ''].filter(Boolean).join(' · ') };
+  return { tag, sub: [why, e.counted_qty != null ? 'นับได้ ' + e.counted_qty : '',
+                      String(e.note || '')].filter(Boolean).join(' · ') };
 }
 
 /**
