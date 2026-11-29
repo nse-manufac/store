@@ -903,7 +903,7 @@ textarea{font:inherit}
           <div class="row" style="margin-top:10px;gap:6px" v-if="bomVers.length">
             <span class="hint">รุ่น:</span>
             <button v-for="v in bomVers" :key="v.from" class="btn" style="padding:3px 10px"
-                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" @click="bomVer = v.from; bomEdit = null">
+                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" :title="bomPosTip(v)" @click="bomVer = v.from; bomEdit = null">
               ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
               <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
           </div>
@@ -913,9 +913,6 @@ textarea{font:inherit}
               <template v-if="bomVers[0] === bomVerSel">ก่อน <b class="mono">{{ bomVerSel.to }}</b></template>
               <template v-else>ตั้งแต่ <b class="mono">{{ bomVerSel.from }}</b>
                 {{ bomVerSel.to ? 'ถึงก่อน ' + bomVerSel.to : 'เป็นต้นไป' }}</template></template>
-            <div style="margin-top:4px">PO ของ P/N นี้ที่ใช้รุ่นนี้: <b>{{ bomPosOf(bomVerSel).length }} ใบ</b>{{ bomPosOf(bomVerSel).length ? ' — ' : '' }}<span class="mono hint" v-if="bomPosOf(bomVerSel).length">
-                {{ bomPosOf(bomVerSel).slice(0, 8).map(p => p.po + ' (' + (p.since || '—') + ')').join(' · ') }}
-                <template v-if="bomPosOf(bomVerSel).length > 8"> … อีก {{ bomPosOf(bomVerSel).length - 8 }}</template></span></div>
             <div v-if="bomVerDiff.prev" style="margin-top:4px">เทียบกับรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>):
               เพิ่ม {{ [...bomVerDiff.rows.values()].filter(d => d.added).length }} ·
               เปลี่ยนยอด {{ [...bomVerDiff.rows.values()].filter(d => !d.added).length }} ·

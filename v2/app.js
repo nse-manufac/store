@@ -543,6 +543,13 @@ createApp({
       return posOfVersions(bomVers.value, list);
     });
     const bomPosOf = v => (v && bomVerPos.value.get(v.from)) || [];
+    // รายชื่อ PO ไว้ในบับเบิลตอนชี้ปุ่มรุ่น (เจ้าของ 29 พ.ย. 2026 — ใส่ในกล่องแล้วยาวเกิน ไม่มีใครอ่าน)
+    const bomPosTip = v => {
+      const l = bomPosOf(v);
+      return l.length ? 'PO ที่ใช้รุ่นนี้ ' + l.length + ' ใบ (วันแรกที่เข้ามา)\n'
+        + l.slice(0, 20).map(p => p.po + '  ' + (p.since || '—')).join('\n') + (l.length > 20 ? '\n… อีก ' + (l.length - 20) + ' ใบ' : '')
+        : 'ยังไม่มี PO ที่ใช้รุ่นนี้';
+    };
     const bomVerNow = computed(() => versionAt(bomVers.value, todayLocal()));
     const bomVerSaved = computed(() => versionSaved(bomVerSel.value));
 
@@ -4446,7 +4453,7 @@ createApp({
              inc, incBusy, incDrag, incPick, incOpen, incPicked, incPickedLines,
              incFlagsOf, onDropInc, onPickInc, incPickAll, applyIncome,
              incRegUsed, incRegAll, applyIncomeRegistry,
-             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomVerNow, bomVerSaved,
+             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
              nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
              saveBomRow, deleteBomRow, bomManualHit,

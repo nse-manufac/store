@@ -606,6 +606,9 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
   const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('จอ: นำเข้า SAP / ใบเบิกบันทึกเป็นรุ่น (writeVersions) ไม่ลบแถวทิ้ง (db.del) อีก',
      (app.match(/writeVersions\(bom\.value/g) || []).length === 2 && !/db\.del\('bom'/.test(app));
+  const htmlW = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: รายชื่อ PO ของรุ่นอยู่ในบับเบิลตอนชี้ปุ่มรุ่น ไม่ใช่ในกล่อง (เจ้าของ 29 พ.ย. 2026 — ยาวเกิน ไม่มีใครอ่าน)',
+     /:title="bomPosTip\(v\)"/.test(htmlW) && !/PO ของ P\/N นี้ที่ใช้รุ่นนี้/.test(htmlW));
   ok('จอ: เพิ่ม/แก้บรรทัดส่งรุ่นที่เปิดดูอยู่ (from) เข้า makeManualRow',
      /const from = bomVerSel\.value \? bomVerSel\.value\.from : todayLocal\(\);/.test(app) && /\{ \.\.\.r, from, _new: false \}/.test(app));
 }
