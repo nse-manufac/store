@@ -1176,6 +1176,31 @@ console.log('\n=== R. ของขาดที่คิดจากการร�
     ok('จำนวนสั่งเปลี่ยน — บอกจำนวนสั่งเดิม → ใหม่ ไม่บอกต่อชิ้น (ต่อชิ้นเท่าเดิม)',
        orderUp.length === 1 && orderUp[0].includes('2.6 → 3.25') && orderUp[0].includes('จำนวนสั่ง 200 → 250')
        && !orderUp[0].includes('ต่อชิ้น') && !orderUp[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(orderUp));
+    // ผู้ตรวจ #209 รอบ 9–13: ต่อชิ้นทศนิยมไม่จบ (กล่อง 1/12) · เปลี่ยนแค่จำนวนสั่ง — ยอดที่ผ่าน round5 หารคืนแล้วเศษไม่หักล้าง
+    //   เดิมขึ้น "ต่อชิ้น 0.08333 → 0.08333" + "สูตรตอนนี้มาจาก ใบเบิก…" ทั้งที่สูตรไม่เปลี่ยน
+    {
+      const u = 1 / 12, fb12 = round5(u * 1000), need12 = round5(u * 1200);
+      const s12 = { ...old, qty: fb12, order_qty: 1000, bom_qty: fb12, recv_qty: 0 };
+      const w12 = shortDiffExplainer([{ ...nowRow, order: 1200, need: need12, have: 0, short: need12 }], [], () => bomRow)(s12);
+      ok('ต่อชิ้น 1/12 เปลี่ยนแค่จำนวนสั่ง 1000 → 1200 — ไม่กุ "ต่อชิ้น A → A" และไม่ชี้ไปใบเบิก',
+         w12.length === 1 && w12[0].includes('จำนวนสั่ง 1000 → 1200')
+         && !w12[0].includes('ต่อชิ้น') && !w12[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(w12));
+      const both = shortDiffExplainer([{ ...nowRow, order: 1200, need: round5(u * 2 * 1200), have: 0, short: round5(u * 2 * 1200) }], [], () => bomRow)(s12);
+      ok('ต่อชิ้นเปลี่ยนจริงพร้อมจำนวนสั่ง — บอกครบสองท่อน + ที่มาของสูตร',
+         both.length === 1 && both[0].includes('จำนวนสั่ง 1000 → 1200') && both[0].includes('ต่อชิ้น 0.08333 → 0.16667')
+         && both[0].includes('สูตรตอนนี้มาจาก'), JSON.stringify(both));
+      const grid = [1/12, 1/6, 1/3, 1/7, 1/24, 1/48, 2/3, 5/6, 0.013, 0.01389, 0.0025, 1];
+      const pairs = [[1000, 1200], [200, 250], [500, 480], [7, 9], [1, 3], [300, 1000]];
+      const fake = [];
+      for (const g of grid) for (const [a, c] of pairs) {
+        const f0 = round5(g * a), n1 = round5(g * c);
+        const w = shortDiffExplainer([{ ...nowRow, order: c, need: n1, have: 0, short: n1 }], [], () => bomRow)
+                  ({ ...old, qty: f0, order_qty: a, bom_qty: f0, recv_qty: 0 });
+        if (w.some(x => x.includes('ต่อชิ้น') || x.includes('สูตรตอนนี้มาจาก'))) fake.push(`${g}:${a}→${c}`);
+      }
+      ok('กริดต่อชิ้น 12 ค่า × จำนวนสั่งเปลี่ยน 6 คู่ (สูตรไม่เปลี่ยนเลย) — ไม่มีเหตุ "ต่อชิ้น" / ที่มาของสูตรสักเคส',
+         fake.length === 0, fake.join(' '));
+    }
 
     const recv = shortDiffExplainer([{ ...nowRow, need: 2.6, have: 1, short: 1.6 }], [], null)(old);
     ok('รับเข้าเพิ่มหลังตั้งเรื่องแต่ไม่ได้กด "มาแล้ว" — บอกยอดรับเดิม → ใหม่ และว่าเกินที่กดไว้เท่าไหร่',
@@ -1208,7 +1233,9 @@ console.log('\n=== R. ของขาดที่คิดจากการร�
     ok('อีกเรื่องที่ยกเลิกแล้ว / ของนิติบุคคลอื่น ไม่นับ',
        shortDiffExplainer([nowRow], [old, { ...dup, voided: true }, { ...dup, id: 'x2', entity: 'OTHER' }], () => bomRow)(old).length === 1);
     ok('จอ: กดป้าย "ต่าง" แล้วขึ้น bubble บอกเหตุ (ไม่วางกล่องใต้ชื่อให้รกจอ)',
-       htmlSrc.includes('@click.stop="fsWhyFlip(r.s.id)">ต่าง</button>') && htmlSrc.includes('<div v-if="fsWhyId === r.s.id" class="why-pop" @click.stop>')
+       htmlSrc.includes('@click.stop="fsWhyFlip(r.s.id, $event)">ต่าง</button>') && htmlSrc.includes('<div v-if="fsWhyId === r.s.id" class="why-pop" :style="fsWhyPos" @click.stop>')
+       // แถวล่างสุดของตารางเคยถูกกล่องเลื่อนตัด — bubble ต้องเป็น fixed ไม่ใช่ absolute ในเซลล์
+       && /\.why-pop\{position:fixed;/.test(htmlSrc) && !htmlSrc.includes('why-cell')
        && !htmlSrc.includes('class="fol-why"') && /shortDiffExplainer\(fsCalc\.value, shorts\.value/.test(appSrc));
   }
 

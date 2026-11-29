@@ -1230,9 +1230,13 @@ export function shortDiffExplainer(calcRows, follows, bomRowOf) {
         const parts = [];
         if (Math.abs(fo - now.order) >= 5e-4) parts.push(`จำนวนสั่ง ${n(fo)} → ${n(now.order)}`);
         const u0 = fb / fo, u1 = now.order ? now.need / now.order : 0;
-        if (Math.abs(u0 - u1) > 1e-9 * Math.max(1, Math.abs(u1))) parts.push(`ต่อชิ้น ${n(u0)} → ${n(u1)}`);
+        /* ⚠️ เทียบเลขที่พิมพ์ออกจอ ไม่ใช่ float ดิบ — bom_qty กับ need ผ่าน round5 มาแล้ว หารคืนด้วยจำนวนสั่งที่ต่างกัน
+         *    เศษปัดไม่หักล้างกัน (ต่อชิ้น 1/12 · สั่ง 1000 → 1200) เคยขึ้น "ต่อชิ้น 0.08333 → 0.08333" ทั้งที่สูตรไม่เปลี่ยน (ผู้ตรวจ #209 รอบ 9–13) */
+        const perPiece = n(u0) !== n(u1);
+        if (perPiece) parts.push(`ต่อชิ้น ${n(u0)} → ${n(u1)}`);
         const b = typeof bomRowOf === 'function' ? bomRowOf(now.pn, now.code) : null;
-        const from = b && (b.source || b.imported_at)
+        // ที่มาของสูตรบอกเมื่อต่อชิ้นเปลี่ยนจริง (หรือบอกเหตุอื่นไม่ได้) — เปลี่ยนแค่จำนวนสั่งแล้วชี้ไปใบเบิก = พาไปไล่ผิดไฟล์
+        const from = (perPiece || !parts.length) && b && (b.source || b.imported_at)
           ? ` · สูตรตอนนี้มาจาก ${txt(b.source) || '—'}${b.imported_at ? ' โหลด ' + localDate(b.imported_at) : ''}` : '';
         out.push(`ตามสูตรเปลี่ยนหลังตั้งเรื่อง ${n(fb)} → ${n(now.need)} (${sign(dNeed)})`
           + (parts.length ? ': ' + parts.join(' · ') : '') + from);
