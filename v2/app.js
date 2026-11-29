@@ -23,7 +23,8 @@ import { localDate, localTime, localDateTime, atFrom, atFromDateTime, todayLocal
 import { writeBinCard, toCardLines, sheetNameFor, safeFileName, writeBuyPo } from './export/bincard.js';
 import { TABLES, dirtyRows, mergeIncoming, settlePushed, chunk, toWire,
          syncPlan, looksLikeOldScript, normKeysAll, missingTables,
-         normalizeScriptUrl, syncBadge } from './core/sync.js';
+         normalizeScriptUrl, syncBadge, syncTick, dirtyTables, sinceBySheet, askPlan,
+         ASK_MS, PUSH_DELAY_MS, API_TIMEOUT_MS } from './core/sync.js';
 import { versionFromHtml, isStale, filesToBust, NOTICE_ID, noticeDue, noticeCanClose, atScrollEnd } from './core/version.js';
 import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos, importPlan as importPlanKit } from './master/po-kit.js';
@@ -35,11 +36,11 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, fifoSplit, codeReturnHold, isPoolItem } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
-         overAll, overPending, overCutMatch, overSettled, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
+         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
@@ -1802,8 +1803,9 @@ createApp({
 
     const balShown = computed(() => {
       const t = balQ.value.trim().toUpperCase();
-      // รายรหัส = เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026 แทนเคมี + METAL PART) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
-      // ของอื่นดูราย P/N · ออก Bin Card กับรายการที่ควรไปดูยังนับทุกหมวด
+      // รายรหัส = เคมี · TERMINAL · SOLDER · TUBE · TAPE (เจ้าของสั่ง 28 พ.ย. 2026) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
+      // ของอื่นดูราย P/N · กลุ่มนี้ไม่คิด Short / Over (fsCalc กรองออก) → การ์ด "Short / Over ราย PO" บนจอ กับ N / O ของแถว "รวม" ในไฟล์ Bin Card เป็น "-"
+      //   ส่วน N / O รายบรรทัดของการ์ด (cardShortOver ผ่าน withSO) ยังคิดตามเดิม ไม่ได้กรอง
       const pool = balAll.value.filter(r =>
         (balZero.value || r.qty !== 0) &&
         isPoolItem(r.category, r.desc) &&
@@ -1826,10 +1828,13 @@ createApp({
     const bpKey = (a, b) => a + '|' + b;
     const flip = (o, k) => { o[k] = !o[k]; };
     const bpOpenPos = computed(() => (mrpErr.value ? null : openPoKeep(mrpAll.value)));
+    /* รายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — กฎอยู่ที่ isPoolItem) ไม่ขึ้นหน้าราย P/N และเรื่อง short / over
+     * (เจ้าของสั่ง 28 พ.ย. 2026 — มูลค่าต่ำ เศษเยอะ ไม่คุ้มไล่เคลียร์) · รหัสที่ไม่มีในทะเบียน = ไม่ใช่กลุ่มนี้ (ยังขึ้นตามเดิม) */
+    const isPoolCode = c => { const m = matOf(c); return !!m && isPoolItem(m.category, m.description); };
     const bpAll = computed(() => {
       if (!entity.value) return [];
       return stockPnRows(poStocks(entries.value, entity.value), { headerOf: poIdx.value, bomRowsOf: bomIdx.value.rowsOf, catOf,
-                                                                  keepPo: bpClosed.value ? null : bpOpenPos.value });
+                                                                  keepPo: bpClosed.value ? null : bpOpenPos.value, skip: isPoolCode });
     });
     const bpShown = computed(() => {
       const q = balQ.value.trim().toUpperCase();
@@ -1893,7 +1898,7 @@ createApp({
      * ต่างจากปุ่มที่ถอดไปใน #178: ปุ่มนั้นแอบเติมบรรทัดลงใบเบิกค้างในหน้าจ่ายออก ที่นี่บันทึกจากกล่องนี้ตรง ๆ หนึ่งรายการ
      * กฎ (ไม่เกิน BOM สะสม · ไม่เกินของที่ PO นี้รับเข้ามา) อยู่ที่ poIssueCheck (master/mrp.js)
      * ตัวเลขในกล่องอ่านจาก bpAll ทุกครั้ง ไม่ได้จำแถวตอนกด — เครื่องอื่นซิงค์เข้ามาระหว่างกรอก ตัวเลขกับกฎก็ตามทัน */
-    const bpIss = reactive({ open: false, pn: '', po: '', code: '', date: '', person: '', requester: '', qty: null });
+    const bpIss = reactive({ open: false, pn: '', po: '', code: '', date: '', person: '', requester: '', qty: null, busy: false });
     function bpIssOpen(pn, po, code) {
       Object.assign(bpIss, { open: true, pn, po, code, date: todayLocal(), requester: '', qty: null });   // ผู้จ่ายจำชื่อล่าสุดไว้ · ผู้เบิกเปลี่ยนทุกครั้ง ล้างทิ้ง
     }
@@ -1925,16 +1930,19 @@ createApp({
     const postPoIssue = ({ po, qty, ...rest }) => postPoIssues([{ po, qty }], rest);
     async function bpIssSave() {
       const c = bpIssChk.value;
-      if (!c || !c.ok || !bpIss.person || !bpIss.requester || !bpIss.date || futureBlocked(bpIss.date)) return;
+      // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง — ระหว่างนั้นยอด PO ยังไม่ลด ด่านเกินยอดจึงยังผ่าน กดสองครั้ง = จ่ายสองใบ (29 พ.ย. 2026)
+      if (bpIss.busy || !c || !c.ok || !bpIss.person || !bpIss.requester || !bpIss.date || futureBlocked(bpIss.date)) return;
+      bpIss.busy = true;
       try {
         await postPoIssue({ po: bpIss.po, code: bpIss.code, pn: bpIss.pn, date: bpIss.date,
                             person: bpIss.person, requester: bpIss.requester, qty: c.qty });
         bpIss.open = false;
       } catch (err) { flash(err.message, true); }
+      finally { bpIss.busy = false; }
     }
-    /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
+    /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
      * เคมีจ่ายรวมข้าม PO จึงให้เลือกใบเอง (ใบเก่าขึ้นก่อน · codePoRows) · โชว์ P/N ของใบ แต่ไม่คุมจ่ายสะสมตาม BOM (เจ้าของสั่ง)
-     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — เคมีจ่ายเป็นขวด ยังไม่รู้ขวดละกี่ KG ใส่ KG ตามประมาณ (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
+     * ⚠️ ไม่บล็อกจ่ายเกินคงเหลือ PO / ยอดรวม — ของกลุ่มนี้จ่ายตามประมาณ (เคมีเป็นขวด · ที่เหลือมูลค่าต่ำ) ทุกรายการใช้กฎเดียวกัน (ข้อยกเว้นของ A4 · เจ้าของสั่ง)
      *    เตือนสีเหลือง + โชว์ยอดคงคลังรวมไว้คุมของจริง · ตัวเลขอยู่ที่ codeIssueCheck · อ่านจากสมุดทุกครั้งแบบ bpIssRow */
     const ciIss = reactive({ open: false, code: '', po: '', date: '', person: '', requester: '', qty: null, all: false, busy: false, done: [] });
     const ciFold = reactive({});   // P/N ที่กางอยู่ในกล่อง — กาง P/N แล้วเห็น PO ของ P/N นั้น แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026)
@@ -1949,10 +1957,7 @@ createApp({
     const ciIssTotal = computed(() => (ciIss.open ? bookBalances.value.get(ciIss.code) || 0 : 0));   // ยอดคงคลังรวมของรหัส (ทุก PO + ที่ไม่อ้าง PO) — ตัวเดียวกับคอลัมน์คงเหลือ
     const ciIssGroups = computed(() => codePnGroups(ciIssPos.value));
     const ciIssRow = computed(() => ciIssPos.value.find(p => p.po === ciIss.po) || null);
-    // ของเกิน BOM ที่ยังไม่คืน Delta ของรหัสนี้ — ต้องเก็บไว้คืน (เจ้าของสั่ง 28 พ.ย. 2026) · ใช้ของเกินชุดเดียวกับหน้า over (foCalc0)
-    const ciIssHold = computed(() => (ciIss.open ? codeReturnHold(foCalc0.value, ciIss.code, overSettled(shorts.value)) : { pos: [], total: 0, unknown: 0 }));
-    const ciHoldOf = po => (ciIssHold.value.pos.find(p => p.po === po) || {}).over || 0;
-    const ciIssChk = computed(() => (ciIssRow.value ? codeIssueCheck(ciIssRow.value, ciIssTotal.value, ciIss.qty, ciIssHold.value.total) : null));
+    const ciIssChk = computed(() => (ciIssRow.value ? codeIssueCheck(ciIssTotal.value, ciIss.qty) : null));
     // เกินคงเหลือใบที่เลือก → ตัดส่วนที่เกินจากใบอื่นที่ยังมีของ ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026) · จอโชว์ก่อนกดบันทึก
     const ciIssSplit = computed(() => (ciIssChk.value && ciIssChk.value.ok ? fifoSplit(ciIssLive.value, ciIssRow.value, ciIssChk.value.qty) : []));
     // ส่วนที่ของทุก PO รวมกันไม่พอ → ลงใบที่เลือก ใบนั้นติดลบเท่านี้ (0 = ไม่ติดลบ)
@@ -1979,7 +1984,7 @@ createApp({
      * → เลือกรายการจ่ายที่ผิด → ใส่จำนวนที่ถูก
      * ยกเลิกรายการเดิม (ยังอยู่ในสมุด · B1) แล้วบันทึกจำนวนที่ถูกแทน วันที่ / ผู้จ่าย / หมายเหตุเดิม · 0 = ยกเลิกอย่างเดียว
      * ไม่ใช้ "คืนของ" เพราะยอดจ่ายราย PO ไม่หักคืนของ (เจ้าของเคาะ) · กฎอยู่ที่ poFixCheck (master/mrp.js) */
-    const bpFix = reactive({ open: false, pn: '', po: '', code: '', id: '', qty: null, reason: '', by: '' });
+    const bpFix = reactive({ open: false, pn: '', po: '', code: '', id: '', qty: null, reason: '', by: '', busy: false });
     function bpFixOpen(pn, po, code) {
       Object.assign(bpFix, { open: true, pn, po, code, id: '', qty: null, reason: '' });   // ชื่อผู้แก้จำไว้
     }
@@ -1997,33 +2002,40 @@ createApp({
     const bpFixSrc = computed(() => bpFixList.value.find(e => e.id === bpFix.id) || null);
     const bpFixChk = computed(() => (bpFixRow.value && bpFixSrc.value ? poFixCheck(bpFixRow.value, bpFixSrc.value.qty, bpFix.qty) : null));
     const bpFixWhy = computed(() => stopWhyProblem(bpFix.reason));
+    /* ยกเลิกรายการจ่ายเดิม (ยังอยู่ในสมุด · B1) แล้วบันทึกจำนวนที่ถูกแทน · qty 0 = ยกเลิกอย่างเดียว · แล้วล้างเศษใหม่ถ้ายังเหลือ
+     * ใช้ร่วมกันระหว่างกล่องแก้หน้าราย P/N (bpFixSave) กับปุ่มแก้ไขในการ์ด (cdFixSave) — กฎว่าแก้ได้แค่ไหนอยู่ที่ตัวเช็กของแต่ละทาง */
+    async function replaceIssue(src, qty, by, reason) {
+      const po = String(src.doc_ref || '');
+      const { tw, all } = voidBundle(src, by, `แก้รายการจ่าย — ${src.qty} → ${qty}: ${reason}`);
+      const add = qty > 0 ? [makeEntry({ entity: src.entity, kind: 'issue', material_code: src.material_code, qty,
+        lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
+        at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date,
+        reqmt_qty: src.reqmt_qty, issued_qty: src.issued_qty,
+        note: [src.note, `แทนรายการ ${src.qty} ที่ยกเลิก (แก้โดย ${by})`].filter(Boolean).join(' · ') })] : [];
+      await db.put('entries', [...all, ...add]);
+      for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
+      entries.value.push(...add);
+      let crumbs = [], crumbErr = '';   // ยกเลิกล้างเศษคู่ไปแล้ว → ถ้ายังเหลือเศษจริงล้างใหม่ · รายการไม่ใส่ PO ไม่มีเศษ PO ให้ล้าง
+      if (po) try {
+        // ไม่เก่ากว่าใบจ่ายใบล่าสุด — แก้แถวเก่าแล้วล้างเศษ ณ วันใบเก่า จะผูกคู่กับใบที่ใหม่กว่าไม่ได้ (ผู้ตรวจ #206)
+        const at = fixSweepAt(entries.value, entity.value, po, src.material_code, src.at);
+        crumbs = fracSweep(entries.value, entity.value, po, [src.material_code], fracTolAt,
+                           { person: by, device: device.value, at, part_no: src.part_no });
+        if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
+      } catch (err) { crumbs = []; crumbErr = err.message; }
+      db.announce('entries');
+      flash(`แก้แล้ว ${src.material_code} · PO ${po || 'ไม่ใส่ PO'}: ${src.qty} → ${qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
+            + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '') + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '')
+            + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
+    }
     async function bpFixSave() {
       const c = bpFixChk.value, src = bpFixSrc.value, by = bpFix.by.trim();
-      if (!c || !c.ok || !src || !by || bpFixWhy.value) return;
-      try {
-        const { tw, all } = voidBundle(src, by, `แก้รายการจ่าย — ${src.qty} → ${c.qty}: ${bpFix.reason.trim()}`);
-        const add = c.qty > 0 ? [makeEntry({ entity: src.entity, kind: 'issue', material_code: src.material_code, qty: c.qty,
-          lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
-          at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date,
-          reqmt_qty: src.reqmt_qty, issued_qty: src.issued_qty,
-          note: [src.note, `แทนรายการ ${src.qty} ที่ยกเลิก (แก้โดย ${by})`].filter(Boolean).join(' · ') })] : [];
-        await db.put('entries', [...all, ...add]);
-        for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
-        entries.value.push(...add);
-        let crumbs = [], crumbErr = '';   // ยกเลิกล้างเศษคู่ไปแล้ว → ถ้ายังเหลือเศษจริงล้างใหม่
-        try {
-          // ไม่เก่ากว่าใบจ่ายใบล่าสุด — แก้แถวเก่าแล้วล้างเศษ ณ วันใบเก่า จะผูกคู่กับใบที่ใหม่กว่าไม่ได้ (ผู้ตรวจ #206)
-          const at = fixSweepAt(entries.value, entity.value, bpFix.po, src.material_code, src.at);
-          crumbs = fracSweep(entries.value, entity.value, bpFix.po, [src.material_code], fracTolAt,
-                             { person: by, device: device.value, at, part_no: src.part_no });
-          if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
-        } catch (err) { crumbs = []; crumbErr = err.message; }
-        db.announce('entries');
-        flash(`แก้แล้ว ${bpFix.code} · PO ${bpFix.po}: ${src.qty} → ${c.qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
-              + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '') + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '')
-              + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
-        bpFix.open = false;
-      } catch (err) { flash(err.message, true); }
+      // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง — กดสองครั้ง = ใบแทนสองใบ ของถูกตัดสองเท่า (แบบ cdFixSave · ผู้ตรวจ #217)
+      if (bpFix.busy || !c || !c.ok || !src || !by || bpFixWhy.value) return;
+      bpFix.busy = true;
+      try { await replaceIssue(src, c.qty, by, bpFix.reason.trim()); bpFix.open = false; }
+      catch (err) { flash(err.message, true); }
+      finally { bpFix.busy = false; }
     }
     const bpMoves = computed(() => {
       const out = {};
@@ -2068,6 +2080,25 @@ createApp({
     const card = computed(() => (cardCode.value && entity.value)
       ? withSO(cardRows(entries.value, entity.value, normCode(cardCode.value))).reverse() : []);
     const cardPoSO = computed(() => cardCode.value ? codeShortOver(fsCalc.value, normCode(cardCode.value), shorts.value) : []);
+    /* แก้รายการจ่ายจากการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — เฉพาะรหัสหน้ารายรหัส (isPoolCode) ที่ไม่ขึ้นหน้าราย P/N แล้วตั้งแต่ #215
+     * กฎเดียวกับกล่องจ่ายหน้ารายรหัส: ไม่บล็อก ไม่คุม BOM · โชว์คงคลังรวมก่อน → หลังแก้ (codeFixCheck) · บันทึกทางเดียวกับหน้าราย P/N (replaceIssue)
+     * ยอดติดลบราย PO ของกลุ่มนี้ไม่ทำป้าย — ข้อมูลจริง 29 พ.ย. TUE-H 128 จาก 182 รหัสมี PO ติดลบ แต่ยอดรวมไม่ติดลบสักรหัส (จ่ายข้าม PO)
+     *   เจ้าของเลือกเตือนแค่ยอดรวมติดลบ ซึ่งหน้ารายรหัสกับหัวการ์ดขึ้นตัวแดงอยู่แล้ว */
+    const cardPool = computed(() => !!cardCode.value && isPoolCode(normCode(cardCode.value)));
+    const cdFix = reactive({ open: false, id: '', qty: null, reason: '', by: '', busy: false });
+    function cdFixOpen(r) { Object.assign(cdFix, { open: true, id: r.id, qty: null, reason: '' }); }   // ชื่อผู้แก้จำไว้
+    const cdFixSrc = computed(() => (cdFix.open ? entries.value.find(e => e.id === cdFix.id && e.entity === entity.value && e.kind === 'issue' && alive(e)) || null : null));
+    const cdFixChk = computed(() => (cdFixSrc.value ? codeFixCheck(cardBal.value, cdFixSrc.value.qty, cdFix.qty) : null));
+    const cdFixWhy = computed(() => stopWhyProblem(cdFix.reason));
+    // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง (กล่องยังเปิดอยู่ ปุ่มยังกดได้ → ใบแทนจะถูกสร้างสองใบ ของถูกตัดสองเท่า · ผู้ตรวจ #217 รอบ 3)
+    async function cdFixSave() {
+      const c = cdFixChk.value, src = cdFixSrc.value, by = cdFix.by.trim();
+      if (cdFix.busy || !c || !c.ok || !src || !by || cdFixWhy.value || !cardPool.value) return;
+      cdFix.busy = true;
+      try { await replaceIssue(src, c.qty, by, cdFix.reason.trim()); cdFix.open = false; }
+      catch (err) { flash(err.message, true); }
+      finally { cdFix.busy = false; }
+    }
     // ยอดรวมทุก PO ของรหัสนี้ — บนจอกับในไฟล์ Bin Card ใช้ตัวคิดเดียวกัน (เจ้าของสั่ง 16 ต.ค. 2026)
     const cardSOTotal = computed(() => shortOverTotal(cardPoSO.value));
     const soTotalOf = code => shortOverTotal(codeShortOver(fsCalc.value, normCode(code), shorts.value));
@@ -2586,8 +2617,9 @@ createApp({
     }
 
     /* ตัวเลข "ของขาด" บนหน้าแรก — กฎการกรองอยู่ใน master/follow.js ที่เทสถึง */
+    // ⚠️ หนี้: เรื่อง short / over เก่าของรายการหน้ารายรหัสแค่ "ซ่อน" ไว้ ยังค้างในข้อมูล ต้องมาเคลียร์ทีหลัง (เจ้าของสั่ง 28 พ.ย. 2026)
     const openShorts = computed(() =>
-      openFollow(shorts.value, { kind: 'short', entity: entity.value }));
+      openFollow(shorts.value, { kind: 'short', entity: entity.value }).filter(s => !isPoolCode(s.code)));
     const poToday = computed(() => {
       const d = todayLocal();
       return posVisible.value.filter(p => p.date === d);
@@ -2649,7 +2681,7 @@ createApp({
 
     /** แถวที่ยังไม่มีเจ้าของ — ขึ้นแถบเตือนแยก ไม่ปล่อยปนในตาราง
      *  ไม่งั้นคนจะคีย์ยอดของโรงงานตัวเองใส่แถวของโรงงานอื่นโดยไม่รู้ */
-    const fsNoEntity = computed(() => orphanFollow(shorts.value, { kind: 'short' }));
+    const fsNoEntity = computed(() => orphanFollow(shorts.value, { kind: 'short' }).filter(s => !isPoolCode(s.code)));
 
     /* ⚠️ เก็บกองเต็มไว้ แล้วค่อยตัดตอนแสดง — ตัดที่ SHOW_MAX เงียบ ๆ แล้วแถวที่เกิน
        จะหายไปโดยไม่มีอะไรบอก (ผู้ตรวจ #67) · หน้าจอต้องรู้ยอดเต็มถึงจะบอกได้ว่าถูกตัด */
@@ -2657,7 +2689,7 @@ createApp({
     const fsAll = computed(() => doneFirst(fsShowDone.value, listFollow(shorts.value, {
       kind: 'short', entity: entity.value, q: fsSearch.value,
       showDone: fsShowDone.value, today: todayLocal(), headerOf: poIdx.value
-    }).filter(r => (r.st === 'done') === fsShowDone.value)));
+    }).filter(r => (r.st === 'done') === fsShowDone.value && !isPoolCode(r.s.code))));
     /** P/N ที่ตาราง short แสดง — ไม่มีในเรื่อง = หาจากไฟล์ PO (ตัวจาง) · ตรรกะอยู่ที่ partNoOf */
     const fsPn = s => partNoOf(s, poIdx.value);
     // แถวที่กดมาจากป้าย "จบเรื่องแล้ว" ในแท็บ MRP — ขึ้นเสมอแม้เลย SHOW_MAX (sliceKeep) · ออกจากแท็บ short / over = ล้าง
@@ -2815,7 +2847,8 @@ createApp({
         return { rows: mrpRows(entries.value, entity.value, { poList: posVisible.value, bomRowsOf: bomIdx.value.rowsOf,
                                                               follows: shorts.value, today: todayLocal(),
                                                               plan: planMap(planShip.list), catOf,
-                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt }), err: '' };
+                                                              weeks: poWeekMap(poWeeks.value), tolOf: fracTolAt,
+                                                              pool: isPoolCode }), err: '' };   // รายการหน้ารายรหัสไม่นับ Short / Over (28 พ.ย. 2026)
       } catch (e) { return { rows: [], err: 'คิด MRP ไม่ได้ — ' + e.message + ' · แจ้งเจ้าของพร้อมข้อความนี้' }; }
     });
     const mrpAll = computed(() => mrpCalc.value.rows);
@@ -2877,7 +2910,7 @@ createApp({
       if (!entity.value) return [];
       try {
         return shortAll(entries.value, entity.value, { headerOf: poIdx.value,
-                        bomRowsOf: bomIdx.value.rowsOf, all: true, tolOf: fracTolAt });
+                        bomRowsOf: bomIdx.value.rowsOf, all: true, tolOf: fracTolAt }).filter(r => !isPoolCode(r.code));
       } catch (err) { console.error(err); return []; }
     });
     const fsNew = computed(() =>
@@ -2911,7 +2944,8 @@ createApp({
       if (!entity.value) return [];
       try {
         // -Infinity = เก็บแถวที่เกินติดลบด้วย (คืนไปเกินแล้ว) ให้คำเตือนเห็น · การ์ดทุกใบกรองของตัวเองอีกชั้น
-        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity });
+        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity })
+          .filter(r => !isPoolCode(r.code));
       } catch (err) { console.error(err); return []; }
     });
     /** ยอดเกินที่ระบบคิดได้ตอนนี้ต่อ PO + รหัส · null = คิดไม่ได้ · ใช้เตือนตอนคืน / ยกเลิกเรื่อง */
@@ -2967,7 +3001,7 @@ createApp({
 
     const foAll = computed(() => doneFirst(foShowDone.value, listFollow(shorts.value, {
       kind: 'over', entity: entity.value, q: foSearch.value, showDone: foShowDone.value, headerOf: poIdx.value
-    }).filter(r => (r.st === 'done') === foShowDone.value)));
+    }).filter(r => (r.st === 'done') === foShowDone.value && !isPoolCode(r.s.code))));
     const foRows = computed(() => foAll.value.slice(0, SHOW_MAX));
 
     async function foStart(row) {
@@ -3148,15 +3182,16 @@ createApp({
     /* ── ล้างเรื่องซ้ำที่ค้างในข้อมูลเดิม (เจ้าของสั่ง 10 ต.ค. 2026) ── กติกาอยู่ที่ master/follow.js dupFollows
      * ติ๊กไว้ทุกแถวเป็นค่าตั้งต้น (dupSkip = แถวที่ติ๊กออก) · ยกเลิกแบบไม่ลบ (B1) */
     const dupLists = computed(() => entity.value
-      ? { short: dupFollows(shorts.value, { kind: 'short', entity: entity.value }),
-          over: dupFollows(shorts.value, { kind: 'over', entity: entity.value }) }
+      ? { short: dupFollows(shorts.value, { kind: 'short', entity: entity.value }).filter(d => !isPoolCode(d.row.code)),
+          over: dupFollows(shorts.value, { kind: 'over', entity: entity.value }).filter(d => !isPoolCode(d.row.code)) }
       : { short: [], over: [] });
     const dupSkip = reactive({});
     const dupShow = reactive({ short: false, over: false });
     // แสดงทีละ SHOW_MAX และยกเลิกเฉพาะที่แสดง — แถวที่เกินมองไม่เห็น ห้ามติดไปด้วย (ผู้ตรวจ #131)
     const dupShown = kind => dupLists.value[kind].slice(0, SHOW_MAX);
     const dupPicked = kind => dupShown(kind).filter(d => !dupSkip[d.row.id]);
-    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value }));
+    const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value })
+      .filter(g => !isPoolCode(g.code)));   // เรื่องของรายการหน้ารายรหัสซ่อนแล้ว — การ์ดนี้พาไปหาไม่เจอ
     async function dupVoid(kind) {
       const list = dupPicked(kind);
       if (!list.length) return;
@@ -3212,7 +3247,7 @@ createApp({
         });
       } catch (err) { flash(err.message, true); }
     }
-    const fsStopped = computed(() => stoppedShorts(shorts.value, { entity: entity.value }));
+    const fsStopped = computed(() => stoppedShorts(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code)));
     // ค้นก่อนตัดที่ SHOW_MAX (ผู้ตรวจ #177) — pickStory ประกาศทีหลัง เรียกตอนคิดจึงไม่ติด
     const fsStopHit = computed(() => filterPick(fsStopped.value.filter(x => x.mark === fsSeg.value), { pick: x => pickStory(x.s), q: fsSearch.value }));
     const fsStopShown = computed(() => sliceKeep(fsStopHit.value, SHOW_MAX, x => x.s.id === followPin.value));
@@ -3256,16 +3291,18 @@ createApp({
         });
       } catch (err) { flash(err.message, true); }
     }
-    const foStopped = computed(() => stoppedOvers(shorts.value, { entity: entity.value }));
+    const foStopped = computed(() => stoppedOvers(shorts.value, { entity: entity.value }).filter(x => !isPoolCode(x.s.code)));
     const foStopHit = computed(() => filterPick(foStopped.value.filter(x => x.mark === foSeg.value), { pick: x => pickStory(x.s), q: foSearch.value }));
     const foStopShown = computed(() => sliceKeep(foStopHit.value, SHOW_MAX, x => x.s.id === followPin.value));
 
     /* ── หน้า short / over จัดกลุ่มราย PO (เจ้าของสั่ง 21 พ.ย. 2026) ── กฎอยู่ที่ master/follow.js groupByPo
      * ปุ่มกรองเลือกว่าจะจัดกลุ่มรายการไหน · ค่าตั้งต้นกางทุกใบ (fold[po] = true คือพับ) · ช่องค้นใช้ได้ทุกปุ่ม */
+    // ตัวเลขบนปุ่มกรองนับจากชุดเดียวกับตาราง — ไม่นับรายการหน้ารายรหัสที่ซ่อนไว้ (ไม่งั้นปุ่มบอกเลขมากกว่าแถวที่เห็น)
+    const shortsShown = computed(() => shorts.value.filter(s => !isPoolCode(s.code)));
     const fsCounts = computed(() => ({ new: fsNew.value.length, ...stopCounts(fsStopped.value),
-      ...followCounts(shorts.value, { kind: 'short', entity: entity.value }) }));
+      ...followCounts(shortsShown.value, { kind: 'short', entity: entity.value }) }));
     const foCounts = computed(() => ({ new: foNew.value.length, ...stopCounts(foStopped.value),
-      ...followCounts(shorts.value, { kind: 'over', entity: entity.value }) }));
+      ...followCounts(shortsShown.value, { kind: 'over', entity: entity.value }) }));
     const pickStory = s => ({ po: s.po, pn: partNoOf(s, poIdx.value).pn, code: s.code, text: s.void_reason });
     const groupsOf = (seg, q, calc, rows, stopped) =>
       seg === 'new' ? groupByPo(calc, { pick: r => r, q })
@@ -3656,8 +3693,13 @@ createApp({
           throw new Error('อ่านไฟล์แล้วไม่เจอแถวที่เป็นงานตามเลย — '
                         + 'ไฟล์ของ Delta หัวตารางต้องอยู่แถวที่สอง และต้องมีช่อง VAR.');
         }
+        // รายการหน้ารายรหัสไม่ตั้งเรื่อง short (เจ้าของสั่ง 28 พ.ย. 2026) — ข้ามแล้วบอกไว้ในตารางแถวที่ข้าม ไม่เงียบ
+        const poolRows = rows.filter(r => isPoolCode(r.code));
+        skipped.push(...poolRows.map(r => ({ sheet: r.sheet, line: r.line, po: r.po,
+          why: `${r.code} เป็นรายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE) — ไม่ติดตาม short` })));
+        // skip กรองทั้งแถวจากไฟล์ และกล่อง "ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้" (ผู้ตรวจ #215 ข้อ 1)
         const plan = planMatFollow(rows, shorts.value,
-                                   { by: fsBy.value, now: new Date().toISOString() });
+                                   { by: fsBy.value, now: new Date().toISOString(), skip: isPoolCode });
         /* ⚠️ หยิบไฟล์ผิดใบที่มีหลายพันแถวเกิดขึ้นได้ · วาดทุกแถวแล้วจอค้างตอนวาด
          * ตัดเท่าหน้านำเข้า PO/Kit ที่มีอยู่ แล้วบอกว่าแสดงกี่จากกี่ (ผู้ตรวจ #96 ข้อ 2) */
         const cut = list => list.slice(0, SHOW_MAX);
@@ -3698,6 +3740,8 @@ createApp({
       !!(entity.value && fu.code && fu.po && Number(fu.qty) > 0));
 
     async function fuSave() {
+      // รายการหน้ารายรหัสไม่ติดตาม short (เจ้าของสั่ง 28 พ.ย. 2026) — บันทึกไปก็ถูกซ่อน หาไม่เจอ จึงบอกตั้งแต่ตอนกด
+      if (isPoolCode(fu.code)) { flash(`${fu.code} เป็นรายการหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE) — ไม่ติดตาม short`, true); return; }
       try {
         const row = makeFollow({
           kind: 'short', entity: entity.value, code: fu.code, qty: Number(fu.qty),
@@ -3789,6 +3833,9 @@ createApp({
                             since: {},
                             needDeploy: false, msg: '' });
     let syncing = false;
+    let lastFullAt = 0, askOffUntil = 0, asking = false, again = false, pushTimer = 0;
+    let fails = 0, failedAt = 0;   // พังติดกันกี่ครั้ง · เมื่อไหร่ — ให้ syncTick เว้นระยะลองใหม่ (retryAfter)
+    const seen = {};   // { ชีต: เวลาที่จด } ที่ดึงตามไปแล้ว (ดู askPlan ใน core/sync.js)
 
     /**
      * ถอดความเป็น reactive ออกก่อนเขียนลงฐานข้อมูล
@@ -3883,8 +3930,20 @@ createApp({
      */
     async function api(action, body = {}) {
       if (!sync.url) throw new Error('ยังไม่ได้ใส่ URL ของ Apps Script');
+      // ต้องมีเพดานเวลา — เน็ตค้างแบบไม่ตัดสาย fetch จะรอไม่รู้จบ แล้ว syncing ค้าง true
+      // ป้ายค้าง "กำลังซิงค์..." และซิงค์อัตโนมัติตายจนกว่าจะรีเฟรชหน้า (ผู้ตรวจ PR #210 รอบ 6)
+      // ส่งไปแล้วหมดเวลาไม่เสียหาย: แถวยังติดธงค้างส่ง รอบหน้าส่งซ้ำ เซิร์ฟเวอร์ upsert ด้วยกุญแจเดิม
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), API_TIMEOUT_MS);
+      try { return await apiCall(action, body, ctl.signal); }
+      catch (err) {
+        if (ctl.signal.aborted) throw new Error(`เซิร์ฟเวอร์ไม่ตอบภายใน ${API_TIMEOUT_MS / 1000} วินาที — เน็ตช้าหรือค้าง`);
+        throw err;
+      } finally { clearTimeout(timer); }
+    }
+    async function apiCall(action, body, signal) {
       const res = await fetch(sync.url, {
-        method: 'POST', redirect: 'follow',
+        method: 'POST', redirect: 'follow', signal,
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, token: sync.token, device: device.value, ...body })
       });
@@ -3957,14 +4016,19 @@ createApp({
       { time: localTime, date: localDate, today: todayLocal() }));
     function onBadge() { if (!sync.url) tab.value = 'sync'; else syncNow(false); }
 
-    async function syncNow(silent = false) {
-      if (!sync.url || syncing) return;
+    /* only = ซิงค์เฉพาะตารางเหล่านี้ (ส่งหลังบันทึก · ดึงตามคำตอบของ changes) · ว่าง = ซิงค์เต็ม
+     * stamps = เวลาที่จดจากคำตอบของ changes — ดึงตารางนั้นสำเร็จแล้วจำไว้ใน seen (ดู askPlan ใน core/sync.js) */
+    async function syncNow(silent = false, only = null, stamps = {}) {
+      if (!sync.url) return;
+      if (syncing) { again = true; return; }
       syncing = true; sync.state = 'busy'; sync.error = ''; sync.needDeploy = false;
+      if (!only) lastFullAt = Date.now();
       let up = 0, down = 0;
       try {
-        for (const t of Object.keys(TABLES)) {
+        for (const t of only || Object.keys(TABLES)) {
           const key = TABLES[t].key;
           const list = listOf(t);
+          let mark = stamps[TABLES[t].sheet] || '';
 
           // ── ส่งขึ้นก่อน ──
           // ส่งก่อนดึงเสมอ เพื่อให้ของที่เครื่องนี้เพิ่งคีย์ไปถึงเซิร์ฟเวอร์
@@ -3978,6 +4042,7 @@ createApp({
             // เอาเวลาของเซิร์ฟเวอร์มาใช้ ไม่ใช่เวลาเครื่อง — ดูเหตุผลใน core/sync.js
             // แถวที่ถูกแก้ระหว่างรอเซิร์ฟเวอร์ คงธงไว้ ห้ามเขียนสำเนาตอนส่งทับ (settlePushed)
             const { done } = settlePushed(list.value, part, sentJson, res.serverTime, key);
+            if (res.changedAt) mark = res.changedAt;
             if (done.length) await db.put(t, done.map(plain), { synced: true });
             up += part.length;
           }
@@ -3996,12 +4061,14 @@ createApp({
           }
           if (m.updated.length) await db.put(t, m.updated.map(plain), { synced: true });
           sync.since[t] = d.serverTime;
+          if (mark) seen[TABLES[t].sheet] = mark;   // ⚠️ หลังดึงสำเร็จเท่านั้น
           down += m.changed;
         }
         // แถวที่เพิ่งดึงลงมาอาจมาจากเครื่องที่ยังไม่รู้เรื่องการย้าย ต้องย้ายให้ด้วย
         if (down) await runMoves();
         sync.lastOkAt = new Date().toISOString();
         sync.state = 'ok';
+        fails = 0;
         sync.msg = `ส่งขึ้น ${up} · รับมา ${down}`;
         saveSyncCfg();
         if (!silent) flash(`ซิงค์แล้ว · ส่งขึ้น ${up} · รับมา ${down}`);
@@ -4009,12 +4076,23 @@ createApp({
         sync.state = 'error';
         sync.error = err.message;
         sync.msg = '';
+        fails++; failedAt = Date.now();
         // เซิร์ฟเวอร์ยังเป็นสคริปต์รุ่นเก่า ต้องบอกให้ชัดว่าให้ไปกดอะไร
         // ไม่ใช่ปล่อยให้เห็นข้อความดิบแล้วเดาเอาเองว่าพังตรงไหน
         if (looksLikeOldScript(err.message)) sync.needDeploy = true;
         if (!silent) flash('ซิงค์ไม่สำเร็จ: ' + err.message, true);
-      } finally { syncing = false; }
+      } finally {
+        syncing = false;
+        // บันทึกระหว่างซิงค์ = ต่อรอบทันที ไม่รอรอบถัดไป
+        // จบรอบดี ๆ แล้วยังมีของค้าง = บันทึกระหว่างทางที่ watch อาจไม่เห็น
+        // (push จบ 1→0 กับบันทึกใหม่ 0→1 ตกใน flush เดียวกันของ Vue = ค่าไม่เปลี่ยน watch ไม่ยิง) → ส่งในไม่กี่วินาทีเหมือนบันทึกปกติ
+        if (!againNow() && sync.state === 'ok' && pending.value.total) {
+          clearTimeout(pushTimer);
+          pushTimer = setTimeout(syncTickNow, PUSH_DELAY_MS);
+        }
+      }
     }
+    function againNow() { if (!again) return false; again = false; setTimeout(syncTickNow, 0); return true; }
 
     /**
      * ส่งขึ้นใหม่ทั้งหมด — ติดธงทุกแถวว่ายังไม่ได้ส่ง แล้วซิงค์
@@ -4040,13 +4118,60 @@ createApp({
     async function resync() {
       if (!confirm('จะดึงข้อมูลใหม่ทั้งหมดจากเซิร์ฟเวอร์\n'
         + 'ของที่ยังไม่ได้ส่งขึ้นจะไม่ถูกทับ และไม่มีอะไรถูกลบ\n\nทำต่อไหม')) return;
+      // ซิงค์เบื้องหลังวิ่งอยู่ = รอให้จบก่อน ไม่งั้นตารางที่กำลังดึงจะเขียน since ทับค่าที่เพิ่งล้าง แล้วไม่ถูกดึงใหม่
+      // รอไม่เกิน 30 วินาที — api() ไม่มี timeout ถ้าเน็ตค้างแบบไม่ตัดสาย จะได้ไม่รอเงียบไม่รู้จบ
+      const until = Date.now() + 30000;
+      while ((syncing || asking) && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+      if (syncing || asking) {
+        flash('ซิงค์ที่วิ่งอยู่ยังไม่จบ (เน็ตอาจช้า) · ยังไม่ได้ดึงใหม่ · รอสักครู่แล้วกดอีกครั้ง', true);
+        return;
+      }
       sync.since = {};
+      for (const k of Object.keys(seen)) delete seen[k];   // ไม่งั้น askPlan ข้ามตารางที่เคยดึงไปแล้ว
       await syncNow(false);
     }
 
     // ซิงค์อัตโนมัติเมื่อว่าง — เน็ตโรงงานหลุดบ่อย จึงต้องลองใหม่เรื่อย ๆ เอง
     // ไม่ใช่รอให้พนักงานนึกได้ว่าต้องกดปุ่ม
-    setInterval(() => { if (sync.auto && sync.url && !syncing) syncNow(true); }, 120000);
+    // ⚠️ ตัดสินว่ารอบนี้ทำอะไรอยู่ที่ syncTick (core/sync.js) · ที่นี่แค่ต่อสาย
+    async function syncTickNow() {
+      if (!sync.auto || !sync.url) return;
+      const now = Date.now();
+      const what = syncTick({ now, lastFullAt, pending: pending.value.total, hidden: document.hidden,
+                              canAsk: now >= askOffUntil, failed: sync.state === 'error', busy: syncing || asking,
+                              failedAt, fails });
+      if (what === 'again') { again = true; return; }
+      if (what === 'full') return syncNow(true);
+      if (what === 'push') return syncNow(true, dirtyTables(syncStore.value));
+      if (what !== 'ask') return;
+      asking = true;
+      let res = null;
+      try { res = await api('changes', { since: sinceBySheet(sync.since) }); }
+      catch (err) {
+        // สคริปต์รุ่นเก่ายังไม่มี changes = กลับไปซิงค์เต็มทุก 2 นาที แล้วลองถามใหม่ใน 10 นาที
+        if (looksLikeOldScript(err.message)) askOffUntil = Date.now() + 10 * 60000;
+        // เน็ตหลุด / ตั้งค่าผิด = ถือว่ารอบนี้พัง ป้ายแดงทันที · syncTick เว้นระยะลองใหม่ 20 → 40 → 80 → 120 วิ (ไม่ถามถี่ ป้ายไม่กะพริบ)
+        // ไม่งั้นเครื่องที่ไม่ได้คีย์อะไรจะเขียวค้างได้ถึง 10 นาทีทั้งที่ติดต่อเซิร์ฟเวอร์ไม่ได้
+        else { sync.state = 'error'; sync.error = err.message; fails++; failedAt = Date.now(); }
+      } finally { asking = false; }
+      const ts = res ? askPlan(res, seen) : [];
+      if (ts.length) return syncNow(true, ts, res.stamps || {});
+      againNow();
+      if (!res) return;
+      // ไม่มีอะไรค้างส่ง และไม่มีตารางไหนเปลี่ยน = ข้อมูลในเครื่องเป็นปัจจุบัน · ถามได้แล้ว = หายพัง (ของที่ค้างจากรอบที่พัง changes บอกมาเอง)
+      if (!pending.value.total && !syncing) {
+        sync.state = 'ok'; sync.error = ''; fails = 0;
+        sync.lastOkAt = new Date().toISOString();
+      }
+    }
+    setInterval(syncTickNow, ASK_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTickNow(); });
+    // บันทึกแล้ว (ของค้างส่งเพิ่ม) = ส่งภายในไม่กี่วินาที · รวมการบันทึกติด ๆ กันเป็นรอบเดียว
+    watch(() => pending.value.total, (n, o) => {
+      if (!(n > o)) return;
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(syncTickNow, PUSH_DELAY_MS);
+    });
     window.addEventListener('online', () => { if (sync.auto && sync.url) syncNow(true); });
 
     // ── ตรวจเวอร์ชัน ───────────────────────────────────────────────
@@ -4308,7 +4433,7 @@ createApp({
              outH, outLines, outHint, addOutLine, fillOutLine, expandOut, pickOutPo, clearIn, clearOut,
              outBalOf, outAfterOf, outIssuedOf, outLeftOf, outSuggestOf, useSuggested,
              outReady, outOver, saveOut, addFromOutLine,
-             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssHold, ciHoldOf, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
+             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
              cardCode, cardMat, cardBal, card, cardLots, cardVoided, traceOf, trace,
              openCard, closeCard,
              expBusy, expMsg, store, saveStore, fold, toggleFold, openTrace, cardPlan, exportOneCard, exportAllCards, localDate, localTime, badge, onBadge,
@@ -4334,6 +4459,7 @@ createApp({
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
+      cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixChk, cdFixWhy, cdFixSave,
       fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
