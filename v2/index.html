@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.5">
+<meta name="app-version" content="2026-11-29.6">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -556,7 +556,7 @@ textarea{font:inherit}
             <div class="msg bad" v-if="bomManualHit.length" style="margin:10px 0 0">
               <b>P/N ที่ติ๊กไว้จะทับบรรทัดที่แก้มือไว้ {{ bomManualHit.length }} บรรทัด</b><br>
               <span class="hint mono">{{ bomManualHit.slice(0,6).map(r => r.pn + '/' + r.code).join(' · ') }}</span><br>
-              <span class="hint">การนำเข้าแทนที่ทั้ง P/N เสมอ ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
+              <span class="hint">ใบที่วันที่ตรงกับรุ่นเดิมจะแทนรุ่นนั้นทั้งรุ่น ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
             </div>
 
             <div class="msg warn" v-if="inc.sum.conflicts || inc.sum.outliers" style="margin:10px 0 0">
@@ -577,7 +577,7 @@ textarea{font:inherit}
               <table>
                 <thead><tr><th style="width:44px"></th><th style="width:120px">P/N</th>
                   <th style="width:70px">ชีต</th><th style="width:105px">วันที่ในใบ</th>
-                  <th style="width:75px">จะเข้า</th><th style="width:125px">ทับของเดิม</th>
+                  <th style="width:75px">จะเข้า</th><th style="width:150px">ลงเป็นรุ่น</th>
                   <th>ที่ต้องดู</th></tr></thead>
                 <tbody><template v-for="p in inc.plan" :key="p.pn">
                   <tr>
@@ -588,7 +588,9 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono">{{ p.incoming }}</td>
                     <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                        <span v-else class="tag warn">ทิ้งของเดิม {{ p.replacing }}</span></td>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                     <td>
                       <span v-if="incFlagsOf(p.pn).length" class="tag bad">
                         {{ incFlagsOf(p.pn).length }} บรรทัดน่าสงสัย</span>
@@ -722,13 +724,15 @@ textarea{font:inherit}
               <table>
                 <thead><tr><th style="width:120px">P/N</th><th style="width:60px">REV</th>
                   <th style="width:110px">มีผลตั้งแต่</th><th style="width:90px">จะเข้า</th>
-                  <th style="width:120px">ทับของเดิม</th><th>หมายเหตุ</th></tr></thead>
+                  <th style="width:150px">ลงเป็นรุ่น</th><th>หมายเหตุ</th></tr></thead>
                 <tbody><tr v-for="p in bomPlan.perPn" :key="p.pn">
                   <td class="mono"><b>{{ p.pn }}</b></td><td class="mono">{{ p.rev }}</td>
                   <td class="mono">{{ p.valid_from }}</td>
                   <td class="mono">{{ p.incoming }}</td>
                   <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                      <span v-else class="tag warn">ทิ้งของเดิม {{ p.replacing }} บรรทัด</span></td>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                   <td class="hint">
                     <span v-if="p.blocked">หน่วยติด {{ p.blocked }} · </span>
                     <span v-if="p.unconfirmed">ยังไม่ยืนยัน {{ p.unconfirmed }} · </span>
@@ -744,7 +748,7 @@ textarea{font:inherit}
         <div class="card">
           <div class="row">
             <h2 style="margin:0">BOM ในเครื่อง</h2>
-            <span class="tag">{{ bomPns.length }} P/N · {{ bomLive.length.toLocaleString() }} บรรทัด</span>
+            <span class="tag">{{ bomPns.length }} P/N · {{ bomLatest.length.toLocaleString() }} บรรทัด (รุ่นล่าสุด)</span>
             <button class="btn" @click="openNewBom()" title="Delta ให้มาเป็นกระดาษ ไม่มีไฟล์">+ ตั้ง BOM จาก hard copy</button>
             <div class="grow"></div>
             <span v-if="bomUnconfirmed" class="tag warn">หน่วยยังไม่ยืนยัน {{ bomUnconfirmed }} บรรทัด</span>
@@ -763,7 +767,7 @@ textarea{font:inherit}
           <div class="msg bad" v-if="bomManualHit.length" style="margin:10px 0 0">
             <b>ไฟล์ที่ลากมาจะทับบรรทัดที่แก้มือไว้ {{ bomManualHit.length }} บรรทัด</b><br>
             <span class="hint mono">{{ bomManualHit.slice(0,6).map(r => r.pn + '/' + r.code).join(' · ') }}</span><br>
-            <span class="hint">การนำเข้าแทนที่ทั้ง P/N เสมอ ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
+            <span class="hint">ไฟล์ที่วันที่มีผลตรงกับรุ่นเดิมจะแทนรุ่นนั้นทั้งรุ่น ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
           </div>
 
           <div class="msg warn" v-if="bomUnknownCodes.length" style="margin:10px 0 0">
@@ -786,7 +790,7 @@ textarea{font:inherit}
         <div class="card" v-if="nb.open">
           <div class="row">
             <h2 style="margin:0">ตั้ง BOM จาก hard copy</h2>
-            <span class="hint">คีย์ทั้งใบแล้วบันทึกทีเดียว · ถ้า P/N มีสูตรอยู่แล้ว จะแทนที่ทั้ง P/N</span>
+            <span class="hint">คีย์ทั้งใบแล้วบันทึกทีเดียว · ถ้า P/N มีสูตรอยู่แล้ว จะเก็บเป็นรุ่นใหม่ตามวันที่มีผล</span>
             <div class="grow"></div>
             <button class="btn" @click="nb.open=false">ปิด</button>
           </div>
@@ -796,7 +800,8 @@ textarea{font:inherit}
               <!-- พิมพ์ P/N ผิดตัวเดียวจะได้สูตรใบใหม่เงียบ ๆ แทนที่จะแทนที่ใบที่ตั้งใจ (ผู้ตรวจ #127 ข้อ ฉ) -->
               <span class="tag" :class="nbPlan && nbPlan.isNew ? 'warn' : 'ok'" style="margin-top:3px"
                     :style="{ visibility: nb.pn ? 'visible' : 'hidden' }">
-                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง' : 'มีสูตรอยู่แล้ว — จะแทนที่ทั้ง P/N' }}</span></label>
+                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง'
+                   : nbPlan && nbPlan.replacing ? 'มีรุ่นวันที่นี้อยู่แล้ว — จะแทนรุ่นนั้น' : 'มีสูตรอยู่แล้ว — จะเพิ่มเป็นรุ่นใหม่' }}</span></label>
             <label class="f" style="width:90px">REV
               <input v-model.trim="nb.rev" class="mono"></label>
             <label class="f" style="width:150px">มีผลตั้งแต่
@@ -861,9 +866,13 @@ textarea{font:inherit}
               ยังไม่มีในทะเบียน (บันทึกได้ แต่ควรตั้งทะเบียนด้วย):
               <span class="mono">{{ nbPlan.warns.map(w => w.code).join(' · ') }}</span></div>
             <div class="msg" style="margin:10px 0 0" v-if="nbPlan.ok && !nbPlan.isNew">
-              <b>แทนที่สูตรเดิม {{ nbPlan.replacing }} บรรทัด</b> —
+              <b>{{ nbPlan.replacing ? 'แทนรุ่นวันที่ ' + nbPlan.from + ' (เดิม ' + nbPlan.replacing + ' บรรทัด)' : 'เพิ่มเป็นรุ่นใหม่' }}</b>
+              — ใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ <b class="mono">{{ nbPlan.from }}</b>
+              {{ nbPlan.to ? 'ถึงก่อน ' + nbPlan.to : 'เป็นต้นไป' }}<br>
+              เทียบกับรุ่นตั้งแต่ <span class="mono">{{ nbPlan.basis || '(ไม่มีวันที่)' }}</span>:
               เพิ่ม {{ nbPlan.diff.added.length }} · เปลี่ยนยอด {{ nbPlan.diff.changed.length }} ·
               เท่าเดิม {{ nbPlan.diff.same }} · ตัดออก {{ nbPlan.diff.removed.length }}
+              <div class="mono hint" v-if="nbPlan.diff.added.length">เพิ่ม: {{ nbPlan.diff.added.join(' · ') }}</div>
               <div class="mono hint" v-if="nbPlan.diff.changed.length">
                 {{ nbPlan.diff.changed.map(c => c.code + ' ' + c.from + ' → ' + c.to).join(' · ') }}</div>
               <div class="mono hint" v-if="nbPlan.diff.removed.length">ตัดออก: {{ nbPlan.diff.removed.join(' · ') }}</div>
@@ -880,29 +889,42 @@ textarea{font:inherit}
         <div class="card" v-if="bomPn">
           <div class="row">
             <h2 style="margin:0">สูตรของ {{ bomPn }}</h2>
-            <span class="hint">{{ bomRowsOfPn.length }} บรรทัด</span>
+            <span class="hint">{{ bomRowsOfPn.length }} บรรทัด · {{ bomVers.length }} รุ่น</span>
             <div class="grow"></div>
             <label class="f" style="width:140px">ผู้แก้
               <input v-model.trim="bomBy" placeholder="ชื่อคนแก้"></label>
             <button class="btn" style="align-self:flex-end" @click="openNewBom(bomPn, true)"
-                    title="REV ใหม่จาก hard copy — แทนที่ทั้ง P/N">คีย์ทั้งใบใหม่</button>
+                    title="REV ใหม่จาก hard copy — เก็บเป็นรุ่นใหม่ตามวันที่มีผล">คีย์ทั้งใบใหม่</button>
             <button class="btn" style="align-self:flex-end" @click="startBomRow(null)">+ เพิ่มบรรทัด</button>
             <button class="btn" style="align-self:flex-end" @click="bomPn=''">ปิด</button>
           </div>
 
+          <!-- BOM หลายรุ่น — แต่ละรุ่นใช้กับ PO ช่วงไหน (วันแรกที่ PO เข้ามาในไฟล์ PO) · กดเพื่อดู/แก้รุ่นนั้น -->
+          <div class="row" style="margin-top:10px;gap:6px" v-if="bomVers.length">
+            <span class="hint">รุ่น:</span>
+            <button v-for="v in bomVers" :key="v.from" class="btn" style="padding:3px 10px"
+                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" :title="bomPosTip(v)" @click="bomVer = v.from; bomEdit = null">
+              ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
+              <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
+          </div>
+          <!-- ช่วงวันที่อยู่บนปุ่มรุ่นแล้ว · ที่ต่างจากรุ่นก่อนอยู่เป็นป้ายในตาราง — กล่องนี้เหลือแค่ใครบันทึกเมื่อไหร่ (เจ้าของ 29 พ.ย. 2026) -->
+          <div class="hint" style="margin:6px 0 0" v-if="bomVerSel">วันที่บันทึก {{ bomVerSaved.at || '—' }} · ที่มา {{ bomVerSaved.source || '—' }}
+            <template v-if="bomVerSel.rev"> · REV {{ bomVerSel.rev }}</template></div>
           <div class="scroll" style="margin-top:10px;max-height:44vh">
             <table>
               <thead><tr><th style="width:125px">รหัส</th><th>ชื่อ</th>
                 <th style="width:110px">ต่อชิ้น</th><th style="width:70px">หน่วย</th>
                 <th style="width:95px">ที่มา</th><th style="width:115px"></th></tr></thead>
               <tbody><tr v-for="r in bomRowsOfPn" :key="r.id">
-                <td class="mono"><b>{{ r.code }}</b></td>
+                <td class="mono"><b>{{ r.code }}</b>
+                  <div v-if="bomDiffOf(r) && bomDiffOf(r).added"><span class="tag ok">เพิ่มในรุ่นนี้</span></div></td>
                 <td>{{ r.desc }}
                   <span v-if="r.uomConfirmed === false" class="tag warn">หน่วยยังไม่ยืนยัน</span></td>
-                <td class="mono">{{ r.usage }}</td>
+                <td class="mono">{{ r.usage }}
+                  <div class="hint" v-if="bomDiffOf(r) && !bomDiffOf(r).added">จาก {{ bomDiffOf(r).from }}</div></td>
                 <td class="mono">{{ r.unit }}</td>
                 <td><span class="tag" :class="String(r.source||'').startsWith('มือ') ? 'warn' : ''">
-                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : 'SAP' }}</span></td>
+                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : String(r.source||'').startsWith('ใบเบิก') ? 'ใบเบิก' : 'SAP' }}</span></td>
                 <td class="row" style="gap:4px;flex-wrap:nowrap">
                   <button class="btn" style="padding:2px 9px" @click="startBomRow(r)">แก้</button>
                   <button class="btn" style="padding:2px 9px" @click="deleteBomRow(r)">ลบ</button>
@@ -911,6 +933,9 @@ textarea{font:inherit}
             </table>
             <p v-if="!bomRowsOfPn.length" class="empty">
               P/N นี้ยังไม่มีบรรทัดสูตร — กด "เพิ่มบรรทัด" เพื่อคีย์เอง</p>
+            <div class="msg warn" style="margin:8px 0 0" v-if="bomVerDiff.removed.length">
+              ตัดออกจากรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>) {{ bomVerDiff.removed.length }} รหัส:
+              <span class="mono">{{ bomVerDiff.removed.map(r => r.code + ' ' + (r.desc || '') + ' (เดิม ' + r.usage + ')').join(' · ') }}</span></div>
           </div>
 
           <div v-if="bomEdit" style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
@@ -936,8 +961,8 @@ textarea{font:inherit}
                 <input v-model.trim="bomEdit.note" placeholder="เช่น Delta แจ้งทางโทรศัพท์ รอเอกสาร"></label>
             </div>
             <div class="msg warn" style="margin:10px 0 0">
-              บรรทัดที่แก้มือจะถูกติดธงไว้ — ถ้านำเข้าไฟล์ SAP ของ P/N นี้อีกครั้ง
-              ระบบจะแทนที่ทั้ง P/N และบรรทัดนี้จะหายไป (จะเตือนก่อน)
+              แก้/เพิ่มบรรทัดลงรุ่นตั้งแต่ <b class="mono">{{ bomEdit.from }}</b> · บรรทัดที่แก้มือจะถูกติดธงไว้ —
+              ถ้านำเข้าไฟล์ที่วันที่มีผลตรงกับรุ่นนี้ ระบบจะแทนรุ่นนี้ทั้งรุ่นและบรรทัดนี้จะหายไป (จะเตือนก่อน)
             </div>
             <div class="row" style="margin-top:10px">
               <div class="grow"></div>
@@ -951,12 +976,12 @@ textarea{font:inherit}
           <div class="scroll" style="margin-top:10px" v-if="bomPns.length">
             <table>
               <thead><tr><th style="width:120px">P/N</th><th style="width:60px">REV</th>
-                <th style="width:110px">มีผลตั้งแต่</th><th style="width:90px">บรรทัด</th>
+                <th style="width:130px">วันที่มีผล (รุ่นล่าสุด)</th><th style="width:80px">จำนวนรุ่น</th><th style="width:100px">จำนวนบรรทัด</th>
                 <th style="width:110px">แพ็กกิ้ง</th><th style="width:130px">หน่วยไม่ยืนยัน</th>
                 <th style="width:80px"></th></tr></thead>
               <tbody><tr v-for="p in bomPns" :key="p.pn">
                 <td class="mono"><b>{{ p.pn }}</b></td><td class="mono">{{ p.rev }}</td>
-                <td class="mono">{{ p.valid_from }}</td><td class="mono">{{ p.lines }}</td>
+                <td class="mono">{{ p.valid_from }}</td><td class="mono">{{ p.nVer }}</td><td class="mono">{{ p.lines }}</td>
                 <td><span v-if="p.pack" class="tag ok">{{ p.pack }}</span>
                     <span v-else class="tag warn">ไม่มี</span></td>
                 <td><span v-if="p.unconfirmed" class="tag warn">{{ p.unconfirmed }}</span></td>

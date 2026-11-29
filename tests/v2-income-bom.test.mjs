@@ -221,11 +221,15 @@ ok('บอกว่าทิ้งใบเก่าไปกี่ใบ', sum.
 ok('บอกช่วงวันที่ของใบในไฟล์', sum.from === '2024-06-01' && sum.to === '2026-08-19',
    sum.from + ' → ' + sum.to);
 
+// BOM หลายรุ่น (29 พ.ย. 2026) — ใบเบิกลงเป็นรุ่นตามวันที่ในใบ · ทับเฉพาะรุ่นวันเดียวกัน
+const d01 = latest.find(d => d.pn === '2870709801').date;
 const plan = incomePlan(latest, [
-  { pn: '2870709801', code: 'x' }, { pn: '2870709801', code: 'y' },
-  { pn: '2870709801', code: 'z', deleted: true }
+  { pn: '2870709801', code: 'x', valid_from: d01 }, { pn: '2870709801', code: 'y', valid_from: d01 },
+  { pn: '2870709801', code: 'z', valid_from: d01, deleted: true }
 ]);
-ok('บอกว่าจะทับของเดิมกี่แถว', plan.find(p => p.pn === '2870709801').replacing === 2);
+ok('บอกว่าจะทับของเดิมกี่แถว (รุ่นวันเดียวกับใบ)', plan.find(p => p.pn === '2870709801').replacing === 2);
+ok('ของเดิมคนละวันกับใบ = เพิ่มเป็นรุ่นใหม่ ไม่ทับ',
+   incomePlan(latest, [{ pn: '2870709801', code: 'x', valid_from: '2020-01-01' }]).find(p => p.pn === '2870709801').replacing === 0);
 ok('แถวที่ลบไปแล้วไม่นับว่าถูกทับ', plan.find(p => p.pn === '2870709801').replacing !== 3);
 ok('P/N ที่ยังไม่เคยมี ติดป้ายว่าใหม่', plan.find(p => p.pn === '2877669000').isNew === true);
 
