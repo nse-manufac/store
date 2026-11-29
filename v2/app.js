@@ -11,7 +11,8 @@ import { CATEGORIES, categorize, checkCode, makeMaterial, addedOnFloor,
 import { parseBomHtml, summarize } from './master/sap-bom.js';
 import { makeBomRows, pnSummary, pnsMissingPackMat, unknownCodes,
          importPlan, registryPlan, makeManualRow, manualRowsOf, manualBomPlan,
-         bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, writeVersions } from './master/bom.js';
+         bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, writeVersions,
+         versionAt, versionDiff, posOfVersions, versionSaved } from './master/bom.js';
 import { makeSession, sheetRows, planCount, planSummary, postCount, STATUS,
          parseCountSheet, matchCountRows, missingFromFile } from './core/count.js';
 import { lotsOf, suggestLots, traceLot, receiveLot, relot } from './core/lots.js';
@@ -522,6 +523,28 @@ createApp({
       || bomVers.value[bomVers.value.length - 1] || null);
     const bomRowsOfPn = computed(() => (bomVerSel.value ? [...bomVerSel.value.rows] : [])
       .sort((a, b) => String(a.code).localeCompare(String(b.code))));
+    // หลักฐานบนการ์ดสูตร (ตรรกะอยู่ที่ master/bom.js) — ต่างจากรุ่นก่อนตรงไหน · PO ไหนใช้รุ่นนี้ · บันทึกเมื่อไหร่ จากไหน
+    const bomVerDiff = computed(() => {
+      const vs = bomVers.value, i = vs.indexOf(bomVerSel.value);
+      return { ...versionDiff(i > 0 ? vs[i - 1] : null, bomVerSel.value), prev: i > 0 ? vs[i - 1] : null };
+    });
+    const bomDiffOf = r => bomVerDiff.value.rows.get(normCode(r.code)) || null;
+    // poIdx / posVisible ประกาศไว้ข้างล่าง — computed คิดตอนวาดจอ (หลัง setup จบ) จึงใช้ได้
+    const bomVerPos = computed(() => {
+      if (!bomPn.value) return new Map();
+      const idx = poIdx.value, seen = new Set(), list = [];
+      for (const p of posVisible.value) {
+        const po = String(p.po == null ? '' : p.po).trim();
+        if (!po || seen.has(po)) continue;
+        seen.add(po);
+        const h = idx(po);
+        if (h && String(h.pn) === String(bomPn.value)) list.push({ po, since: h.since });
+      }
+      return posOfVersions(bomVers.value, list);
+    });
+    const bomPosOf = v => (v && bomVerPos.value.get(v.from)) || [];
+    const bomVerNow = computed(() => versionAt(bomVers.value, todayLocal()));
+    const bomVerSaved = computed(() => versionSaved(bomVerSel.value));
 
     function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = ''; bomEdit.value = null; }
     function startBomRow(r) {
@@ -4423,7 +4446,7 @@ createApp({
              inc, incBusy, incDrag, incPick, incOpen, incPicked, incPickedLines,
              incFlagsOf, onDropInc, onPickInc, incPickAll, applyIncome,
              incRegUsed, incRegAll, applyIncomeRegistry,
-             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest,
+             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
              nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
              saveBomRow, deleteBomRow, bomManualHit,

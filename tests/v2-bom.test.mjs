@@ -586,6 +586,23 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
   ok('ใบเบิก: วันที่ในใบต่างจากรุ่นที่มี = รุ่นใหม่ · P/N ไม่เคยมี = ใหม่',
      ip[0].replacing === 0 && ip[0].isNew === false && ip[1].isNew === true, JSON.stringify(ip));
 
+  // หลักฐานบนการ์ดสูตร (record-ui-evidence)
+  const { versionDiff, posOfVersions, versionSaved } = await import('../v2/master/bom.js');
+  const vsW = versionsOfPn([...base, ...w.rows], 'PN-W');
+  const df = versionDiff(vsW[0], vsW[1]);
+  ok('เทียบรุ่นก่อน: รหัสที่เพิ่ม · ยอดเดิมของรหัสที่เปลี่ยน · รหัสที่ตัดออก',
+     df.rows.get('D').added === true && !df.rows.has('A') && df.removed.map(r => r.code).join() === 'B', JSON.stringify([[...df.rows], df.removed.map(r => r.code)]));
+  const vsC = versionsOfPn([...base, ...writeVersion(base, 'PN-W', '2026-11-20', [{ pn: 'PN-W', code: 'A', usage: 1.5, unit: 'PCE' }], { now: 'T' }).rows], 'PN-W');
+  ok('ยอดต่อชิ้นเปลี่ยน = from ยอดเดิม', versionDiff(vsC[0], vsC[1]).rows.get('A').from === 1);
+  ok('รุ่นแรก (ไม่มีรุ่นก่อน) = ไม่มีป้ายอะไร', versionDiff(null, vsW[0]).rows.size === 0 && versionDiff(null, vsW[0]).removed.length === 0);
+  const pv = posOfVersions(vsW, [{ po: 'P3', since: '2026-11-25' }, { po: 'P1', since: '2026-08-01' }, { po: 'P2', since: '' }, { po: 'P0', since: '2025-01-01' }]);
+  ok('PO ไหนใช้รุ่นไหน — กติกาเดียวกับ versionAt (เก่ากว่ารุ่นแรก = รุ่นแรก · ไม่รู้วันที่ = รุ่นล่าสุด)',
+     pv.get('2026-09-15').map(p => p.po).join() === 'P0,P1' && pv.get('2026-11-20').map(p => p.po).join() === 'P2,P3',
+     JSON.stringify([...pv]));
+  ok('รุ่นบันทึกเมื่อไหร่ จากไหน = แถวที่บันทึกล่าสุดในรุ่น',
+     versionSaved({ rows: [{ imported_at: '2026-11-01T01:00:00Z', source: 'SAP a' }, { imported_at: '2026-11-20T01:00:00Z', source: 'มือ · x' }] }).source === 'มือ · x'
+     && versionSaved(null).at === '');
+
   const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('จอ: นำเข้า SAP / ใบเบิกบันทึกเป็นรุ่น (writeVersions) ไม่ลบแถวทิ้ง (db.del) อีก',
      (app.match(/writeVersions\(bom\.value/g) || []).length === 2 && !/db\.del\('bom'/.test(app));

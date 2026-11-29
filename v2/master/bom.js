@@ -298,6 +298,43 @@ export function versionsOfPn(rows, pn) {
                                rev: (v.rows.find(r => r.rev) || {}).rev || '' }));
 }
 
+/**
+ * หลักฐานบนการ์ดสูตร (record-ui-evidence · 29 พ.ย. 2026) — รุ่นนี้ต่างจากรุ่นก่อนตรงไหน
+ * คืน { rows: Map<รหัส, { added, from }>, removed: [แถวของรุ่นก่อนที่รุ่นนี้ไม่มี] }
+ *   added = รหัสที่เพิ่มในรุ่นนี้ · from = ยอดต่อชิ้นของรุ่นก่อน (เฉพาะรหัสที่ยอดเปลี่ยน) · ไม่มีรุ่นก่อน = ว่าง
+ */
+export function versionDiff(prev, cur) {
+  const rows = new Map(), removed = [];
+  if (!prev || !cur) return { rows, removed };
+  const old = new Map(prev.rows.map(r => [normCode(r.code), r]));
+  const now = new Set(cur.rows.map(r => normCode(r.code)));
+  for (const r of cur.rows) {
+    const k = normCode(r.code), o = old.get(k);
+    if (!o) rows.set(k, { added: true, from: null });
+    else if (Math.abs((Number(o.usage) || 0) - (Number(r.usage) || 0)) > 1e-9) rows.set(k, { added: false, from: Number(o.usage) || 0 });
+  }
+  for (const r of prev.rows) if (!now.has(normCode(r.code))) removed.push(r);
+  return { rows, removed };
+}
+
+/**
+ * PO ไหนใช้รุ่นไหน — หลักฐานของช่วงวันที่บนการ์ดสูตร
+ * pos = [{ po, since }] ของ P/N นั้น (since = วันแรกที่ PO เข้ามาในไฟล์ PO) · คืน Map<from, [{ po, since }]> เรียงวันที่
+ * กติกาเดียวกับ versionAt ที่ทุกหน้าใช้เลือกสูตร — ไม่คิดแยกเอง
+ */
+export function posOfVersions(versions, pos) {
+  const out = new Map((versions || []).map(v => [v.from, []]));
+  for (const p of pos || []) { const v = versionAt(versions, p.since); if (v) out.get(v.from).push(p); }
+  for (const l of out.values()) l.sort((a, b) => String(a.since).localeCompare(String(b.since)) || String(a.po).localeCompare(String(b.po)));
+  return out;
+}
+
+/** รุ่นนี้บันทึกเมื่อไหร่ มาจากไหน — แถวที่บันทึกล่าสุดในรุ่น { at: วันที่, source } */
+export function versionSaved(v) {
+  const r = (v ? v.rows : []).reduce((a, x) => (!a || String(x.imported_at || '') > String(a.imported_at || '') ? x : a), null);
+  return r ? { at: String(r.imported_at || '').slice(0, 10), source: String(r.source || '') } : { at: '', source: '' };
+}
+
 /** บรรทัดของรุ่นล่าสุดทุก P/N — ตัวเลขสรุปหน้า BOM ใช้ตัวนี้ (นับทุกรุ่นแล้วบรรทัดเบิ้ล) */
 export function latestBomRows(rows) {
   const out = [];

@@ -588,8 +588,9 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono">{{ p.incoming }}</td>
                     <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน {{ p.replacing }} บรรทัด</span>
-                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span></td>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                     <td>
                       <span v-if="incFlagsOf(p.pn).length" class="tag bad">
                         {{ incFlagsOf(p.pn).length }} บรรทัดน่าสงสัย</span>
@@ -729,8 +730,9 @@ textarea{font:inherit}
                   <td class="mono">{{ p.valid_from }}</td>
                   <td class="mono">{{ p.incoming }}</td>
                   <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน {{ p.replacing }} บรรทัด</span>
-                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span></td>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                   <td class="hint">
                     <span v-if="p.blocked">หน่วยติด {{ p.blocked }} · </span>
                     <span v-if="p.unconfirmed">ยังไม่ยืนยัน {{ p.unconfirmed }} · </span>
@@ -902,15 +904,24 @@ textarea{font:inherit}
             <span class="hint">รุ่น:</span>
             <button v-for="v in bomVers" :key="v.from" class="btn" style="padding:3px 10px"
                     :class="{ primary: bomVerSel && v.from === bomVerSel.from }" @click="bomVer = v.from; bomEdit = null">
-              ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด</button>
+              ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
+              <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
           </div>
           <div class="msg" style="margin:8px 0 0" v-if="bomVerSel">
-            <template v-if="bomVers.length === 1">รุ่นนี้ใช้กับ PO ทุกใบ (มีรุ่นเดียว)</template>
+            <template v-if="bomVers.length === 1">มีรุ่นเดียว — ใช้กับ PO ทุกใบ</template>
             <template v-else>รุ่นนี้ใช้กับ PO ที่เข้ามาครั้งแรก
               <template v-if="bomVers[0] === bomVerSel">ก่อน <b class="mono">{{ bomVerSel.to }}</b></template>
               <template v-else>ตั้งแต่ <b class="mono">{{ bomVerSel.from }}</b>
-                {{ bomVerSel.to ? 'ถึงก่อน ' + bomVerSel.to : 'เป็นต้นไป' }}</template>
-              <span class="hint"> · รหัสที่ไม่ได้อยู่ทุกรุ่น ดูจากของที่ PO นั้นรับมาจริง</span></template>
+                {{ bomVerSel.to ? 'ถึงก่อน ' + bomVerSel.to : 'เป็นต้นไป' }}</template></template>
+            <div style="margin-top:4px">PO ของ P/N นี้ที่ใช้รุ่นนี้: <b>{{ bomPosOf(bomVerSel).length }} ใบ</b>{{ bomPosOf(bomVerSel).length ? ' — ' : '' }}<span class="mono hint" v-if="bomPosOf(bomVerSel).length">
+                {{ bomPosOf(bomVerSel).slice(0, 8).map(p => p.po + ' (' + (p.since || '—') + ')').join(' · ') }}
+                <template v-if="bomPosOf(bomVerSel).length > 8"> … อีก {{ bomPosOf(bomVerSel).length - 8 }}</template></span></div>
+            <div v-if="bomVerDiff.prev" style="margin-top:4px">เทียบกับรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>):
+              เพิ่ม {{ [...bomVerDiff.rows.values()].filter(d => d.added).length }} ·
+              เปลี่ยนยอด {{ [...bomVerDiff.rows.values()].filter(d => !d.added).length }} ·
+              ตัดออก {{ bomVerDiff.removed.length }}</div>
+            <div class="hint" style="margin-top:4px">วันที่บันทึก {{ bomVerSaved.at || '—' }} · ที่มา {{ bomVerSaved.source || '—' }}
+              <template v-if="bomVerSel.rev"> · REV {{ bomVerSel.rev }}</template></div>
           </div>
           <div class="scroll" style="margin-top:10px;max-height:44vh">
             <table>
@@ -918,13 +929,15 @@ textarea{font:inherit}
                 <th style="width:110px">ต่อชิ้น</th><th style="width:70px">หน่วย</th>
                 <th style="width:95px">ที่มา</th><th style="width:115px"></th></tr></thead>
               <tbody><tr v-for="r in bomRowsOfPn" :key="r.id">
-                <td class="mono"><b>{{ r.code }}</b></td>
+                <td class="mono"><b>{{ r.code }}</b>
+                  <div v-if="bomDiffOf(r) && bomDiffOf(r).added"><span class="tag ok">เพิ่มในรุ่นนี้</span></div></td>
                 <td>{{ r.desc }}
                   <span v-if="r.uomConfirmed === false" class="tag warn">หน่วยยังไม่ยืนยัน</span></td>
-                <td class="mono">{{ r.usage }}</td>
+                <td class="mono">{{ r.usage }}
+                  <div class="hint" v-if="bomDiffOf(r) && !bomDiffOf(r).added">จาก {{ bomDiffOf(r).from }}</div></td>
                 <td class="mono">{{ r.unit }}</td>
                 <td><span class="tag" :class="String(r.source||'').startsWith('มือ') ? 'warn' : ''">
-                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : 'SAP' }}</span></td>
+                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : String(r.source||'').startsWith('ใบเบิก') ? 'ใบเบิก' : 'SAP' }}</span></td>
                 <td class="row" style="gap:4px;flex-wrap:nowrap">
                   <button class="btn" style="padding:2px 9px" @click="startBomRow(r)">แก้</button>
                   <button class="btn" style="padding:2px 9px" @click="deleteBomRow(r)">ลบ</button>
@@ -933,6 +946,9 @@ textarea{font:inherit}
             </table>
             <p v-if="!bomRowsOfPn.length" class="empty">
               P/N นี้ยังไม่มีบรรทัดสูตร — กด "เพิ่มบรรทัด" เพื่อคีย์เอง</p>
+            <div class="msg warn" style="margin:8px 0 0" v-if="bomVerDiff.removed.length">
+              ตัดออกจากรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>) {{ bomVerDiff.removed.length }} รหัส:
+              <span class="mono">{{ bomVerDiff.removed.map(r => r.code + ' ' + (r.desc || '') + ' (เดิม ' + r.usage + ')').join(' · ') }}</span></div>
           </div>
 
           <div v-if="bomEdit" style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
@@ -973,7 +989,7 @@ textarea{font:inherit}
           <div class="scroll" style="margin-top:10px" v-if="bomPns.length">
             <table>
               <thead><tr><th style="width:120px">P/N</th><th style="width:60px">REV</th>
-                <th style="width:110px">มีผลตั้งแต่</th><th style="width:60px">รุ่น</th><th style="width:90px">บรรทัด</th>
+                <th style="width:130px">วันที่มีผล (รุ่นล่าสุด)</th><th style="width:80px">จำนวนรุ่น</th><th style="width:100px">จำนวนบรรทัด</th>
                 <th style="width:110px">แพ็กกิ้ง</th><th style="width:130px">หน่วยไม่ยืนยัน</th>
                 <th style="width:80px"></th></tr></thead>
               <tbody><tr v-for="p in bomPns" :key="p.pn">
