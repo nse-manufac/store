@@ -731,6 +731,11 @@ export function codePnGroups(rows) {
  * คืน { qty, totalAfter, overTotal, ok } · ok = qty > 0 อย่างเดียว
  *   (เดิมมีคำเตือนกินของที่ต้องคืน Delta — เจ้าของสั่งเอาออก 28 พ.ย. 2026 เพราะไม่ไล่ over ของกลุ่มนี้แล้ว)
  */
+export function codeIssueCheck(total, qty) {
+  const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
+  return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
+}
+
 /**
  * แก้รายการจ่ายของรหัสหน้ารายรหัสจากการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กฎเดียวกับกล่องจ่ายหน้ารายรหัส (A4 ข้อยกเว้น)
  *   ไม่บล็อกเกินคงเหลือ PO / ยอดรวม ไม่คุม BOM · บอกยอดคงคลังรวมก่อน → หลังแก้ ให้คุมของจริง
@@ -744,11 +749,6 @@ export function codeFixCheck(total, oldQty, newQty) {
   return { qty: q, old, same: q !== null && q === old,
            totalAfter: q === null ? null : round5(tot + old - q),
            ok: q !== null && q >= 0 && q !== old };
-}
-
-export function codeIssueCheck(total, qty) {
-  const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
-  return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
 }
 
 /**

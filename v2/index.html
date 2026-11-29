@@ -3885,9 +3885,6 @@ textarea{font:inherit}
           </div>
         </div>
       </div>
-      <!-- แก้รายการจ่ายที่เกิน (เจ้าของสั่ง 28 พ.ย. 2026) — กดป้าย "จ่ายเกิน" (เกิน BOM) หรือยอดติดลบ (เกินรับเข้า) บนแถว PO
-           เลือกรายการที่ผิด → ใส่จำนวนที่ถูก
-           ยกเลิกรายการเดิม (ขีดฆ่าใน Log · B1) แล้วบันทึกจำนวนที่ถูกแทน · ลดได้เสมอ · เพิ่มได้ไม่เกิน BOM / คงเหลือ PO · กฎ poFixCheck (master/mrp.js) -->
       <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — ไม่บล็อก ตามกฎกล่องจ่ายหน้ารายรหัส · ตัวเลขอยู่ที่ codeFixCheck -->
       <div class="modal" v-if="cdFix.open && cdFixSrc" @click.self="cdFix.open=false">
         <div class="modal-box" style="width:min(640px,100%)" role="dialog" aria-modal="true">
@@ -3922,6 +3919,9 @@ textarea{font:inherit}
           </div>
         </div>
       </div>
+      <!-- แก้รายการจ่ายที่เกิน (เจ้าของสั่ง 28 พ.ย. 2026) — กดป้าย "จ่ายเกิน" (เกิน BOM) หรือยอดติดลบ (เกินรับเข้า) บนแถว PO
+           เลือกรายการที่ผิด → ใส่จำนวนที่ถูก
+           ยกเลิกรายการเดิม (ขีดฆ่าใน Log · B1) แล้วบันทึกจำนวนที่ถูกแทน · ลดได้เสมอ · เพิ่มได้ไม่เกิน BOM / คงเหลือ PO · กฎ poFixCheck (master/mrp.js) -->
       <div class="modal" v-if="bpFix.open" @click.self="bpFix.open=false">
         <div class="modal-box" style="width:min(820px,100%)" role="dialog" aria-modal="true">
           <!-- เกณฑ์ "เกิน" ตัวเดียวกับสีปุ่มแก้ไข (bpDiffLabel นับเศษที่ปัดแล้วเป็น 0 ว่าครบ) — ผู้ตรวจ #212 ข้อสังเกต 3 -->

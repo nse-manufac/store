@@ -977,6 +977,9 @@ console.log('\n=== C-fix. แก้รายการจ่ายจากกา
      dn.ok && dn.totalAfter === 946.044 && dn.qty === 53 && dn.old === 54 && codeFixCheck(0.3, 0.2, 0.1).totalAfter === 0.4);
   ok('codeFixCheck: เพิ่มเกินคงคลังรวมได้ ไม่บล็อก (A4 ข้อยกเว้น) · ยอดหลังแก้ติดลบให้เห็น', up.ok && up.totalAfter === -38);
   ok('codeFixCheck: ใส่ 0 = ยกเลิกอย่างเดียว ผ่าน', zero.ok && zero.qty === 0 && zero.totalAfter === 8);
+  const mrpSrc = readFileSync(new URL('../v2/master/mrp.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('jsdoc ของ codeIssueCheck ติดกับฟังก์ชันของมัน (ผู้ตรวจ #217 ข้อสังเกต ก)',
+     /ok = qty > 0 อย่างเดียว[\s\S]{0,200}\*\/\nexport function codeIssueCheck\(/.test(mrpSrc));
   ok('codeFixCheck: เท่าเดิม / ติดลบ / ว่าง / ไม่ใช่ตัวเลข ไม่ผ่าน',
      codeFixCheck(5, 3, 3).same && !codeFixCheck(5, 3, 3).ok && !codeFixCheck(5, 3, -1).ok
      && [null, '', undefined, 'x', Infinity].every(v => !codeFixCheck(5, 3, v).ok && codeFixCheck(5, 3, v).qty === null));
@@ -987,7 +990,7 @@ console.log('\n=== C-fix. แก้รายการจ่ายจากกา
      && /const cardPool = computed\(\(\) => !!cardCode\.value && isPoolCode\(normCode\(cardCode\.value\)\)\);/.test(appF));
   ok('การ์ด: บันทึกผ่าน replaceIssue ตัวเดียวกับหน้าราย P/N · ด่าน ok / ชื่อผู้แก้ / เหตุผล / ต้องเป็นรหัสกลุ่มนี้',
      /async function cdFixSave\(\) \{\s*const c = cdFixChk\.value, src = cdFixSrc\.value, by = cdFix\.by\.trim\(\);\s*if \(!c \|\| !c\.ok \|\| !src \|\| !by \|\| cdFixWhy\.value \|\| !cardPool\.value\) return;\s*try \{ await replaceIssue\(src, c\.qty, by, cdFix\.reason\.trim\(\)\);/.test(appF)
-     && /cdFixSrc = computed\(\(\) => \(cdFix\.open \? entries\.value\.find\(e => e\.id === cdFix\.id && e\.kind === 'issue' && alive\(e\)\)/.test(appF));
+     && /cdFixSrc = computed\(\(\) => \(cdFix\.open \? entries\.value\.find\(e => e\.id === cdFix\.id && e\.entity === entity\.value && e\.kind === 'issue' && alive\(e\)\)/.test(appF));
   ok('replaceIssue: รายการไม่ใส่ PO ไม่ล้างเศษ (ไม่มีเศษ PO ให้ล้าง)', /if \(po\) try \{\s*\/\/[^\n]*\n\s*const at = fixSweepAt\(/.test(appF));
   ok('กล่องแก้ในการ์ดโชว์คงคลังรวมก่อน → หลังแก้ · ปุ่มบันทึกปิดจนกว่าจะครบ',
      htmlF.includes('คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b>')

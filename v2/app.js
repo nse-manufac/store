@@ -2076,7 +2076,7 @@ createApp({
     const cardPool = computed(() => !!cardCode.value && isPoolCode(normCode(cardCode.value)));
     const cdFix = reactive({ open: false, id: '', qty: null, reason: '', by: '' });
     function cdFixOpen(r) { Object.assign(cdFix, { open: true, id: r.id, qty: null, reason: '' }); }   // ชื่อผู้แก้จำไว้
-    const cdFixSrc = computed(() => (cdFix.open ? entries.value.find(e => e.id === cdFix.id && e.kind === 'issue' && alive(e)) || null : null));
+    const cdFixSrc = computed(() => (cdFix.open ? entries.value.find(e => e.id === cdFix.id && e.entity === entity.value && e.kind === 'issue' && alive(e)) || null : null));
     const cdFixChk = computed(() => (cdFixSrc.value ? codeFixCheck(cardBal.value, cdFixSrc.value.qty, cdFix.qty) : null));
     const cdFixWhy = computed(() => stopWhyProblem(cdFix.reason));
     async function cdFixSave() {
