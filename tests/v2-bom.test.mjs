@@ -7,7 +7,8 @@ import fs from 'node:fs';
  * เพราะ Delta กำลังทยอยใส่ pack mat เข้ามาทีละ REV ถ้าผสมกันยอดจะเบิ้ลเงียบ ๆ
  */
 import { makeBomRows, byPn, pnSummary, pnsMissingPackMat, unknownCodes,
-         importPlan, registryPlan, bomId, activeBomRowsOf, reqmtOf, manualBomPlan, manualRowsOf } from '../v2/master/bom.js';
+         importPlan, registryPlan, bomId, activeBomRowsOf, reqmtOf, manualBomPlan, manualRowsOf,
+         bomVerId, writeVersions, writeVersion, versionsOfPn, latestBomRows, makeManualRow } from '../v2/master/bom.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -43,21 +44,31 @@ ok('เก็บ REV กับวันที่มีผลไว้ด้ว�
    rowsOld[0].rev === '002' && rowsOld[0].valid_from === '2022-08-10');
 ok('เอกสารที่อ่านไม่ได้คืนแถวว่าง', makeBomRows({ ok: false }).length === 0);
 
-console.log('\n=== B. นำเข้าใหม่ต้องแทนที่ทั้ง P/N ===');
+console.log('\n=== B. นำเข้า REV ใหม่ = เพิ่มเป็นรุ่นตามวันที่มีผล ไม่ผสมกับรุ่นเดิม (BOM หลายรุ่น 29 พ.ย. 2026) ===');
 const plan = importPlan([NEW], rowsOld);
 ok('บอกว่าจะเข้ามากี่บรรทัด', plan.perPn[0].incoming === 3, String(plan.perPn[0].incoming));
-ok('บอกว่าจะแทนที่ของเดิมกี่บรรทัด', plan.perPn[0].replacing === 2, String(plan.perPn[0].replacing));
+ok('วันที่มีผลต่างจากรุ่นเดิม = รุ่นใหม่ ไม่แทนของเดิม (replacing 0)', plan.perPn[0].replacing === 0, String(plan.perPn[0].replacing));
+ok('ไฟล์วันที่มีผลเดียวกับรุ่นเดิม = แทนรุ่นนั้น บอกว่ากี่บรรทัด', importPlan([OLD], rowsOld).perPn[0].replacing === 2);
 ok('รู้ว่าไม่ใช่ P/N ใหม่', plan.perPn[0].isNew === false);
 ok('P/N ที่ไม่เคยมีถูกบอกว่าใหม่',
    importPlan([NEW], []).perPn[0].isNew === true);
 
-// จำลองการแทนที่จริง — ทิ้งของเดิมทั้ง P/N แล้วใส่ของใหม่
-const merged = [...rowsOld.filter(r => r.pn !== NEW.pn), ...makeBomRows(NEW)];
-ok('ไม่มีบรรทัดของ REV เก่าค้างอยู่', merged.length === 3, String(merged.length));
-ok('ยอดของรหัสเดิมถูกทับด้วยค่าใหม่',
-   merged.find(r => r.code === '3220130200').usage === 0.15,
-   String(merged.find(r => r.code === '3220130200').usage));
+// จำลองการนำเข้าจริง (app.js applyBom → writeVersions)
+const wNew = writeVersions(rowsOld, makeBomRows(NEW), { now: '2026-11-29T00:00:00.000Z' });
+const merged = [...rowsOld, ...wNew.rows, ...wNew.removed];
+const vsB = versionsOfPn(merged, NEW.pn);
+ok('เก็บเป็นสองรุ่น — รุ่นเดิม 2 บรรทัด · รุ่น REV ใหม่ 3 บรรทัด · ไม่ติดธงลบของเดิม',
+   vsB.length === 2 && vsB[0].rows.length === 2 && vsB[1].rows.length === 3 && vsB[1].from === '2026-06-26' && wNew.removed.length === 0,
+   JSON.stringify(vsB.map(v => [v.from, v.rows.length])));
+ok('รุ่นล่าสุดไม่มีบรรทัดของ REV เก่าปน · ยอดของรหัสเดิมเป็นค่าใหม่',
+   latestBomRows(merged).length === 3 && latestBomRows(merged).find(r => r.code === '3220130200').usage === 0.15);
+ok('PO ก่อนวันที่มีผลยังได้สูตรเดิม · หลังจากนั้นได้สูตรใหม่',
+   activeBomRowsOf(merged, NEW.pn, '2026-01-01').length === 2 && activeBomRowsOf(merged, NEW.pn, '2026-07-01').length === 3);
 ok('ไม่มี id ซ้ำกัน', new Set(merged.map(r => r.id)).size === merged.length);
+const wAgain = writeVersions(merged, makeBomRows({ ...NEW, lines: NEW.lines.slice(0, 2) }), { now: '2026-11-30T00:00:00.000Z' });
+ok('นำเข้าไฟล์วันที่มีผลเดิมซ้ำ = แทนรุ่นนั้นทั้งรุ่น — บรรทัดที่ไม่มีในไฟล์ใหม่ติดธงลบ (ไม่ผสม) · รุ่นอื่นไม่โดน',
+   wAgain.rows.length === 2 && wAgain.removed.length === 1 && wAgain.removed[0].deleted === true
+   && wAgain.removed.every(r => r.valid_from === '2026-06-26'), JSON.stringify(wAgain.removed.map(r => r.id)));
 
 console.log('\n=== C. ลากไฟล์เดิมเข้าซ้ำในรอบเดียว ===');
 const dup = importPlan([NEW, NEW], []);
@@ -174,7 +185,7 @@ console.log('\n=== ตั้ง BOM ทั้งใบจาก hard copy (เ�
   ok('ยอดต่อชิ้น — ได้แถวครบ เติมชื่อ/หน่วยจากทะเบียน · แถวว่างข้าม', a.ok && a.rows.length === 2
      && a.rows[0].desc === 'TAPE' && a.rows[0].unit === 'MTR' && a.rows[0].usage === 0.12 && a.isNew, JSON.stringify(a.errors));
   ok('แถวที่ได้ — id/pn/rev/วันที่มีผล · ติดธงแก้มือ (source ขึ้นต้น มือ) · ยืนยันหน่วยแล้ว',
-     a.rows[0].id === bomId('9900000001', '9100000101') && a.rows[0].rev === 'C' && a.rows[0].valid_from === '2026-10-10'
+     a.rows[0].id === bomVerId('9900000001', '2026-10-10', '9100000101') && a.rows[0].rev === 'C' && a.rows[0].valid_from === '2026-10-10'
      && a.rows[0].source.startsWith('มือ') && a.rows[0].uomConfirmed === true && manualRowsOf(a.rows, ['9900000001']).length === 2);
   const t = P({ pn: 'PN-T', mode: 'total', order: 500, lines: [{ code: '9100000101', qty: 60 }, { code: '9100000102', qty: 500 }] });
   ok('ยอดรวมทั้งใบ ÷ จำนวนสั่ง = ต่อชิ้น', t.ok && t.rows[0].usage === 0.12 && t.rows[1].usage === 1, JSON.stringify(t.rows.map(r => r.usage)));
@@ -196,12 +207,18 @@ console.log('\n=== ตั้ง BOM ทั้งใบจาก hard copy (เ�
     { id: bomId('PN-R', '9100000104'), pn: 'PN-R', code: '9100000104', usage: 5, unit: 'PCE', deleted: true },
     { id: bomId('PN-X', '9100000101'), pn: 'PN-X', code: '9100000101', usage: 9, unit: 'MTR' }];
   const r = P({ pn: 'PN-R', lines: [{ code: '9100000101', qty: 0.12 }, { code: '9100000102', qty: 1 }, { code: '9100000105', qty: 3, unit: 'PCE' }] }, old);
-  ok('P/N ที่มีอยู่ — แทนที่ทั้ง P/N: เปลี่ยนยอด 1 · เท่าเดิม 1 · เพิ่ม 1 · ตัดออก 1',
-     r.ok && !r.isNew && r.replacing === 3 && r.diff.changed.length === 1 && r.diff.changed[0].from === 0.1 && r.diff.changed[0].to === 0.12
+  ok('P/N ที่มีอยู่ วันที่มีผลใหม่ = เพิ่มเป็นรุ่นใหม่ เทียบกับรุ่นที่ใช้อยู่: เปลี่ยนยอด 1 · เท่าเดิม 1 · เพิ่ม 1 · ตัดออก 1',
+     r.ok && !r.isNew && r.replacing === 0 && r.removed.length === 0 && r.from === '2026-10-10' && r.to === '' && r.basis === ''
+     && r.diff.changed.length === 1 && r.diff.changed[0].from === 0.1 && r.diff.changed[0].to === 0.12
      && r.diff.same === 1 && r.diff.added.join() === '9100000105' && r.diff.removed.join() === '9100000103', JSON.stringify(r.diff));
-  ok('บรรทัดที่ตัดออก = ติดธง deleted ไม่ลบทิ้ง (B1 · ลบจริงแล้วเครื่องอื่นซิงค์กลับมา) · ที่ลบไปแล้วไม่นับซ้ำ · P/N อื่นไม่โดน',
-     r.removed.length === 1 && r.removed[0].deleted === true && r.removed[0].id === bomId('PN-R', '9100000103')
-     && r.removed[0].imported_at === NOW && !r.removed.some(x => x.pn === 'PN-X'));
+  const oldSame = old.map(x => ({ ...x, valid_from: '2026-10-10' }));
+  const rs = P({ pn: 'PN-R', lines: [{ code: '9100000101', qty: 0.12 }, { code: '9100000102', qty: 1 }, { code: '9100000105', qty: 3, unit: 'PCE' }] }, oldSame);
+  ok('วันที่มีผลเดียวกับรุ่นเดิม = แทนรุ่นนั้น · บรรทัดที่ตัดออก = ติดธง deleted ไม่ลบทิ้ง (B1) · ที่ลบไปแล้วไม่นับซ้ำ · P/N อื่นไม่โดน',
+     rs.replacing === 3 && rs.removed.length === 3 && rs.removed.every(x => x.deleted === true && x.pn === 'PN-R' && x.imported_at === NOW)
+     && rs.removed.some(x => x.id === bomId('PN-R', '9100000103')), JSON.stringify(rs.removed.map(x => x.id)));
+  const later = [...old, { id: bomVerId('PN-R', '2026-12-01', '9100000101'), pn: 'PN-R', code: '9100000101', usage: 1, unit: 'MTR', valid_from: '2026-12-01' }];
+  const rb = P({ pn: 'PN-R', valid_from: '2026-09-01', lines: [{ code: '9100000101', qty: 0.12 }] }, later);
+  ok('ย้อนวันที่ใส่รุ่นเก่า (แก้ PO ที่โดนสูตรใหม่ไปแล้ว) — บอกช่วงที่มีผล "ถึงก่อน" รุ่นถัดไป', rb.from === '2026-09-01' && rb.to === '2026-12-01', JSON.stringify([rb.from, rb.to]));
   ok('วันที่มีผลไม่ใส่ = วันนี้ · ใส่ผิดรูป = ผิด', P({ pn: 'Q', lines: [{ code: '9100000101', qty: 1 }] }).rows[0].valid_from === '2026-10-10'
      && !P({ pn: 'Q', valid_from: '10/10/2026', lines: [{ code: '9100000101', qty: 1 }] }).ok);
   ok('ไม่มีบรรทัดเลย = ผิด', !P({ pn: 'Q', lines: [{ code: '', qty: null }] }).ok);
@@ -246,7 +263,7 @@ console.log('\n=== hard copy — ข้อสังเกตผู้ตรว�
      P({ pn: 'Q', mode: 'total', lines: [{ code: '9100000101', qty: 5 }] }).lineUsage[0] === null);
   const h = P({ pn: 'Q', lines: [{ code: '2800000001', qty: 1 }] });
   ok('ของทำเอง 28 — ติดชนิด inhouse ให้จอแยกป้ายได้ (ข้อ 2)', h.errors.some(e => e.i === 0 && e.kind === 'inhouse'));
-  const old = [{ id: 'PN|abc1', pn: 'PN', code: 'abc1', usage: 1, unit: 'PCE' }];
+  const old = [{ id: 'PN|abc1', pn: 'PN', code: 'abc1', usage: 1, unit: 'PCE', valid_from: '2026-10-10' }];   // รุ่นวันเดียวกัน (วันที่ว่าง = วันนี้)
   const r = P({ pn: 'PN', lines: [{ code: 'ABC1', qty: 2, unit: 'PCE' }] }, old);
   ok('แถวเดิมที่ id ต่าง (ตัวพิมพ์เล็กในฐาน) ถูกติดธงลบ — ไม่เหลือสองแถว active ของรหัสเดียวกัน (ข้อ 6)',
      r.rows.length === 1 && r.removed.length === 1 && r.removed[0].id === 'PN|abc1' && r.diff.removed.length === 0
@@ -529,6 +546,51 @@ console.log('\n=== V-perf. ตัวเลือกรุ่นที่ templat
     bomExpect(ixp.rowsOf(pn, d), pn, code, q) !== bomExpect(activeBomRowsOf(rows, pn, d), pn, code, q));
   ok(`ยอดตามสูตรของหน้ารับเข้ารวมรายสัปดาห์: ถามดัชนี = ถามแบบกรองทั้งตาราง (${cases.length} เคส)`,
      diff.length === 0, JSON.stringify(diff.slice(0, 3)));
+}
+
+console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BOM หลายรุ่น ใบ 2/2 · 29 พ.ย. 2026) ===');
+{
+  const { incomePlan } = await import('../v2/master/income-bom.js');
+  const L = (code, usage, vf, x = {}) => ({ id: bomId('PN-W', code), pn: 'PN-W', code, usage, unit: 'PCE', valid_from: vf, source: 'SAP x', ...x });
+  // ก้อนแบบเดิม: แก้ทีละบรรทัดมาก่อน วันที่ไม่ตรงกัน → รุ่นเดียว วันที่ = 2026-09-15
+  const base = [L('A', 1, '2026-08-01'), L('B', 2, '2026-09-15', { source: 'มือ · x' })];
+
+  const e1 = makeManualRow({ id: base[0].id, pn: 'PN-W', code: 'A', usage: 5, from: '2026-09-15', by: 'ส' }, base);
+  ok('แก้บรรทัดเดิมในรุ่นแบบเดิม = id เดิม · valid_from เดิม (ไม่เลื่อนวันที่ของทั้งรุ่น · ผู้ตรวจ #216 รอบ 3 ข้อ 4)',
+     e1.id === base[0].id && e1.valid_from === '2026-08-01' && e1.usage === 5, JSON.stringify(e1));
+  const e2 = makeManualRow({ pn: 'PN-W', code: 'C', usage: 3, unit: 'PCE', from: '2026-09-15', by: 'ส' }, base);
+  const withC = [...base, e2];
+  ok('เพิ่มบรรทัดลงรุ่นแบบเดิม = อยู่รุ่นเดียวกัน ไม่เกิดรุ่นใหม่',
+     e2.id === bomVerId('PN-W', '2026-09-15', 'C') && versionsOfPn(withC, 'PN-W').length === 1 && versionsOfPn(withC, 'PN-W')[0].rows.length === 3);
+  const e3 = makeManualRow({ pn: 'PN-W', code: 'A', usage: 9, from: '2026-09-15', by: 'ส' }, base);
+  ok('เพิ่มรหัสที่มีอยู่แล้วในรุ่น = แก้แถวเดิม ไม่เกิดสองแถว', e3.id === base[0].id);
+
+  // รุ่นใหม่วันอื่น — ไม่แตะรุ่นเดิม
+  const w = writeVersion(base, 'PN-W', '2026-11-20', [{ pn: 'PN-W', code: 'A', usage: 1, unit: 'PCE' }, { pn: 'PN-W', code: 'D', usage: 4, unit: 'PCE' }], { now: 'T' });
+  const all = [...base, ...w.rows, ...w.removed];
+  ok('บันทึกรุ่นวันอื่น = ไม่ติดธงลบอะไร · มีสองรุ่น', w.removed.length === 0 && w.replacing === 0 && versionsOfPn(all, 'PN-W').length === 2);
+  // รุ่นวันเดียวกับก้อนแบบเดิม = แทนก้อนนั้น (แถวแบบเดิมติดธงลบ ไม่ค้างปน)
+  const ws = writeVersion(base, 'PN-W', '2026-09-15', [{ pn: 'PN-W', code: 'A', usage: 2, unit: 'PCE' }], { now: 'T' });
+  const allS = [...base.filter(r => !ws.removed.some(x => x.id === r.id)), ...ws.rows, ...ws.removed];
+  ok('รุ่นวันเดียวกับก้อนแบบเดิม = แทนทั้งก้อน · เหลือรุ่นเดียว 1 บรรทัด',
+     ws.replacing === 2 && ws.removed.length === 2 && versionsOfPn(allS, 'PN-W').length === 1 && versionsOfPn(allS, 'PN-W')[0].rows.length === 1);
+  ok('versionsOfPn บอกช่วง — to ของรุ่นแรก = วันที่รุ่นถัดไป · รุ่นล่าสุด to ว่าง',
+     versionsOfPn(all, 'PN-W')[0].to === '2026-11-20' && versionsOfPn(all, 'PN-W')[1].to === '');
+  const s = pnSummary(all.filter(r => !r.deleted));
+  ok('สรุปราย P/N นับเฉพาะรุ่นล่าสุด + บอกจำนวนรุ่น', s.length === 1 && s[0].lines === 2 && s[0].nVer === 2 && s[0].valid_from === '2026-11-20', JSON.stringify(s));
+  ok('บรรทัดแก้มือ — นำเข้ารุ่นวันอื่นไม่เตือน · วันเดียวกันเตือน',
+     manualRowsOf(base, [{ pn: 'PN-W', from: '2026-11-20' }]).length === 0 && manualRowsOf(base, [{ pn: 'PN-W', from: '2026-09-15' }]).length === 1);
+
+  const ip = incomePlan([{ pn: 'PN-W', sheet: 's', date: '2026-11-25', lines: [{}], rejected: [], sumOff: [] },
+                        { pn: 'PN-W2', sheet: 's', date: '', lines: [{}], rejected: [], sumOff: [] }], all, { today: '2026-11-29' });
+  ok('ใบเบิก: วันที่ในใบต่างจากรุ่นที่มี = รุ่นใหม่ · P/N ไม่เคยมี = ใหม่',
+     ip[0].replacing === 0 && ip[0].isNew === false && ip[1].isNew === true, JSON.stringify(ip));
+
+  const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('จอ: นำเข้า SAP / ใบเบิกบันทึกเป็นรุ่น (writeVersions) ไม่ลบแถวทิ้ง (db.del) อีก',
+     (app.match(/writeVersions\(bom\.value/g) || []).length === 2 && !/db\.del\('bom'/.test(app));
+  ok('จอ: เพิ่ม/แก้บรรทัดส่งรุ่นที่เปิดดูอยู่ (from) เข้า makeManualRow',
+     /const from = bomVerSel\.value \? bomVerSel\.value\.from : todayLocal\(\);/.test(app) && /\{ \.\.\.r, from, _new: false \}/.test(app));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
