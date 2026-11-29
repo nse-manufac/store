@@ -1861,11 +1861,13 @@ textarea{font:inherit}
                   <td class="mono">{{ r.doc_ref || '—' }}</td>
                   <td>{{ r.person || '—' }}</td>
                   <td v-if="!cardPool" class="hint">{{ noteCell(r) }}</td>
-                  <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) · สีธรรมดา — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด -->
+                  <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด
+                       ยกเลิกอยู่หน้าเสมอ ให้เรียงตรงกันทุกแถว · ยกเลิกแดงอ่อน · แก้ไขฟ้าอ่อน ให้แยกออกจากกันชัด (เจ้าของสั่ง 29 พ.ย. 2026) -->
                   <td class="noprint" style="white-space:nowrap">
-                    <button v-if="cardPool && r.kind === 'issue'" class="btn" style="padding:2px 10px;margin-right:6px"
-                      :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button><button class="btn" style="padding:2px 8px"
-                    @click="askVoid(r)">ยกเลิก</button></td>
+                    <button class="btn" style="padding:2px 8px;color:var(--bad);background:var(--badbg);border-color:var(--bad)"
+                    @click="askVoid(r)">ยกเลิก</button><button v-if="cardPool && r.kind === 'issue'" class="btn"
+                      style="padding:2px 10px;margin-left:6px;color:var(--brand);background:var(--soft);border-color:var(--brand)"
+                      :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button></td>
                 </tr></tbody>
               </table>
               <p v-if="!card.length" class="empty">รหัสนี้ยังไม่มีความเคลื่อนไหว</p>

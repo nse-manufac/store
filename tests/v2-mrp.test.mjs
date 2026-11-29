@@ -1032,6 +1032,9 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
      && /<td v-if="cardPool" class="mono"><b v-if="r\.moved >= 0"[^>]*>\{\{ r\.moved \}\}/.test(mv)
      && /<td v-if="cardPool" class="mono"><b v-if="r\.moved < 0"[^>]*>\{\{ -r\.moved \}\}/.test(mv)
      && (mv.match(/<th v-if="cardPool"/g) || []).length === (mv.match(/<td v-if="cardPool"/g) || []).length);
+  ok('การ์ด: ยกเลิกอยู่หน้าแก้ไขเสมอ (เรียงตรงกันทุกแถว) · สองปุ่มคนละสี',
+     /@click="askVoid\(r\)">ยกเลิก<\/button><button v-if="cardPool && r\.kind === 'issue'"[^>]*color:var\(--brand\)[^>]*>/.test(mv.replace(/\n\s*/g, ' ').replace(/" \s*@click/g, '" @click').replace(/> </g, '><'))
+     && /color:var\(--bad\);background:var\(--badbg\)[^"]*"\s*@click="askVoid\(r\)"/.test(mv));
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
   ok('P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
      /<th style="width:110px">P\/N<\/th>/.test(mv)
