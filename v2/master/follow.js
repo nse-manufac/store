@@ -721,7 +721,8 @@ export const SHORT_MIN = 0;
  *
  * เจ้าของเคาะ 28 ก.ย. 2026:
  *   - **คิดเฉพาะ PO ที่มีการรับเข้าในระบบแล้ว** — PO เก่าก่อนเริ่มใช้ระบบจะไม่กลายเป็นขาดทั้งใบ
- *     แต่รหัสใน BOM ที่ยังไม่ได้รับเลยของ PO นั้น นับว่าขาดด้วย
+ *     แต่รหัสใน BOM ที่ยังไม่ได้รับเลยของ PO นั้น นับว่าขาดด้วย — **เฉพาะรหัสที่อยู่ทุกรุ่นของสูตร**
+ *     รหัสที่เพิ่ม/ถอดระหว่างรุ่น ยังไม่ได้รับ = ไม่อยู่ในสูตรของใบนั้น ไม่ขึ้นขาด (เจ้าของสั่ง 29 พ.ย. 2026 · bom.js bomIndex)
  *   - **ไม่ตั้งเรื่องเอง** — ของมาเป็นรอบ รับรอบแรกแล้วยอดต่ำกว่า BOM เป็นเรื่องปกติ
  *     ระบบแค่ขึ้นการ์ดให้ดู คนกดตั้งเรื่องเองเมื่อแน่ใจว่าใบนั้นไม่มีของมาเพิ่ม (fromShortRow)
  *
@@ -1454,12 +1455,12 @@ export function cardShortOver(rows, { headerOf, usageOf } = {}) {
     const head = headerOf(po);
     const order = head ? Number(head.order) || 0 : 0;
     if (!head || !txt(head.pn) || !order) return null;
-    const usage = usageOf(txt(head.pn), code, head.since, c => c === txt(code).toUpperCase() && recvPo.has(po));
+    const usage = usageOf(txt(head.pn), code, head.since, c => recvPo.has(pairKey(po, c)));
     if (usage == null || !isFinite(Number(usage))) return null;
     return round5(Number(usage) * order);
   };
   // PO ที่เคยรับรหัสนี้ (rows = รหัสเดียว) — รหัสที่ไม่ได้อยู่ทุกรุ่นตัดสินจากของที่รับจริง (bom.js bomIndex)
-  const recvPo = new Set((rows || []).filter(r => r && !r.voided && r.kind === 'receive').map(r => txt(r.doc_ref)));
+  const recvPo = new Set((rows || []).filter(r => r && !r.voided && r.kind === 'receive').map(r => pairKey(r.doc_ref, r.material_code)));
   const got = new Map();
   return (rows || []).map(r => {
     if (!r || r.voided) return NONE;

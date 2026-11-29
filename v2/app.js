@@ -11,7 +11,8 @@ import { CATEGORIES, categorize, checkCode, makeMaterial, addedOnFloor,
 import { parseBomHtml, summarize } from './master/sap-bom.js';
 import { makeBomRows, pnSummary, pnsMissingPackMat, unknownCodes,
          importPlan, registryPlan, makeManualRow, manualRowsOf, manualBomPlan,
-         bomId, activeBomRowsOf, bomIndex, reqmtOf } from './master/bom.js';
+         bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, latestRowPerCode, writeVersions,
+         versionAt, versionDiff, posOfVersions, versionSaved } from './master/bom.js';
 import { makeSession, sheetRows, planCount, planSummary, postCount, STATUS,
          parseCountSheet, matchCountRows, missingFromFile } from './core/count.js';
 import { lotsOf, suggestLots, traceLot, receiveLot, relot } from './core/lots.js';
@@ -316,10 +317,15 @@ createApp({
     // ⚠️ ตัวเลขสรุปนับเฉพาะบรรทัดที่ยังใช้อยู่ — บรรทัดที่ติดธงลบยังอยู่ใน bom (ผู้ตรวจ #127 ข้อ ค)
     //    ไม่งั้นตัดบรรทัดแพ็กกิ้งออกแล้ว P/N นั้นจะไม่ขึ้นเตือน "ยังไม่มีวัสดุแพ็กกิ้ง"
     const bomLive = computed(() => bom.value.filter(r => !r.deleted));
+    // รุ่นล่าสุดของแต่ละ P/N (BOM หลายรุ่น) — ตัวเลขสรุปบนจอนับตัวนี้ ไม่งั้นบรรทัดของรุ่นเก่าเบิ้ล
+    const bomLatest = computed(() => latestBomRows(bom.value));
+    // หนึ่งแถวต่อ (P/N, รหัส) เอาของรุ่นใหม่สุดที่มีรหัสนั้น — หน้าตั้งทะเบียนกับกล่องรหัสที่ยังไม่มีในทะเบียนใช้ตัวนี้
+    // ครบทุกรหัสเหมือนเดิม (รหัสที่มีแต่ในรุ่นเก่ายังต้องมีทะเบียน) แต่ไม่นับซ้ำ และชื่อ/หน่วยเป็นของรุ่นใหม่สุด
+    const bomCodeRows = computed(() => latestRowPerCode(bom.value));
     const bomPns = computed(() => pnSummary(bomLive.value));
     const missingPack = computed(() => pnsMissingPackMat(bomLive.value));
-    const bomUnknownCodes = computed(() => unknownCodes(bomLive.value, materials.value));
-    const bomUnconfirmed = computed(() => bomLive.value.filter(r => r.uomConfirmed === false).length);
+    const bomUnknownCodes = computed(() => unknownCodes(bomCodeRows.value, materials.value));
+    const bomUnconfirmed = computed(() => bomLatest.value.filter(r => r.uomConfirmed === false).length);
 
     function readBomFiles(files) {
       const list = [...files].filter(f => /\.html?$/i.test(f.name));
@@ -333,11 +339,11 @@ createApp({
           catch (err) { docs.push({ ok: false, fileName: f.name, error: err.message }); }
           if (--left === 0) {
             bomDocs.value = docs;
-            bomPlan.value = importPlan(docs, bom.value);
+            bomPlan.value = importPlan(docs, bom.value, { today: todayLocal() });
           }
         };
         fr.onerror = () => { docs.push({ ok: false, fileName: f.name, error: 'อ่านไฟล์ไม่ได้' });
-                             if (--left === 0) { bomDocs.value = docs; bomPlan.value = importPlan(docs, bom.value); } };
+                             if (--left === 0) { bomDocs.value = docs; bomPlan.value = importPlan(docs, bom.value, { today: todayLocal() }); } };
         fr.readAsText(f, 'utf-8');
       });
     }
@@ -349,17 +355,15 @@ createApp({
       if (!docs.length) return;
       bomBusy.value = true;
       try {
-        // แทนที่ทั้ง P/N เสมอ — ทิ้งของเดิมก่อนแล้วค่อยใส่ของใหม่
-        // ถ้าใส่ทับทีละบรรทัด บรรทัดของ REV เก่าที่ไม่มีใน REV ใหม่จะค้างอยู่
-        // แล้วยอดจะเบิ้ลโดยไม่มีอะไรเตือน เพราะทั้งสองบรรทัดดูถูกทั้งคู่เมื่อดูทีละบรรทัด
+        // เก็บเป็นรุ่นตามวันที่มีผลของไฟล์ (BOM หลายรุ่น · master/bom.js writeVersions) — รุ่นวันเดียวกันถูกแทนทั้งรุ่น
+        // รุ่นวันอื่นเก็บไว้ PO ที่เข้ามาก่อนวันนั้นยังใช้สูตรเดิม · ⚠️ ไม่ลบแถวทิ้ง (db.del) เครื่องอื่นจะซิงค์กลับมา
         const pns = new Set(docs.map(d => d.pn));
-        const stale = bom.value.filter(r => pns.has(r.pn)).map(r => r.id);
-        if (stale.length) await db.del('bom', stale);
+        const w = writeVersions(bom.value, docs.flatMap(makeBomRows), { today: todayLocal() });
+        const rows = w.rows, recs = plain([...w.rows, ...w.removed]);
+        await db.put('bom', recs);
 
-        const rows = docs.flatMap(makeBomRows);
-        await db.put('bom', rows);
-
-        bom.value = [...bom.value.filter(r => !pns.has(r.pn)), ...rows];
+        const byId = new Map(recs.map(r => [r.id, r]));
+        bom.value = [...bom.value.filter(r => !byId.has(r.id)), ...recs];
         db.announce('bom');
         bomDocs.value = []; bomPlan.value = null;
         flash(`นำเข้า ${rows.length} บรรทัด จาก ${pns.size} P/N แล้ว`);
@@ -430,7 +434,7 @@ createApp({
         inc.value = {
           fileName: file.name, docs, latest, conf, out, flagged, data,
           sum: summarizeIncome(docs, latest, conf, out),
-          plan: incomePlan(latest, bom.value)
+          plan: incomePlan(latest, bom.value, { today: todayLocal() })
         };
       } catch (err) {
         flash('อ่านไฟล์ไม่สำเร็จ: ' + err.message, true);
@@ -448,15 +452,13 @@ createApp({
       if (!picked.length) { flash('ยังไม่ได้ติ๊ก P/N ไหนเลย', true); return; }
       incBusy.value = true;
       try {
-        // แทนที่ทั้ง P/N เหมือนทางเข้า SAP ด้วยเหตุผลเดียวกัน
-        // บรรทัดที่หายไปจากสูตรใหม่ต้องหายจริง ไม่ใช่ค้างอยู่แล้วทำให้ยอดเบิ้ล
+        // เก็บเป็นรุ่นตามวันที่ของใบเบิก แบบเดียวกับทางเข้า SAP (writeVersions) — รุ่นวันเดียวกันถูกแทนทั้งรุ่น
         const pns = new Set(picked.map(d => d.pn));
-        const stale = bom.value.filter(r => pns.has(r.pn)).map(r => r.id);
-        if (stale.length) await db.del('bom', stale);
-
-        const rows = plain(picked.flatMap(d => makeIncomeRows(d)));
-        await db.put('bom', rows);
-        bom.value = [...bom.value.filter(r => !pns.has(r.pn)), ...rows];
+        const w = writeVersions(bom.value, picked.flatMap(d => makeIncomeRows(d)), { today: todayLocal() });
+        const rows = w.rows, recs = plain([...w.rows, ...w.removed]);
+        await db.put('bom', recs);
+        const byId = new Map(recs.map(r => [r.id, r]));
+        bom.value = [...bom.value.filter(r => !byId.has(r.id)), ...recs];
         db.announce('bom');
         inc.value = null;
         flash(`นำเข้า ${rows.length} บรรทัด จาก ${pns.size} P/N แล้ว`);
@@ -517,15 +519,52 @@ createApp({
     const bomEdit = ref(null);
     const bomBy = ref('');
 
-    const bomRowsOfPn = computed(() => bom.value
-      .filter(r => String(r.pn) === String(bomPn.value) && !r.deleted)
+    // BOM หลายรุ่น — เลือกดู/แก้ทีละรุ่น · bomVer = วันที่มีผลของรุ่นที่เลือก (null = ยังไม่เลือก → รุ่นล่าสุด)
+    // ⚠️ ห้ามใช้ '' เป็นสัญลักษณ์ "รุ่นล่าสุด" — '' เป็นวันที่มีผลจริงของรุ่นได้ (ใบเบิกที่อ่านวันที่ไม่เจอ
+    //    ตั้ง valid_from: '' ที่ income-bom.js) แล้วค่าเริ่มต้นจะไปเปิดรุ่นเก่าสุดให้แก้ (ผู้ตรวจ #219 รอบ 1 ข้อ 1)
+    const bomVer = ref(null);
+    const bomVers = computed(() => bomPn.value ? versionsOfPn(bom.value, bomPn.value) : []);
+    const bomVerSel = computed(() => (bomVer.value !== null && bomVers.value.find(v => v.from === bomVer.value))
+      || bomVers.value[bomVers.value.length - 1] || null);
+    const bomRowsOfPn = computed(() => (bomVerSel.value ? [...bomVerSel.value.rows] : [])
       .sort((a, b) => String(a.code).localeCompare(String(b.code))));
+    // หลักฐานบนการ์ดสูตร (ตรรกะอยู่ที่ master/bom.js) — ต่างจากรุ่นก่อนตรงไหน · PO ไหนใช้รุ่นนี้ · บันทึกเมื่อไหร่ จากไหน
+    const bomVerDiff = computed(() => {
+      const vs = bomVers.value, i = vs.indexOf(bomVerSel.value);
+      return { ...versionDiff(i > 0 ? vs[i - 1] : null, bomVerSel.value), prev: i > 0 ? vs[i - 1] : null };
+    });
+    const bomDiffOf = r => bomVerDiff.value.rows.get(normCode(r.code)) || null;
+    // poIdx / posVisible ประกาศไว้ข้างล่าง — computed คิดตอนวาดจอ (หลัง setup จบ) จึงใช้ได้
+    const bomVerPos = computed(() => {
+      if (!bomPn.value) return new Map();
+      const idx = poIdx.value, seen = new Set(), list = [];
+      for (const p of posVisible.value) {
+        const po = String(p.po == null ? '' : p.po).trim();
+        if (!po || seen.has(po)) continue;
+        seen.add(po);
+        const h = idx(po);
+        if (h && String(h.pn) === String(bomPn.value)) list.push({ po, since: h.since });
+      }
+      return posOfVersions(bomVers.value, list);
+    });
+    const bomPosOf = v => (v && bomVerPos.value.get(v.from)) || [];
+    // รายชื่อ PO ไว้ในบับเบิลตอนชี้ปุ่มรุ่น (เจ้าของ 29 พ.ย. 2026 — ใส่ในกล่องแล้วยาวเกิน ไม่มีใครอ่าน)
+    const bomPosTip = v => {
+      const l = bomPosOf(v);
+      return l.length ? 'PO ที่ใช้รุ่นนี้ ' + l.length + ' ใบ (วันแรกที่เข้ามา)\n'
+        + l.slice(0, 20).map(p => p.po + '  ' + (p.since || '—')).join('\n') + (l.length > 20 ? '\n… อีก ' + (l.length - 20) + ' ใบ' : '')
+        : 'ยังไม่มี PO ที่ใช้รุ่นนี้';
+    };
+    const bomVerNow = computed(() => versionAt(bomVers.value, todayLocal()));
+    const bomVerSaved = computed(() => versionSaved(bomVerSel.value));
 
-    function openBomPn(pn) { bomPn.value = String(pn); bomEdit.value = null; }
+    function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = null; bomEdit.value = null; }
     function startBomRow(r) {
+      // from = รุ่นที่เปิดดูอยู่ — แก้/เพิ่มบรรทัดลงรุ่นนี้ ไม่สร้างรุ่นใหม่ (makeManualRow)
+      const from = bomVerSel.value ? bomVerSel.value.from : todayLocal();
       bomEdit.value = r
-        ? { ...r, _new: false }
-        : { pn: bomPn.value, code: '', desc: '', usage: null, unit: '', note: '', _new: true };
+        ? { ...r, from, _new: false }
+        : { pn: bomPn.value, from, code: '', desc: '', usage: null, unit: '', note: '', _new: true };
     }
     // เลือกรหัสจากช่องค้นหาร่วม แล้วเติมชื่อกับหน่วยจากทะเบียนให้เลย
     function onBomCode() {
@@ -632,9 +671,11 @@ createApp({
     async function nbSave() {
       const p = nbPlan.value;
       if (!p || !p.ok || nb.busy) return;
-      if (!p.isNew && !confirm(`แทนที่สูตรเดิมของ ${nb.pn} ทั้ง P/N\n\n`
-          + `เดิม ${p.replacing} บรรทัด → ใหม่ ${p.rows.length} บรรทัด`
-          + `\nเพิ่ม ${p.diff.added.length} · เปลี่ยนยอด ${p.diff.changed.length} · ตัดออก ${p.diff.removed.length}`)) return;
+      if (!p.isNew && !confirm((p.replacing
+            ? `แทนรุ่นวันที่ ${p.from} ของ ${nb.pn} (เดิม ${p.replacing} บรรทัด → ใหม่ ${p.rows.length} บรรทัด)`
+            : `บันทึกเป็นรุ่นใหม่ของ ${nb.pn} — ${p.rows.length} บรรทัด`)
+          + `\n\nใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ ${p.from}` + (p.to ? ` ถึงก่อน ${p.to}` : ' เป็นต้นไป')
+          + `\nเทียบกับรุ่นตั้งแต่ ${p.basis || '(ไม่มีวันที่)'}: เพิ่ม ${p.diff.added.length} · เปลี่ยนยอด ${p.diff.changed.length} · ตัดออก ${p.diff.removed.length}`)) return;
       nb.busy = true;
       try {
         const recs = plain([...p.rows, ...p.removed]);
@@ -643,7 +684,7 @@ createApp({
         bom.value = [...bom.value.filter(r => !byId.has(r.id)), ...recs];
         db.announce('bom');
         flash(`บันทึกสูตร ${nb.pn} แล้ว — ${p.rows.length} บรรทัด`);
-        const pn = nb.pn; nb.open = false; openBomPn(pn);
+        const pn = nb.pn, from = p.from; nb.open = false; openBomPn(pn); bomVer.value = from;
       } catch (err) { flash(err.message, true); }
       finally { nb.busy = false; }
     }
@@ -653,14 +694,16 @@ createApp({
      * บรรทัดที่แก้มือไว้ แล้วกำลังจะโดนทับ
      *
      * ⚠️ ต้องดูทั้งสองทางเข้า ไม่ใช่แค่ทาง SAP
-     * ทั้งคู่ "แทนที่ทั้ง P/N" เหมือนกัน จึงกลืนบรรทัดที่แก้มือได้เหมือนกัน
+     * ทั้งคู่แทนรุ่นวันเดียวกันทั้งรุ่น (BOM หลายรุ่น · เดิมแทนที่ทั้ง P/N) จึงกลืนบรรทัดที่แก้มือได้เหมือนกัน
      * และตั้งแต่ ส.ค. 2026 ทางที่ใช้จริงคือทางใบเบิก ถ้าเช็คแค่ทาง SAP
      * คำเตือนนี้จะไม่เคยขึ้นอีกเลย ทั้งที่ของหายจริงทุกครั้งที่นำเข้า
      */
     const bomManualHit = computed(() => {
+      // นำเข้าแทนเฉพาะรุ่นวันเดียวกัน (BOM หลายรุ่น) — บรรทัดแก้มือในรุ่นวันอื่นไม่โดน
+      const today = todayLocal();
       const pns = [
-        ...bomDocs.value.filter(d => d.ok).map(d => d.pn),
-        ...incPicked.value.map(d => d.pn)
+        ...bomDocs.value.filter(d => d.ok).map(d => ({ pn: d.pn, from: d.valid || today })),
+        ...incPicked.value.map(d => ({ pn: d.pn, from: d.date || today }))
       ];
       return pns.length ? manualRowsOf(bom.value, pns) : [];
     });
@@ -668,7 +711,7 @@ createApp({
     // ── ตั้งทะเบียนจาก BOM ─────────────────────────────────────────
     // BOM ที่ Delta ให้มามีครบสามอย่างที่ทะเบียนต้องใช้ คือ รหัส ชื่อ หน่วย
     // จึงใช้ตั้งต้นทะเบียนได้เลย และได้เฉพาะของที่ใช้ผลิตจริง
-    const regPlan = computed(() => registryPlan(bomLive.value, materials.value));
+    const regPlan = computed(() => registryPlan(bomCodeRows.value, materials.value));
     const regDraft = ref(null);      // ตารางที่กำลังตรวจก่อนกดสร้าง
     const regBusy = ref(false);
 
@@ -4429,7 +4472,7 @@ createApp({
              inc, incBusy, incDrag, incPick, incOpen, incPicked, incPickedLines,
              incFlagsOf, onDropInc, onPickInc, incPickAll, applyIncome,
              incRegUsed, incRegAll, applyIncomeRegistry,
-             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode,
+             bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
              nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
              saveBomRow, deleteBomRow, bomManualHit,
