@@ -1626,6 +1626,15 @@ createApp({
     // รหัสที่จะจ่ายเกินของที่มี — บันทึกไม่ได้ (INVARIANTS A4 · core/balance.js overIssue)
     const outOver = computed(() => overIssue(outReady.value, code => outBalOf({ code }), normCode));
 
+    /* bubble รหัสที่ไม่มีในทะเบียน → ปุ่ม "ตั้งทะเบียน" ไปหน้าทะเบียนพร้อมเปิดฟอร์มเพิ่มรหัส (เจ้าของขอ 29 พ.ย. 2026)
+     * เติมรหัส + ชื่อ / หน่วยจาก BOM ให้ · หมวดเดาจากชื่อด้วย watch ตัวเดิม (categorize) · คนตรวจแล้วกดบันทึกเอง */
+    function addUnknownMat(u) {
+      edit.value = { _new: true, material_code: u.code, description: u.bomDesc || '', unit: u.bomUnit || '',
+                     category: 'OTHER', requires_expiry: false, active: true };
+      tab.value = 'mat';
+      window.scrollTo(0, 0);
+    }
+
     function addFromOutLine(l) {
       edit.value = { _new: true, material_code: l.code, description: '', unit: '',
                      category: 'OTHER', requires_expiry: false, active: true };
@@ -2094,9 +2103,16 @@ createApp({
 
     const balSum = computed(() => {
       const r = balAll.value;
+      // unknownRows = รายชื่อให้ bubble ตอนชี้ตัวเลข "มีของแต่ไม่มีในทะเบียน" (เจ้าของขอ 29 พ.ย. 2026) — รหัสพวกนี้ไม่มีหมวด จึงไม่ขึ้นในตารางรายรหัส
+      // ชื่อ / หน่วยจาก BOM (ถ้ารหัสนั้นอยู่ใน BOM) ใช้เติมให้ตอนกด "ตั้งทะเบียน" — ไม่มีก็ว่าง ให้คนกรอกเอง
+      const fromBom = new Map(bomUnknownCodes.value.map(b => [normCode(b.code), b]));
+      const unknownRows = r.filter(x => !x.known && x.qty !== 0).map(x => {
+        const b = fromBom.get(normCode(x.code));
+        return { ...x, bomDesc: b ? b.desc || '' : '', bomUnit: b ? b.unit || '' : '' };
+      });
       return { codes: r.filter(x => x.qty !== 0).length,
                negative: r.filter(x => x.qty < 0).length,
-               unknown: r.filter(x => !x.known && x.qty !== 0).length };
+               unknown: unknownRows.length, unknownRows };
     });
 
     /**
@@ -4489,7 +4505,7 @@ createApp({
              poPick, poPickQ, poPickResults, openPoPick, choosePo,
              outH, outLines, outHint, addOutLine, fillOutLine, expandOut, pickOutPo, clearIn, clearOut,
              outBalOf, outAfterOf, outIssuedOf, outLeftOf, outSuggestOf, useSuggested,
-             outReady, outOver, saveOut, addFromOutLine,
+             outReady, outOver, saveOut, addFromOutLine, addUnknownMat,
              balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
              cardCode, cardMat, cardBal, card, cardLots, cardVoided, traceOf, trace,
              openCard, closeCard,
