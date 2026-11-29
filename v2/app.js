@@ -1119,7 +1119,11 @@ createApp({
     }
 
     // บรรทัดสูตรของ P/N บนหัวใบ — ใช้ทั้งตอนกางรายการและตอนพนักงานคีย์รหัสเอง
-    const inBomRows = computed(() => inH.pn ? activeBomRowsOf(bom.value, inH.pn) : []);
+    // รุ่นสูตรตามวันที่ของ PO บนหัวใบ (bom.js versionAt) — PO ที่ออกก่อนแก้สูตรใช้สูตรเดิม
+    // ⚠️ ถาม poIdx (ดัชนี) ไม่ใช่ poHeader — poHeader กรองแล้วเรียงทั้งรายการ PO ทุกครั้งที่ถาม
+    //    ตัวนี้ถูกเรียกจาก template ทุกแถวทุกรอบวาดจอ (หน้ารับเข้ารวมรายสัปดาห์) จะช้าเป็นสิบ ๆ เท่า (ผู้ตรวจ #216)
+    const poSince = po => (poIdx.value(po) || {}).since || '';
+    const inBomRows = computed(() => inH.pn ? activeBomRowsOf(bom.value, inH.pn, poSince(inH.po)) : []);
 
     /**
      * เติมรายละเอียดของบรรทัดหน้ารับเข้า พร้อมยอดตามสูตร
@@ -1321,7 +1325,7 @@ createApp({
           if (!l.known) { l.desc = x.desc; l.unit = x.unit; }
           // ยอดตามสูตรคิดจาก P/N กับจำนวนสั่งของ PO บรรทัดนั้น ไม่ใช่ของหัวจอ
           const h = poHeader(pos.value, x.po);
-          l.reqmt = reqmtOf(activeBomRowsOf(bom.value, x.pn || (h && h.pn) || ''),
+          l.reqmt = reqmtOf(activeBomRowsOf(bom.value, x.pn || (h && h.pn) || '', h && h.since),
                             l.code, h && h.order);
           const g = byPo.get(x.po);
           l.entity = g.entity; l.entityFrom = g.from;
@@ -1447,7 +1451,7 @@ createApp({
                qty: null, lot: '', inferred: false, known: false };
     }
     // บรรทัดสูตรของ P/N บนหัวใบจ่ายออก — ตัวเดียวกับที่หน้ารับเข้าใช้ (#78)
-    const outBomRows = computed(() => outH.pn ? activeBomRowsOf(bom.value, outH.pn) : []);
+    const outBomRows = computed(() => outH.pn ? activeBomRowsOf(bom.value, outH.pn, poSince(outH.po)) : []);
 
     function fillOutLine(l) {
       const m = matOf(l.code);
@@ -2427,7 +2431,9 @@ createApp({
       } finally { wkBusy.value = false; }
     }
 
-    const wkBomOf = l => bomExpect(bom.value, l.pn, l.code, l.orderQty);
+    // ⚠️ ถาม bomIdx.rowsOf (ดัชนี) ไม่ใช่ activeBomRowsOf — ตัวนั้นกรองทั้งตาราง BOM ทุกครั้งที่ถาม
+    //    template เรียกตัวนี้ 3 ครั้งต่อแถว และตารางมี v-model ทั้งใบ = พิมพ์ทีละตัวอักษรก็วิ่งใหม่หมด (ผู้ตรวจ #216)
+    const wkBomOf = l => bomExpect(bomIdx.value.rowsOf(l.pn, poSince(l.po)), l.pn, l.code, l.orderQty);
     const wkPctOf = l => pctDiff(l, wkBomOf(l));
 
     const wkCheck = computed(() => checkWeekly(wkLines.value, {
@@ -2794,7 +2800,7 @@ createApp({
     /** วันที่ของ PO จากไฟล์ PO ที่นำเข้า — คอลัมน์ "วันที่ PO" ในหน้า short / over (เจ้าของขอ 14 พ.ย. 2026) · ไม่มี = '' */
     const poDateOf = po => (poIdx.value(po) || {}).date || '';
     const bomIdx = computed(() => bomIndex(bom.value));
-    const bomUsageOf = (pn, code) => bomIdx.value.usageOf(pn, code);
+    const bomUsageOf = (pn, code, date, has) => bomIdx.value.usageOf(pn, code, date, has);
 
     /* ── MRP ราย PO (เจ้าของสั่ง 12 พ.ย. 2026) ── ตรรกะอยู่ที่ master/mrp.js · ที่นี่ต่อสายอย่างเดียว */
     const mrpQ = ref(''), mrpFilter = ref('all'), mrpDone = ref(false), mrpOpen = ref({});
@@ -3542,8 +3548,9 @@ createApp({
     /** สูตรของ P/N นั้น + ยอดตามสูตรของทั้ง PO ไว้ดูเทียบ (ต่อชิ้น × จำนวนสั่งของ PO) */
     const fbmRows = computed(() => {
       if (!fbm.part_no) return [];
-      const rows = activeBomRowsOf(bom.value, fbm.part_no);
-      const order = fbmHead.value && fbmHead.value.pn === fbm.part_no ? fbmHead.value.order : null;
+      const same = fbmHead.value && fbmHead.value.pn === fbm.part_no;
+      const rows = activeBomRowsOf(bom.value, fbm.part_no, same ? fbmHead.value.since : '');
+      const order = same ? fbmHead.value.order : null;
       // หน่วยจากทะเบียนก่อน ไม่มีค่อยใช้ของ BOM (buyUnit · เจ้าของเคาะ 10 ต.ค. 2026) · bomUnit ไว้โชว์เมื่อไม่ตรงกัน
       return rows.map(r => ({ code: normCode(r.code), desc: r.desc || ((matIndex.value.get(normCode(r.code)) || {}).description || ''),
                               unit: buyUnit((matIndex.value.get(normCode(r.code)) || {}).unit, r.unit), bomUnit: String(r.unit || '').trim(),

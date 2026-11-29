@@ -394,5 +394,142 @@ console.log('\n=== BOM hard copy — รหัสพิมพ์ค้างค�
   ok('มีในทะเบียน + ไม่มียอด = ข้อความเดิม ไม่พูดเรื่องทะเบียน', !c.ok && !/ไม่มีในทะเบียน/.test(c.errors[0].why));
 }
 
+console.log('\n=== V. BOM หลายรุ่น — PO ใช้สูตรตามวันที่ของ PO (เจ้าของเลือก 28 พ.ย. 2026) ===');
+{
+  const { bomVersions, versionAt, bomVerId, isVersionedRow, bomIndex } = await import('../v2/master/bom.js');
+  const { poHeader, poHeaderIndex } = await import('../v2/master/po-kit.js');
+  const { shortAll, overAll } = await import('../v2/master/follow.js');
+  const { mrpRows, stockPnRows } = await import('../v2/master/mrp.js');
+  const { poStocks } = await import('../v2/core/balance.js');
+  const A = '9100000701', B = '9100000702', C = '9100000703', EN = 'TUE-H';
+  const leg = (code, usage, vf) => ({ id: bomId('PN-V', code), pn: 'PN-V', code, usage, valid_from: vf });
+  const ver = (code, usage, vf, x = {}) => ({ id: bomVerId('PN-V', vf, code), pn: 'PN-V', code, usage, valid_from: vf, ...x });
+  // รุ่นเดิม (แถวแบบเดิม · valid_from คนละวันเพราะเคยแก้ทีละบรรทัด) + รุ่นใหม่ 20 พ.ย. ที่เพิ่มรหัส C
+  const rows = [leg(A, 2, '2026-08-01'), leg(B, 0.5, '2026-09-15'),
+                ver(A, 2, '2026-11-20'), ver(B, 0.5, '2026-11-20'), ver(C, 1, '2026-11-20'),
+                ver('9100000799', 9, '2026-11-20', { deleted: true })];
+
+  ok('แยกแถวแบบเดิมกับแถวรุ่นใหม่จาก id', !isVersionedRow(rows[0]) && isVersionedRow(rows[2]));
+  const vs = bomVersions(rows).get('PN-V');
+  ok('แถวแบบเดิมรวมเป็นรุ่นเดียว (ไม่แยกตาม valid_from ของแต่ละแถว) · วันที่มีผล = valid_from ล่าสุดในก้อน',
+     vs.length === 2 && vs[0].from === '2026-09-15' && vs[0].rows.length === 2 && vs[1].from === '2026-11-20',
+     JSON.stringify(vs.map(v => [v.from, v.rows.length])));
+  ok('ตัดแถวที่ลบแล้วออกจากรุ่น', vs[1].rows.length === 3);
+  ok('versionAt: วันที่อยู่ในช่วงรุ่นไหนได้รุ่นนั้น · ตรงวันพอดีได้รุ่นใหม่',
+     versionAt(vs, '2026-11-19') === vs[0] && versionAt(vs, '2026-11-20') === vs[1]);
+  ok('versionAt: เก่ากว่ารุ่นแรก = รุ่นแรก (ไม่ใช่ไม่มีสูตร) · ไม่รู้วันที่ = รุ่นล่าสุด',
+     versionAt(vs, '2025-01-01') === vs[0] && versionAt(vs, '') === vs[1] && versionAt([], '2026-01-01') === null);
+  ok('activeBomRowsOf ตามวันที่ = bomIndex.rowsOf ตามวันที่',
+     ['', '2026-01-01', '2026-11-19', '2026-11-20'].every(d =>
+       JSON.stringify(activeBomRowsOf(rows, 'PN-V', d)) === JSON.stringify(bomIndex(rows).rowsOf('PN-V', d))));
+  const ix = bomIndex(rows);
+  ok('usageOf ตามวันที่: รหัสที่เพิ่มในรุ่นใหม่ ไม่มีในสูตรของ PO เก่า',
+     ix.usageOf('PN-V', C, '2026-11-10') === null && ix.usageOf('PN-V', C, '2026-11-21') === 1 && ix.usageOf('PN-V', C) === 1);
+
+  // แถวแบบเดิมเท่านั้น (ข้อมูลทุกเครื่องตอนนี้) = รุ่นเดียว = พฤติกรรมเดิมไม่ว่าวันไหน
+  const onlyLeg = rows.slice(0, 2);
+  ok('มีแต่แถวแบบเดิม = ทุกวันที่ได้บรรทัดชุดเดิมครบ (เท่ากับก่อนมีหลายรุ่น)',
+     ['', '2020-01-01', '2026-08-02', '2099-01-01'].every(d => activeBomRowsOf(onlyLeg, 'PN-V', d).length === 2));
+
+  // รุ่นเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำใช้แถวรุ่นใหม่
+  const same = [leg(A, 2, '2026-11-20'), ver(A, 3, '2026-11-20'), ver(C, 1, '2026-11-20')];
+  const sv = bomVersions(same).get('PN-V');
+  ok('แบบเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำไม่เบิ้ล ใช้แถวรุ่นใหม่',
+     sv.length === 1 && sv[0].rows.length === 2 && sv[0].rows.find(r => r.code === A).usage === 3);
+
+  // วันที่ของ PO = วันแรกที่โผล่ในไฟล์ PO — ใบที่ทยอยส่งข้ามวันแก้สูตรต้องไม่พลิกไปใช้สูตรใหม่
+  const poList = [
+    { po: 'PO-OLD', pn: 'PN-V', qty: 10, date: '2026-11-10' }, { po: 'PO-OLD', pn: 'PN-V', qty: 10, date: '2026-11-25' },
+    { po: 'PO-NEW', pn: 'PN-V', qty: 10, date: '2026-11-22' }];
+  const look = poHeaderIndex(poList);
+  ok('หัวใบ: date = วันล่าสุด (เหมือนเดิม) · since = วันแรกที่โผล่',
+     look('PO-OLD').date === '2026-11-25' && look('PO-OLD').since === '2026-11-10' && look('PO-NEW').since === '2026-11-22');
+  ok('poHeader กับ poHeaderIndex ให้ since เท่ากัน',
+     ['PO-OLD', 'PO-NEW', 'ไม่มี'].every(p => JSON.stringify(poHeader(poList, p)) === JSON.stringify(look(p))));
+
+  let n = 0;
+  const mk = (kind, po, code, qty) => ({ id: 'V' + (++n), entity: EN, kind, doc_ref: po, material_code: code, qty, voided: false });
+  const ents = [mk('receive', 'PO-OLD', A, 20), mk('receive', 'PO-OLD', B, 5),
+                mk('receive', 'PO-NEW', A, 20), mk('receive', 'PO-NEW', B, 5)];
+  // ── รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ PO รับมาจริง (เจ้าของสั่ง 29 พ.ย. 2026) ──
+  const sh = shortAll(ents, EN, { headerOf: look, bomRowsOf: ix.rowsOf });
+  ok('ของขาด: รหัสใหม่ที่ยังไม่มีใบไหนรับ = ไม่ขึ้นขาดทั้ง PO เก่าและ PO ใหม่ (ไม่ให้ขึ้นเรื่องที่ต้องมาเคลียร์)',
+     sh.length === 0, JSON.stringify(sh));
+  const got = [...ents, mk('receive', 'PO-OLD', C, 4), mk('receive', 'PO-NEW', C, 10)];
+  const sh2 = shortAll(got, EN, { headerOf: look, bomRowsOf: ix.rowsOf });
+  ok('ของขาด: ใบที่รับรหัสใหม่มาแล้ว = อยู่ในสูตรของใบนั้น · PO เก่ารับมา 4 จาก 10 (ต่อชิ้นยืมจากรุ่นใหม่) = ขาด 6',
+     sh2.length === 1 && sh2[0].po === 'PO-OLD' && sh2[0].code === C && sh2[0].short === 6, JSON.stringify(sh2));
+
+  const ov = overAll(got, EN, { headerOf: look, usageOf: ix.usageOf, min: -Infinity });
+  const ovOld = ov.find(r => r.po === 'PO-OLD' && r.code === C) || {};
+  ok('ของเกิน: รหัสใหม่ที่ PO เก่ารับมา คิดยอดตามสูตรได้ (ไม่ขึ้น "ไม่มีรหัสนี้ในสูตร")',
+     ovOld.why === '' && ovOld.bom_qty === 10 && ovOld.over === -6, JSON.stringify(ovOld));
+
+  const mr = mrpRows(ents, EN, { poList, bomRowsOf: ix.rowsOf, today: '2026-11-28' });
+  ok('แท็บ MRP: ยังไม่มีใบไหนรับรหัสใหม่ = ไม่มีบรรทัดรหัสใหม่ ไม่ขึ้นขาดทั้งสองใบ',
+     mr.every(r => !r.lines.some(l => l.code === C) && r.nShort === 0), JSON.stringify(mr.map(r => r.lines)));
+  const mr2 = mrpRows(got, EN, { poList, bomRowsOf: ix.rowsOf, today: '2026-11-28' });
+  const m2 = po => mr2.find(r => r.po === po).lines.find(l => l.code === C) || {};
+  ok('แท็บ MRP: ใบที่รับรหัสใหม่มาแล้ว = บรรทัดในสูตร ไม่ใช่ Over นอกสูตร (PO เก่าขาด · PO ใหม่ครบ)',
+     m2('PO-OLD').state === 'short' && m2('PO-OLD').need === 10 && m2('PO-NEW').state === 'ok', JSON.stringify([m2('PO-OLD'), m2('PO-NEW')]));
+
+  const sp = stockPnRows(poStocks(got, EN), { headerOf: look, bomRowsOf: ix.rowsOf }).find(r => r.pn === 'PN-V');
+  const lc = sp.lines.find(l => l.code === C), la = sp.lines.find(l => l.code === A);
+  ok('หน้าสต็อกราย P/N: รหัสใหม่คิดยอดตาม BOM ทุกใบที่รับมาแล้ว (เพดานจ่ายตาม BOM ใช้ได้กับ PO เก่าด้วย)',
+     lc && lc.byPo.length === 2 && lc.byPo.every(b => b.need === 10) && lc.need === 20, JSON.stringify(lc));
+  ok('หน้าสต็อกราย P/N: รหัสที่อยู่ทุกรุ่น คิดยอดตาม BOM ครบทุกใบ',
+     la.byPo.length === 2 && la.need === 40 && la.usage === 2, JSON.stringify(la));
+  const sp0 = stockPnRows(poStocks(ents, EN), { headerOf: look, bomRowsOf: ix.rowsOf }).find(r => r.pn === 'PN-V');
+  ok('หน้าสต็อกราย P/N: ยังไม่มีใบไหนรับรหัสใหม่ = ไม่มีบรรทัดรหัสใหม่',
+     !sp0.lines.some(l => l.code === C), JSON.stringify(sp0.lines.map(l => l.code)));
+
+  // รหัสที่ถูกถอดออกในรุ่นใหม่ — ใช้กฎเดียวกัน
+  const rm = bomIndex([leg(A, 2, '2026-09-15'), leg(B, 0.5, '2026-09-15'), ver(A, 2, '2026-11-20')]);
+  const shRm = shortAll(ents.filter(e => !(e.doc_ref === 'PO-OLD' && e.material_code === B)), EN, { headerOf: look, bomRowsOf: rm.rowsOf });
+  ok('รหัสที่ถูกถอดออก: PO เก่าที่ยังไม่ได้รับ = ไม่ขึ้นขาด', shRm.length === 0, JSON.stringify(shRm));
+  const ovRm = overAll(ents, EN, { headerOf: look, usageOf: rm.usageOf, min: -Infinity }).find(r => r.po === 'PO-NEW' && r.code === B) || {};
+  ok('รหัสที่ถูกถอดออก: PO ใหม่ที่ Delta ยังส่งมา = คิดตามสูตรเดิม ไม่ใช่นอกสูตร (ต่อชิ้นยืมจากรุ่นเดิม)',
+     ovRm.why === '' && ovRm.bom_qty === 5 && ovRm.over === 0, JSON.stringify(ovRm));
+
+  // รหัสที่อยู่ทุกรุ่นแต่ยอดต่อชิ้นเปลี่ยน — ยังใช้วันที่ตัดสิน ไม่ดูของที่รับ
+  const ch = bomIndex([leg(A, 2, '2026-09-15'), ver(A, 3, '2026-11-20')]);
+  ok('ยอดต่อชิ้นเปลี่ยน (รหัสอยู่ทุกรุ่น) = ตามวันที่ของ PO เสมอ',
+     ch.usageOf('PN-V', A, '2026-11-10', () => false) === 2 && ch.usageOf('PN-V', A, '2026-11-22', () => true) === 3);
+  ok('มีรุ่นเดียว = ของที่รับไม่มีผล (ทุกบรรทัดอยู่ครบ เท่ากับพฤติกรรมเดิม)',
+     bomIndex(onlyLeg).rowsOf('PN-V', '2026-11-10', () => false).length === 2);
+}
+
+console.log('\n=== V-perf. ตัวเลือกรุ่นที่ template เรียกทุกรอบวาดจอ ต้องถามดัชนี (ผู้ตรวจ #216) ===');
+{
+  const { bomIndex, bomVerId } = await import('../v2/master/bom.js');
+  const { bomExpect } = await import('../v2/master/weekly.js');
+  const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const A = '9100000701', B = '9100000702', C = '9100000703';
+  const leg = (code, usage, vf) => ({ id: bomId('PN-V', code), pn: 'PN-V', code, usage, valid_from: vf });
+  const ver = (code, usage, vf, x = {}) => ({ id: bomVerId('PN-V', vf, code), pn: 'PN-V', code, usage, valid_from: vf, ...x });
+
+  // ⚠️ poSince ถูกเรียกจาก template หน้ารับเข้ารวมรายสัปดาห์ทุกแถวทุกรอบวาดจอ (3 ครั้งต่อแถว)
+  //    poHeader กรองแล้วเรียงทั้งรายการ PO ทุกครั้ง — วัด 28 พ.ย. 2026: 0.1 ms → 120 ms ต่อรอบ
+  ok('poSince ถาม poIdx (ดัชนีทำครั้งเดียว) ไม่ใช่ poHeader ที่กรองทั้งรายการ PO ทุกครั้ง',
+     /const poSince = po => \(poIdx\.value\(po\) \|\| \{\}\)\.since \|\| ''/.test(app)
+     && !/const poSince = [^\n]*poHeader\(/.test(app));
+  ok('wkBomOf ถาม bomIdx.rowsOf ไม่ใช่ activeBomRowsOf ที่กรองทั้งตาราง BOM ทุกครั้ง',
+     /const wkBomOf = l => bomExpect\(bomIdx\.value\.rowsOf\(l\.pn, poSince\(l\.po\)\), l\.pn, l\.code, l\.orderQty\)/.test(app)
+     && !/const wkBomOf = [^\n]*activeBomRowsOf\(/.test(app));
+
+  // สลับไปใช้ดัชนีแล้วเลขบนจอต้องเท่าเดิมทุกเคส (รวมรหัสนอกสูตร · ไม่รู้จำนวนสั่ง · P/N ไม่มีสูตร)
+  const rows = [leg(A, 2, '2026-09-15'), leg(B, 0.5, '2026-09-15'),
+                ver(A, 2, '2026-11-20'), ver(B, 0.5, '2026-11-20'), ver(C, 1, '2026-11-20'),
+                ver('9100000799', 9, '2026-11-20', { deleted: true })];
+  const ixp = bomIndex(rows);
+  const cases = [];
+  for (const pn of ['PN-V', 'PN-ไม่มี', '']) for (const code of [A, B, C, '9999999999'])
+    for (const d of ['', '2026-11-10', '2026-11-20', '2099-01-01']) for (const q of [null, 0, 10, 7.5]) cases.push([pn, code, d, q]);
+  const diff = cases.filter(([pn, code, d, q]) =>
+    bomExpect(ixp.rowsOf(pn, d), pn, code, q) !== bomExpect(activeBomRowsOf(rows, pn, d), pn, code, q));
+  ok(`ยอดตามสูตรของหน้ารับเข้ารวมรายสัปดาห์: ถามดัชนี = ถามแบบกรองทั้งตาราง (${cases.length} เคส)`,
+     diff.length === 0, JSON.stringify(diff.slice(0, 3)));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

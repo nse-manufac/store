@@ -601,7 +601,7 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
     if (!head || !pn) { row.why = 'ยังไม่รู้ P/N ของใบนี้'; out.push(row); continue; }
     if (!order)       { row.why = 'ยังไม่รู้จำนวนสั่งของใบนี้'; out.push(row); continue; }
 
-    const usage = usageOf(pn, code);
+    const usage = usageOf(pn, code, head.since, c => recvOf.has(pairKey(po, c)));
     if (usage == null || !isFinite(Number(usage))) {
       row.why = 'ไม่มีรหัสนี้ในสูตรของ ' + pn;
       out.push(row); continue;
@@ -652,7 +652,7 @@ export function shortWhyOf(po, { headerOf, bomRowsOf } = {}) {
   if (!head) return 'ยังไม่รู้จัก PO ใบนี้ — ยังไม่ได้นำเข้าไฟล์ PO ของวันนั้น';
   if (!txt(head.pn)) return 'ยังไม่รู้ P/N ของใบนี้';
   if (!(Number(head.order) || 0)) return 'ยังไม่รู้จำนวนสั่งของใบนี้';
-  const rows = (bomRowsOf(head.pn) || []).filter(b => (Number(b && b.usage) || 0) > 0);
+  const rows = (bomRowsOf(head.pn, head.since) || []).filter(b => (Number(b && b.usage) || 0) > 0);
   if (!rows.length) return 'ไม่มีสูตรของ ' + txt(head.pn);
   return '';
 }
@@ -679,18 +679,20 @@ export function shortOfPo(entries, entity, po, { headerOf, bomRowsOf } = {}) {
 
   /* ⚠️ หักยอดที่ส่งคืนไปแล้วด้วย เงื่อนไขการนับต้องตรงกับ overAll
    * ไม่หัก ใบที่คืนของไปแล้วจะกลายเป็น "รับไม่ครบ" ทั้งที่เป็นของที่เราคืนเอง */
-  const got = new Map();
+  const got = new Map(), recv = new Set();
   for (const e of entries || []) {
     if (!e || e.entity !== entity || e.voided) continue;
     if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
     if (txt(e.doc_ref) !== key) continue;
     const c = txt(e.material_code).toUpperCase();
     const sign = e.kind === 'receive' ? 1 : -1;
+    if (e.kind === 'receive') recv.add(c);
     got.set(c, round5((got.get(c) || 0) + sign * (Number(e.qty) || 0)));
   }
 
   const out = [];
-  for (const b of bomRowsOf(head.pn) || []) {
+  // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
+  for (const b of bomRowsOf(head.pn, head.since, c => recv.has(c)) || []) {
     const need = round5((Number(b && b.usage) || 0) * order);
     if (need <= 0) continue;
     /* ⚠️ ตัดไม่ให้ติดลบ — ยอดคืนที่มากกว่ายอดรับเกิดได้ถ้าใบรับเข้าถูกยกเลิกทีหลัง
@@ -740,14 +742,14 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
     throw new Error('ต้องส่ง headerOf และ bomRowsOf เข้ามา');
   }
   // เดินสมุดรอบเดียว — ห้ามเรียก shortOfPo ทีละใบ (เดินทั้งเล่มซ้ำทุก PO ทุกครั้งที่จอรีเฟรช)
-  const got = new Map(), pos = new Set();
+  const got = new Map(), pos = new Set(), recv = new Set();
   for (const e of entries || []) {
     if (!e || e.entity !== entity || e.voided) continue;
     if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
     const po = txt(e.doc_ref);
     if (!po) continue;
-    if (e.kind === 'receive') pos.add(po);
     const k = pairKey(po, e.material_code);
+    if (e.kind === 'receive') { pos.add(po); recv.add(k); }
     got.set(k, round5((got.get(k) || 0) + (e.kind === 'receive' ? 1 : -1) * (Number(e.qty) || 0)));
   }
 
@@ -760,7 +762,8 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
     }
     const head = headerOf(po);
     const order = Number(head.order) || 0;
-    for (const b of bomRowsOf(head.pn) || []) {
+    // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
+    for (const b of bomRowsOf(head.pn, head.since, c => recv.has(pairKey(po, c))) || []) {
       const need = round5((Number(b && b.usage) || 0) * order);
       if (need <= 0) continue;
       const code = txt(b.code).toUpperCase();
@@ -1451,10 +1454,12 @@ export function cardShortOver(rows, { headerOf, usageOf } = {}) {
     const head = headerOf(po);
     const order = head ? Number(head.order) || 0 : 0;
     if (!head || !txt(head.pn) || !order) return null;
-    const usage = usageOf(txt(head.pn), code);
+    const usage = usageOf(txt(head.pn), code, head.since, c => c === txt(code).toUpperCase() && recvPo.has(po));
     if (usage == null || !isFinite(Number(usage))) return null;
     return round5(Number(usage) * order);
   };
+  // PO ที่เคยรับรหัสนี้ (rows = รหัสเดียว) — รหัสที่ไม่ได้อยู่ทุกรุ่นตัดสินจากของที่รับจริง (bom.js bomIndex)
+  const recvPo = new Set((rows || []).filter(r => r && !r.voided && r.kind === 'receive').map(r => txt(r.doc_ref)));
   const got = new Map();
   return (rows || []).map(r => {
     if (!r || r.voided) return NONE;
