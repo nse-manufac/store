@@ -2800,7 +2800,7 @@ createApp({
     /** วันที่ของ PO จากไฟล์ PO ที่นำเข้า — คอลัมน์ "วันที่ PO" ในหน้า short / over (เจ้าของขอ 14 พ.ย. 2026) · ไม่มี = '' */
     const poDateOf = po => (poIdx.value(po) || {}).date || '';
     const bomIdx = computed(() => bomIndex(bom.value));
-    const bomUsageOf = (pn, code, date) => bomIdx.value.usageOf(pn, code, date);
+    const bomUsageOf = (pn, code, date, has) => bomIdx.value.usageOf(pn, code, date, has);
 
     /* ── MRP ราย PO (เจ้าของสั่ง 12 พ.ย. 2026) ── ตรรกะอยู่ที่ master/mrp.js · ที่นี่ต่อสายอย่างเดียว */
     const mrpQ = ref(''), mrpFilter = ref('all'), mrpDone = ref(false), mrpOpen = ref({});

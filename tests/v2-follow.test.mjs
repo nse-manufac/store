@@ -597,7 +597,7 @@ ok('มีแผงรองรับจริง ไม่ใช่ปุ่ม
 
 // ⚠️ กับดักเดิมของตัวคิดยอดเกินรุ่นแรก — ส่งอ็อบเจกต์ทั้งแถวเข้าไปแล้วคูณได้ NaN เงียบ ๆ
 ok('หน้าจอส่ง usageOf ที่คืนตัวเลขต่อชิ้น ไม่ใช่ byPn ทั้งแถว',
-   /const bomUsageOf = \(pn, code, date\) => bomIdx\.value\.usageOf\(pn, code, date\)/.test(appOver)   // ดัชนีคืนตัวเลข (มีเทสหมวด SP)
+   /const bomUsageOf = \(pn, code, date, has\) => bomIdx\.value\.usageOf\(pn, code, date, has\)/.test(appOver)   // ดัชนีคืนตัวเลข (มีเทสหมวด SP)
    && !/usageOf: byPn/.test(appOver));
 ok('ตัดคู่ที่ตั้งเรื่องไว้แล้วออกจากรายการที่ระบบคำนวณได้',
    /overPending\(foCalc\.value\.filter\(r => !r\.why\), shorts\.value\)/.test(appOver));

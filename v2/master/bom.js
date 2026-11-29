@@ -208,21 +208,68 @@ export function versionAt(list, date = '') {
  * ⚠️ activeBomRowsOf กรองทั้งตารางทุกครั้งที่ถาม — หน้า over ถามทุกคู่ PO+รหัส จนค้างหลายวินาที (วัด 4 พ.ย. 2026)
  * ⚠️ rowsOf คืนอาร์เรย์ที่ใช้ร่วมกัน — ห้ามผู้เรียกแก้ในที่
  */
+/**
+ * ── รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ PO รับมาจริง (เจ้าของสั่ง 29 พ.ย. 2026) ──
+ * รหัสที่เพิ่มเข้ามาหรือถูกถอดออกระหว่างรุ่น ไม่ใช้วันที่ตัดสิน เพราะของจริงข้ามเส้นวันที่ได้
+ * (PO เก่าที่ผลิตด้วยสูตรใหม่ · PO ใหม่ที่ Delta ยังส่งตามสูตรเดิม) แล้วจะขึ้น short / Over ที่พนักงานไม่รู้ว่าต้องทำอะไร
+ *   has(code) = PO ใบนั้นเคยรับรหัสนี้ · รับแล้ว = อยู่ในสูตรของใบนั้น · ยังไม่ได้รับ = ไม่อยู่
+ *   ยอดต่อชิ้น = ของรุ่นตามวันที่ ถ้ารุ่นนั้นไม่มี ใช้รุ่นที่ใกล้ที่สุดที่มี (ย้อนหลังก่อน แล้วค่อยไปข้างหน้า)
+ * ⚠️ ราคาที่จ่าย: PO ที่ยังไม่ได้รับรหัสใหม่เลยจะไม่ขึ้น short ของรหัสนั้น (เจ้าของยอมรับ — ไม่อยากให้ขึ้นเรื่องที่ต้องมาเคลียร์)
+ * รหัสที่อยู่ทุกรุ่นใช้รุ่นตามวันที่เหมือนเดิม · มีรุ่นเดียว = has ไม่มีผล · ไม่ส่ง has = ตามวันที่อย่างเดียว
+ */
+function diffOf(list) {
+  let shared = null;
+  const all = [];
+  for (const v of list) {
+    const s = new Set(v.rows.map(r => normCode(r.code)));
+    for (const c of s) if (!all.includes(c)) all.push(c);
+    shared = shared ? new Set([...shared].filter(c => s.has(c))) : s;
+  }
+  return { shared: shared || new Set(), extra: all.filter(c => !shared.has(c)) };
+}
+function borrowRow(list, v, code) {
+  const i = list.indexOf(v);
+  const has = x => x.rows.find(r => normCode(r.code) === code);
+  for (let j = i - 1; j >= 0; j--) { const r = has(list[j]); if (r) return r; }
+  for (let j = i + 1; j < list.length; j++) { const r = has(list[j]); if (r) return r; }
+  return null;
+}
+
 export function bomIndex(rows) {
-  const vers = bomVersions(rows), use = new WeakMap();
+  const vers = bomVersions(rows), use = new WeakMap(), diff = new WeakMap();
   const none = [];
   const at = (pn, date) => versionAt(vers.get(String(pn)), date);
+  const diffFor = list => { if (!diff.has(list)) diff.set(list, diffOf(list)); return diff.get(list); };
+  const rowsOf = (pn, date, has) => {
+    const list = vers.get(String(pn)), v = versionAt(list, date);
+    if (!v) return none;
+    if (typeof has !== 'function' || list.length < 2) return v.rows;
+    const { shared, extra } = diffFor(list);
+    const out = v.rows.filter(r => { const c = normCode(r.code); return shared.has(c) || has(c); });
+    const inV = new Set(v.rows.map(r => normCode(r.code)));
+    for (const c of extra) {
+      if (inV.has(c) || !has(c)) continue;
+      const r = borrowRow(list, v, c);
+      if (r) out.push(r);
+    }
+    return out;
+  };
   return {
-    rowsOf: (pn, date) => { const v = at(pn, date); return v ? v.rows : none; },
-    usageOf: (pn, code, date) => {
+    rowsOf,
+    usageOf: (pn, code, date, has) => {
+      const k = normCode(code);
+      if (typeof has === 'function') {
+        const hit = rowsOf(pn, date, has).find(r => normCode(r.code) === k);
+        return hit ? Number(hit.usage) || 0 : null;
+      }
       const v = at(pn, date);
       if (!v) return null;
       if (!use.has(v)) {
         const m = new Map();
-        for (const r of v.rows) { const k = normCode(r.code); if (!m.has(k)) m.set(k, Number(r.usage) || 0); }
+        for (const r of v.rows) { const c = normCode(r.code); if (!m.has(c)) m.set(c, Number(r.usage) || 0); }
         use.set(v, m);
       }
-      const k = normCode(code), m = use.get(v);
+      const m = use.get(v);
       return m.has(k) ? m.get(k) : null;
     }
   };

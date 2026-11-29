@@ -88,7 +88,7 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
   if (!plan && !/^\d{4}-\d{2}-\d{2}$/.test(txt(today))) throw new Error('ต้องส่ง today (YYYY-MM-DD) — ยังไม่มีข้อมูล plan ต้องใช้กฎ PO ใหม่ใน ' + freshDays + ' วัน');
 
   // เดินสมุดรอบเดียว
-  const got = new Map(), used = new Map(), codesOf = new Map(), started = new Set(), lotWk = new Map(), firstAt = new Map();
+  const got = new Map(), used = new Map(), codesOf = new Map(), started = new Set(), lotWk = new Map(), firstAt = new Map(), recvKeys = new Set();
   for (const e of entries || []) {
     if (!e || e.entity !== entity || e.voided) continue;
     const po = txt(e.doc_ref);
@@ -96,7 +96,7 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
     const k = pairKey(po, e.material_code), q = Number(e.qty) || 0;
     if (e.kind === 'receive' || e.kind === 'sendback') {
       if (e.kind === 'receive') {
-        started.add(po);
+        started.add(po); recvKeys.add(k);
         const d = txt(e.at).slice(0, 10);
         if (/^\d{4}-\d{2}-\d{2}$/.test(d) && (!firstAt.has(po) || d < firstAt.get(po))) firstAt.set(po, d);
         const w = lotWeek(e.lot);
@@ -170,7 +170,8 @@ export function mrpRows(entries, entity, { poList = [], bomRowsOf, follows = [],
       continue;
     }
     const seen = new Set(), zero = new Set();
-    for (const b of bomRowsOf(row.pn, head && head.since) || []) {   // รุ่นสูตรตามวันที่ของใบ (bom.js versionAt)
+    // รุ่นสูตรตามวันที่ของใบ · รหัสที่ไม่ได้อยู่ทุกรุ่นตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex)
+    for (const b of bomRowsOf(row.pn, head && head.since, c => recvKeys.has(pairKey(po, c))) || []) {
       const usage = Number(b && b.usage) || 0, code = codeKey(b && b.code);
       if (!code || seen.has(code)) continue;
       if (usage <= 0) { zero.add(code); continue; }   // อยู่ในสูตรแต่ใช้ 0 — รับเข้ามาเมื่อไหร่ขึ้นแบบ zero
@@ -521,10 +522,12 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     };
     /* สูตรของแต่ละใบตามวันที่ของใบ (bom.js versionAt) — P/N เดียวกันคนละใบใช้คนละรุ่นได้
      * useOf = ต่อชิ้นตามรุ่นของใบนั้น (บรรทัดแรกที่ใช้ > 0 แบบ mrpRows) · ไม่มีรหัสในรุ่นของใบ = ไม่มีค่า → need ของใบ = null
-     * l.usage (ตัวที่โชว์) = ของใบใหม่สุดที่มีรหัสนั้น · สูตรรุ่นเดียว = ทุกใบเท่ากัน = แบบเดิม */
+     * l.usage (ตัวที่โชว์) = ของใบท้ายสุดในรายการที่ใช้รหัสนั้น > 0 · สูตรรุ่นเดียว = ทุกใบเท่ากัน = แบบเดิม */
     const useOf = new Map();
     for (const p of list) {
-      for (const b of (pn && bomRowsOf ? bomRowsOf(pn, p.since) : null) || []) {
+      // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
+      const got = new Set([...p.codes].filter(([, s]) => s && s.recv > 0).map(([c]) => txt(c).toUpperCase()));
+      for (const b of (pn && bomRowsOf ? bomRowsOf(pn, p.since, c => got.has(c)) : null) || []) {
         const c = txt(b && b.code), u = Number(b && b.usage) || 0;
         if (!c || (skip && skip(c))) continue;
         const l = line(c, true), k = p.po + '|' + c;
