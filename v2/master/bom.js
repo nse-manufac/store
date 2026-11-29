@@ -125,7 +125,9 @@ export function makeManualRow(input, existing = []) {
    *    วันที่ของก้อนแบบเดิมคือ valid_from ล่าสุดในก้อน (bomVersions) ซึ่ง "ไม่นิ่ง" — ลบแถวที่ถือวันที่นั้นทิ้ง
    *    ก้อนจะถอยไปวันเก่ากว่า ถ้าแถวที่เพิ่งเพิ่มเป็นแถวรุ่นใหม่ที่ตอกวันที่ไว้ตายตัว มันจะแยกตัวเป็น
    *    รุ่นใหม่สุดที่มีบรรทัดเดียว แล้ว PO ใหม่หายสูตรเกือบทั้งใบ (ผู้ตรวจ #219 รอบ 3 ข้อ 1)
-   *    อยู่ในก้อนแล้วแถวนี้ถือวันที่ from ไว้เอง วันที่ของก้อนจึงไม่ถอยต่ำกว่า from แม้ลบแถวอื่นทิ้ง */
+   *    อยู่ในก้อนแล้วแถวนี้ถือวันที่ from ไว้เอง วันที่ของก้อนจึงไม่ถอยต่ำกว่า from แม้ลบแถวอื่นทิ้ง
+   *    (ตั้งแต่ผู้ตรวจ #219 รอบ 4 ข้อ 1 วันที่ของก้อนนิ่งแล้ว เพราะ legacyFroms นับแถวที่ลบด้วย
+   *     แต่แถวที่เพิ่มยังต้องเข้าก้อน ไม่ใช่แยกเป็นรุ่นใหม่บรรทัดเดียว) */
   const intoLegacy = !prev && sameDateRows(existing, pn, from).some(r => !isVersionedRow(r));
   return {
     ...(prev || {}),
@@ -169,7 +171,7 @@ export const activeBomRowsOf = (rows, pn, date = '') => {
  *
  * รุ่น = บรรทัดที่ยังไม่ลบของ P/N เดียวกันที่วันที่มีผล (valid_from) เท่ากัน
  * แถวรุ่นใหม่ id = P/N@วันที่|รหัส (bomVerId) — วันที่อยู่ใน id จึงเก็บหลายรุ่นได้โดยไม่เพิ่มคอลัมน์ในชีต (ซิงค์ด้วย id อยู่แล้ว)
- * แถวแบบเดิม (id = P/N|รหัส) = รุ่นเดิมก้อนเดียวต่อ P/N · วันที่มีผล = valid_from ล่าสุดในก้อน
+ * แถวแบบเดิม (id = P/N|รหัส) = รุ่นเดิมก้อนเดียวต่อ P/N · วันที่มีผล = valid_from ล่าสุดในก้อน รวมแถวที่ลบแล้ว (legacyFroms)
  *   ⚠️ ห้ามแยกแถวแบบเดิมตาม valid_from ของแต่ละแถว — แก้ทีละบรรทัด (makeManualRow) ได้วันที่ไม่ตรงกับแถวอื่นของ P/N เดียวกัน
  *      แยกแล้วรุ่นล่าสุดจะเหลือแค่บรรทัดที่แก้ แล้ว PO ใหม่หายสูตรไปเกือบทั้งใบ
  *   รุ่นเดิมกับรุ่นใหม่วันเดียวกัน = รุ่นเดียว · รหัสซ้ำกันใช้แถวรุ่นใหม่ (ไม่งั้นยอดเบิ้ล)
@@ -179,9 +181,31 @@ export const activeBomRowsOf = (rows, pn, date = '') => {
 export const bomVerId = (pn, from, code) => `${pn}@${from}|${code}`;
 export const isVersionedRow = r => !!r && String(r.id || '').startsWith(String(r.pn) + '@');
 
+/**
+ * วันที่มีผลของ "ก้อนแบบเดิม" (แถว id = P/N|รหัส) ของแต่ละ P/N — Map<pn, วันที่ใหม่สุดในก้อน>
+ *
+ * ⚠️ คิดจากแถวแบบเดิม **ทุกแถว รวมแถวที่ติดธงลบแล้ว** — ห้ามคิดจากเฉพาะแถวที่ยังไม่ลบ
+ *    ไม่งั้นกดลบบรรทัดที่ถือวันที่ใหม่สุด วันที่ของก้อนจะ "ถอยหลัง" แล้วรุ่นที่ลงวันที่ย้อนหลัง
+ *    (คีย์ hard copy / นำเข้าไฟล์ย้อนวันที่ — วิธีกู้ที่เราแนะนำเอง) จะเลื่อนขึ้นมาเป็นรุ่นใหม่สุด
+ *    ผลคือ PO ใหม่ได้สูตรของรุ่นย้อนหลัง รหัสของสูตรเดิมหลุดทั้งที่ไม่ได้ลบ และบรรทัดที่เพิ่งลบยังอยู่
+ *    (ผู้ตรวจ #219 รอบ 4 ข้อ 1) · แถวที่ลบยังอยู่ในฐานตาม B1 อยู่แล้ว วันที่จึงนิ่ง
+ * bomVersions กับ sameDateRows ต้องใช้กฎนี้ให้ตรงกัน — เรียกตัวนี้ทั้งคู่ ห้ามคิดเอง
+ */
+export function legacyFroms(rows) {
+  const out = new Map();
+  for (const r of rows || []) {
+    if (!r || isVersionedRow(r)) continue;
+    const pn = String(r.pn), d = String(r.valid_from || '');
+    if (d > (out.get(pn) || '')) out.set(pn, d);
+  }
+  return out;
+}
+
 /** Map<pn, [{ from, rows }]> เรียงวันที่เก่าไปใหม่ · ตัดแถวที่ลบแล้ว · ลำดับบรรทัดในรุ่นตามลำดับเดิม */
 export function bomVersions(rows) {
   const legacy = new Map(), ver = new Map();
+  // วันที่ของก้อนแบบเดิมคิดจากแถวแบบเดิมทุกแถวรวมที่ลบแล้ว (legacyFroms) · แถวที่ "ประกอบเป็นรุ่น" ยังเป็นแถวที่ยังไม่ลบเหมือนเดิม
+  const legacyAt = legacyFroms(rows);
   for (const r of rows || []) {
     if (!r || r.deleted) continue;
     const pn = String(r.pn);
@@ -200,7 +224,7 @@ export function bomVersions(rows) {
     const m = new Map(ver.get(pn) || []);
     const old = legacy.get(pn);
     if (old) {
-      const from = old.reduce((a, r) => (String(r.valid_from || '') > a ? String(r.valid_from || '') : a), '');
+      const from = legacyAt.get(pn) || '';
       const same = m.get(from);
       const have = new Set((same || []).map(r => normCode(r.code)));
       m.set(from, [...old.filter(r => !have.has(normCode(r.code))), ...(same || [])]);
@@ -380,10 +404,11 @@ export function latestRowPerCode(rows) {
 /** แถวที่ยังใช้อยู่ของรุ่นวันที่ from (รวมแถวแบบเดิมถ้าก้อนแบบเดิมมีวันที่ตรงกัน) — ตัวที่จะโดนแทนเมื่อบันทึกรุ่นวันเดียวกัน */
 export function sameDateRows(existing, pn, from) {
   const p = String(pn), f = String(from || '');
-  const live = (existing || []).filter(r => r && !r.deleted && String(r.pn) === p);
-  const legacyFrom = live.filter(r => !isVersionedRow(r))
-    .reduce((a, r) => (String(r.valid_from || '') > a ? String(r.valid_from || '') : a), '');
-  return live.filter(r => (isVersionedRow(r) ? String(r.valid_from || '') === f : legacyFrom === f));
+  const mine = (existing || []).filter(r => r && String(r.pn) === p);
+  // กฎเดียวกับ bomVersions เป๊ะ ๆ — วันที่ของก้อนคิดจากแถวแบบเดิมทุกแถวรวมที่ลบแล้ว (legacyFroms)
+  // ไม่งั้นหลังลบบรรทัด นำเข้าไฟล์วันเดียวกับก้อนจะหาก้อนไม่เจอ แล้วลงเป็นรุ่นใหม่แทนที่จะแทนก้อน = สองแถว active ของรหัสเดียวกัน (ยอดเบิ้ล)
+  const legacyFrom = legacyFroms(mine).get(p) || '';
+  return mine.filter(r => !r.deleted && (isVersionedRow(r) ? String(r.valid_from || '') === f : legacyFrom === f));
 }
 
 /**

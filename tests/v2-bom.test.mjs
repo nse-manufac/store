@@ -844,5 +844,93 @@ console.log('\n=== W5. เพิ่มบรรทัดลงก้อนแบ
      /intoLegacy \? bomId\(pn, code\) : bomVerId\(pn, from, code\)/.test(srcW5));
 }
 
+console.log('\n=== W6. คีย์ hard copy / นำเข้าไฟล์ "ย้อนวันที่" แล้วกดลบบรรทัด ต้องไม่สลับรุ่น (ผู้ตรวจ #219 รอบ 4 ข้อ 1) ===');
+{
+  const { bomIndex, sameDateRows, legacyFroms } = await import('../v2/master/bom.js');
+  const NOW = '2026-11-29T03:00:00.000Z', TODAY = '2026-11-29';
+  /* วันที่ของก้อนแบบเดิม = valid_from ใหม่สุดในก้อน ซึ่งเคยคิดจาก "แถวที่ยังไม่ลบ" จึงถอยหลังได้เมื่อกดลบ
+   * พอก้อนถอยต่ำกว่ารุ่นที่ลงวันที่ย้อนหลังไว้ รุ่นย้อนหลังนั้นเลื่อนขึ้นมาเป็นรุ่นใหม่สุด
+   * → PO ใหม่ได้สูตรของรุ่นย้อนหลัง · รหัสของสูตรเดิมหลุดทั้งที่ไม่ได้ลบ · บรรทัดที่เพิ่งลบยังอยู่ */
+  const mergeById = (rows, recs) => { const m = new Map(recs.map(r => [r.id, r])); return [...rows.filter(r => !m.has(r.id)), ...recs]; };
+  const del = (rows, id) => rows.map(r => (r.id === id ? { ...r, deleted: true, imported_at: NOW } : r));
+  const L = (code, usage, vf) => ({ id: bomId('PN-R', code), pn: 'PN-R', code, desc: code, unit: 'PCE', usage,
+                                    valid_from: vf, source: 'SAP x', deleted: false });
+  // ก้อนแบบเดิมที่ valid_from ไม่ตรงกัน (แก้ทีละบรรทัดมาก่อน) — B ถือวันที่ใหม่สุดของก้อน
+  const base = [L('A', 1, '2026-08-01'), L('B', 2, '2026-11-20')];
+  ok('ตั้งต้น: ก้อนแบบเดิม = รุ่นเดียว วันที่ = ตัวใหม่สุดในก้อน',
+     versionsOfPn(base, 'PN-R').length === 1 && versionsOfPn(base, 'PN-R')[0].from === '2026-11-20');
+
+  // ── ทาง 1: คีย์ hard copy ย้อนวันที่ให้อยู่ "ระหว่าง" วันที่เก่าสุดกับใหม่สุดของก้อน (วิธีกู้ที่หัว PR แนะนำ)
+  const hc = manualBomPlan({ pn: 'PN-R', mode: 'unit', valid_from: '2026-09-15', by: 'ส',
+                             lines: [{ code: 'B', qty: 2, unit: 'PCE' }] }, base,
+                           { materials: [{ material_code: 'B', description: 'B', unit: 'PCE' }], now: NOW, today: TODAY });
+  ok('hard copy ย้อนวันที่ = ลงเป็นรุ่นใหม่ ไม่ทับก้อน', hc.ok && hc.replacing === 0, JSON.stringify(hc.errors));
+  const afterHc = mergeById(base, [...hc.rows, ...hc.removed]);
+  ok('หลัง hard copy: PO ใหม่ยังได้สูตรของก้อนครบ (ก้อนยังเป็นรุ่นใหม่สุด)',
+     bomIndex(afterHc).rowsOf('PN-R', TODAY).map(r => r.code).sort().join() === 'A,B',
+     JSON.stringify(versionsOfPn(afterHc, 'PN-R').map(v => ({ from: v.from, codes: v.rows.map(r => r.code) }))));
+
+  // แล้วกด "ลบ" บรรทัด B ของก้อน (แถวที่ถือวันที่ใหม่สุด) — ของจริงที่พนักงานทำต่อ
+  const delHc = del(afterHc, bomId('PN-R', 'B'));
+  const ixHc = bomIndex(delHc);
+  ok('ลบ B แล้ว A ต้องไม่หลุดจากสูตรของ PO ใหม่ (เดิมสูตรกลายเป็นรุ่นย้อนหลัง = เหลือ B)',
+     ixHc.rowsOf('PN-R', TODAY).map(r => r.code).sort().join() === 'A' && ixHc.usageOf('PN-R', 'A', TODAY) === 1,
+     JSON.stringify(versionsOfPn(delHc, 'PN-R').map(v => ({ from: v.from, codes: v.rows.map(r => r.code) }))));
+  ok('บรรทัดที่เพิ่งลบ ต้องไม่อยู่ในสูตรของ PO ใหม่', ixHc.usageOf('PN-R', 'B', TODAY) === null,
+     String(ixHc.usageOf('PN-R', 'B', TODAY)));
+  ok('วันที่ของก้อนนิ่ง ไม่ถอยหลังเมื่อลบแถวที่ถือวันที่นั้น',
+     legacyFroms(delHc).get('PN-R') === '2026-11-20', String(legacyFroms(delHc).get('PN-R')));
+
+  // ── ทาง 2: นำเข้าไฟล์ (SAP / ใบเบิก) ย้อนวันที่ แล้วกดลบ — ทางเดียวกันแต่ผ่าน writeVersions
+  const wv = writeVersions(base, [{ pn: 'PN-R', code: 'B', usage: 2, unit: 'PCE', valid_from: '2026-09-15', source: 'SAP y' }],
+                           { today: TODAY, now: NOW });
+  const delWv = del(mergeById(base, [...wv.rows, ...wv.removed]), bomId('PN-R', 'B'));
+  const ixWv = bomIndex(delWv);
+  ok('นำเข้าไฟล์ย้อนวันที่ แล้วลบบรรทัดในก้อน = สูตรของ PO ใหม่ยังเป็นของก้อน',
+     ixWv.rowsOf('PN-R', TODAY).map(r => r.code).sort().join() === 'A' && ixWv.usageOf('PN-R', 'B', TODAY) === null,
+     JSON.stringify(versionsOfPn(delWv, 'PN-R').map(v => ({ from: v.from, codes: v.rows.map(r => r.code) }))));
+
+  // ── นำเข้าไฟล์วันเดียวกับก้อนหลังลบบรรทัด ต้องยังเจอก้อน (ไม่งั้นลงเป็นรุ่นใหม่ซ้อน = สองแถว active ของรหัสเดียวกัน)
+  const delOnly = del(base, bomId('PN-R', 'B'));
+  ok('หลังลบบรรทัด: นำเข้ารุ่นวันเดียวกับก้อนยังเจอก้อน (sameDateRows ใช้กฎเดียวกัน)',
+     sameDateRows(delOnly, 'PN-R', '2026-11-20').map(r => r.code).join() === 'A',
+     JSON.stringify(sameDateRows(delOnly, 'PN-R', '2026-11-20').map(r => r.code)));
+  ok('นำเข้ารุ่นวันเดียวกับก้อนหลังลบ = แทนก้อน ไม่เกิดสองแถว active ของรหัสเดียวกัน',
+     (() => {
+       const w2 = writeVersion(delOnly, 'PN-R', '2026-11-20', [{ pn: 'PN-R', code: 'A', usage: 3, unit: 'PCE' }], { now: NOW });
+       const after = mergeById(delOnly, [...w2.rows, ...w2.removed]);
+       const vs = versionsOfPn(after, 'PN-R');
+       return w2.replacing === 1 && vs.length === 1 && vs[0].rows.map(r => r.code).join() === 'A'
+              && bomIndex(after).usageOf('PN-R', 'A', TODAY) === 3;
+     })());
+
+  // ── ลบทุกลำดับบนก้อน 3 บรรทัด + รุ่นย้อนหลัง — ทุกก้าวต้องหายแค่บรรทัดที่ลบ
+  const K = (code, usage, vf) => ({ id: bomId('PN-R2', code), pn: 'PN-R2', code, desc: code, unit: 'PCE', usage,
+                                    valid_from: vf, source: 'SAP x', deleted: false });
+  const b2 = [K('A', 1, '2026-08-01'), K('B', 2, '2026-09-10'), K('C', 3, '2026-11-20')];
+  const back = writeVersions(b2, [{ pn: 'PN-R2', code: 'B', usage: 2, unit: 'PCE', valid_from: '2026-10-05', source: 'SAP y' }],
+                             { today: TODAY, now: NOW });
+  const b2all = mergeById(b2, [...back.rows, ...back.removed]);
+  const bad6 = [];
+  for (const first of ['A', 'B', 'C']) for (const second of ['A', 'B', 'C']) {
+    if (first === second) continue;
+    let rows = b2all; const want = new Set(['A', 'B', 'C']);
+    for (const c of [first, second]) {
+      rows = del(rows, bomId('PN-R2', c));
+      want.delete(c);
+      const got = bomIndex(rows).rowsOf('PN-R2', TODAY).map(r => r.code).sort().join();
+      if (got !== [...want].sort().join()) bad6.push({ seq: [first, second], after: c, got });
+    }
+  }
+  ok('ก้อน 3 บรรทัด + รุ่นย้อนหลัง · ลบสองบรรทัดทุกลำดับ = หายแค่บรรทัดที่ลบ',
+     bad6.length === 0, JSON.stringify(bad6.slice(0, 3)));
+
+  const srcW6 = fs.readFileSync(new URL('../v2/master/bom.js', import.meta.url), 'utf8');
+  ok('bom.js ไม่กลับไปคิดวันที่ของก้อนจากแถวที่ยังไม่ลบ (bomVersions กับ sameDateRows ใช้ legacyFroms ทั้งคู่)',
+     /const legacyAt = legacyFroms\(rows\);/.test(srcW6) && /const from = legacyAt\.get\(pn\) \|\| '';/.test(srcW6)
+     && /const legacyFrom = legacyFroms\(mine\)\.get\(p\) \|\| '';/.test(srcW6)
+     && !/live\.filter\(r => !isVersionedRow\(r\)\)/.test(srcW6));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
