@@ -24,7 +24,7 @@ import { writeBinCard, toCardLines, sheetNameFor, safeFileName, writeBuyPo } fro
 import { TABLES, dirtyRows, mergeIncoming, settlePushed, chunk, toWire,
          syncPlan, looksLikeOldScript, normKeysAll, missingTables,
          normalizeScriptUrl, syncBadge, syncTick, dirtyTables, sinceBySheet, askPlan,
-         ASK_MS, PUSH_DELAY_MS } from './core/sync.js';
+         ASK_MS, PUSH_DELAY_MS, API_TIMEOUT_MS } from './core/sync.js';
 import { versionFromHtml, isStale, filesToBust, NOTICE_ID, noticeDue, noticeCanClose, atScrollEnd } from './core/version.js';
 import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos, importPlan as importPlanKit } from './master/po-kit.js';
@@ -3797,6 +3797,7 @@ createApp({
                             needDeploy: false, msg: '' });
     let syncing = false;
     let lastFullAt = 0, askOffUntil = 0, asking = false, again = false, pushTimer = 0;
+    let fails = 0, failedAt = 0;   // พังติดกันกี่ครั้ง · เมื่อไหร่ — ให้ syncTick เว้นระยะลองใหม่ (retryAfter)
     const seen = {};   // { ชีต: เวลาที่จด } ที่ดึงตามไปแล้ว (ดู askPlan ใน core/sync.js)
 
     /**
@@ -3892,8 +3893,20 @@ createApp({
      */
     async function api(action, body = {}) {
       if (!sync.url) throw new Error('ยังไม่ได้ใส่ URL ของ Apps Script');
+      // ต้องมีเพดานเวลา — เน็ตค้างแบบไม่ตัดสาย fetch จะรอไม่รู้จบ แล้ว syncing ค้าง true
+      // ป้ายค้าง "กำลังซิงค์..." และซิงค์อัตโนมัติตายจนกว่าจะรีเฟรชหน้า (ผู้ตรวจ PR #210 รอบ 6)
+      // ส่งไปแล้วหมดเวลาไม่เสียหาย: แถวยังติดธงค้างส่ง รอบหน้าส่งซ้ำ เซิร์ฟเวอร์ upsert ด้วยกุญแจเดิม
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), API_TIMEOUT_MS);
+      try { return await apiCall(action, body, ctl.signal); }
+      catch (err) {
+        if (ctl.signal.aborted) throw new Error(`เซิร์ฟเวอร์ไม่ตอบภายใน ${API_TIMEOUT_MS / 1000} วินาที — เน็ตช้าหรือค้าง`);
+        throw err;
+      } finally { clearTimeout(timer); }
+    }
+    async function apiCall(action, body, signal) {
       const res = await fetch(sync.url, {
-        method: 'POST', redirect: 'follow',
+        method: 'POST', redirect: 'follow', signal,
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, token: sync.token, device: device.value, ...body })
       });
@@ -4018,6 +4031,7 @@ createApp({
         if (down) await runMoves();
         sync.lastOkAt = new Date().toISOString();
         sync.state = 'ok';
+        fails = 0;
         sync.msg = `ส่งขึ้น ${up} · รับมา ${down}`;
         saveSyncCfg();
         if (!silent) flash(`ซิงค์แล้ว · ส่งขึ้น ${up} · รับมา ${down}`);
@@ -4025,6 +4039,7 @@ createApp({
         sync.state = 'error';
         sync.error = err.message;
         sync.msg = '';
+        fails++; failedAt = Date.now();
         // เซิร์ฟเวอร์ยังเป็นสคริปต์รุ่นเก่า ต้องบอกให้ชัดว่าให้ไปกดอะไร
         // ไม่ใช่ปล่อยให้เห็นข้อความดิบแล้วเดาเอาเองว่าพังตรงไหน
         if (looksLikeOldScript(err.message)) sync.needDeploy = true;
@@ -4086,7 +4101,8 @@ createApp({
       if (!sync.auto || !sync.url) return;
       const now = Date.now();
       const what = syncTick({ now, lastFullAt, pending: pending.value.total, hidden: document.hidden,
-                              canAsk: now >= askOffUntil, failed: sync.state === 'error', busy: syncing || asking });
+                              canAsk: now >= askOffUntil, failed: sync.state === 'error', busy: syncing || asking,
+                              failedAt, fails });
       if (what === 'again') { again = true; return; }
       if (what === 'full') return syncNow(true);
       if (what === 'push') return syncNow(true, dirtyTables(syncStore.value));
@@ -4097,16 +4113,19 @@ createApp({
       catch (err) {
         // สคริปต์รุ่นเก่ายังไม่มี changes = กลับไปซิงค์เต็มทุก 2 นาที แล้วลองถามใหม่ใน 10 นาที
         if (looksLikeOldScript(err.message)) askOffUntil = Date.now() + 10 * 60000;
-        // เน็ตหลุด / ตั้งค่าผิด = ถือว่ารอบนี้พัง ป้ายแดงทันที · syncTick ถอยไปซิงค์เต็มทุก 2 นาที (ไม่ถามถี่ ป้ายไม่กะพริบ)
+        // เน็ตหลุด / ตั้งค่าผิด = ถือว่ารอบนี้พัง ป้ายแดงทันที · syncTick เว้นระยะลองใหม่ 20 → 40 → 80 → 120 วิ (ไม่ถามถี่ ป้ายไม่กะพริบ)
         // ไม่งั้นเครื่องที่ไม่ได้คีย์อะไรจะเขียวค้างได้ถึง 10 นาทีทั้งที่ติดต่อเซิร์ฟเวอร์ไม่ได้
-        else { sync.state = 'error'; sync.error = err.message; }
+        else { sync.state = 'error'; sync.error = err.message; fails++; failedAt = Date.now(); }
       } finally { asking = false; }
       const ts = res ? askPlan(res, seen) : [];
       if (ts.length) return syncNow(true, ts, res.stamps || {});
       againNow();
       if (!res) return;
-      // ไม่มีอะไรค้างส่ง และไม่มีตารางไหนเปลี่ยน = ข้อมูลในเครื่องเป็นปัจจุบัน
-      if (!pending.value.total && sync.state !== 'error') sync.lastOkAt = new Date().toISOString();
+      // ไม่มีอะไรค้างส่ง และไม่มีตารางไหนเปลี่ยน = ข้อมูลในเครื่องเป็นปัจจุบัน · ถามได้แล้ว = หายพัง (ของที่ค้างจากรอบที่พัง changes บอกมาเอง)
+      if (!pending.value.total && !syncing) {
+        sync.state = 'ok'; sync.error = ''; fails = 0;
+        sync.lastOkAt = new Date().toISOString();
+      }
     }
     setInterval(syncTickNow, ASK_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTickNow(); });

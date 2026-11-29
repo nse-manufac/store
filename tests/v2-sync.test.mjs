@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { TABLES, asText, asBool, asNum, dirtyRows, mergeIncoming, markSynced, settlePushed,
          chunk, toWire, syncPlan, looksLikeOldScript, normKeys, normKeysAll,
          KEY_COLS, missingTables, normalizeScriptUrl, syncBadge,
-         syncTick, dirtyTables, sinceBySheet, askPlan, FULL_MS, FULL_MS_OLD } from '../v2/core/sync.js';
+         syncTick, dirtyTables, sinceBySheet, askPlan, FULL_MS, FULL_MS_OLD, retryAfter, API_TIMEOUT_MS } from '../v2/core/sync.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -314,8 +314,22 @@ console.log('\n=== Q. ซิงค์ให้เครื่องอื่น�
   ok('สคริปต์รุ่นเก่า (ถามไม่ได้) = ซิงค์เต็มทุก 2 นาทีเหมือนเดิม ไม่ถาม',
      syncTick({ now: T, lastFullAt: T - FULL_MS_OLD, canAsk: false }) === 'full' && tk({ canAsk: false }) === '');
   ok('สคริปต์รุ่นเก่ายังส่งของค้างหลังบันทึกได้', tk({ canAsk: false, pending: 1 }) === 'push');
-  ok('รอบก่อนพัง = กลับไปแบบเดิม: ไม่ส่งซ้ำทุก 20 วินาที · ซิงค์เต็มทุก 2 นาที',
+  ok('รอบก่อนพัง = เพิ่งพังยังไม่ลองซ้ำ · ซิงค์เต็มกลับเป็นทุก 2 นาที',
      tk({ failed: true, pending: 4 }) === '' && syncTick({ now: T, lastFullAt: T - FULL_MS_OLD, failed: true }) === 'full');
+  // เจ้าของสั่ง 29 พ.ย. 2026: พังครั้งเดียวไม่ต้องรอซิงค์เต็ม 2 นาที — ลองส่ง/ถามใหม่แบบเว้นระยะ
+  ok('เว้นระยะลองใหม่ 20 → 40 → 80 → 120 วินาที แล้วหยุดที่ 120 (เท่ารอบซิงค์เต็มแบบเดิม)',
+     [1, 2, 3, 4, 5, 9].map(retryAfter).join() === '20000,40000,80000,120000,120000,120000' && retryAfter(0) === 20000,
+     [1, 2, 3, 4, 5, 9].map(retryAfter).join());
+  const tf = (fails, ago, o = {}) => tk({ failed: true, fails, failedAt: T - ago, ...o });
+  ok('พังครั้งเดียว (ถามพัง) แล้วมีของค้าง = รอบถัดไปส่งเลย ไม่รอซิงค์เต็ม 2 นาที',
+     tf(1, 18800, { pending: 1 }) === 'push' && tf(1, 18800) === 'ask', tf(1, 18800, { pending: 1 }));
+  ok('รอบถามเดินไม่ตรงเวลาที่พัง: พังที่ T+1.2 วิ รอบ T+20 ต้องลองได้ (เผื่อครึ่งรอบ) · พังเมื่อกี้ยังไม่ลอง',
+     tf(1, 10000, { pending: 1 }) === 'push' && tf(1, 9000, { pending: 1 }) === '');
+  ok('พังติดกันหลายครั้ง = ห่างออก ไม่ลองทุก 20 วินาที',
+     tf(2, 20000, { pending: 1 }) === '' && tf(2, 30000, { pending: 1 }) === 'push'
+     && tf(4, 60000) === '' && tf(4, 110000) === 'ask');
+  ok('พังอยู่ + แท็บซ่อน = ไม่ถาม แต่ยังลองส่งของค้าง', tf(1, 20000, { hidden: true }) === '' && tf(1, 20000, { hidden: true, pending: 1 }) === 'push');
+  ok('timeout ของคำขอ = 90 วินาที (มากกว่าเซิร์ฟเวอร์รอ lock 25 วิ + งานอ่าน/เขียน)', API_TIMEOUT_MS === 90000);
 
   const store = { entries: [{ id: 'a', dirty: true }], materials: [{ material_code: 'm', dirty: false }], weeks: [{ id: 'w', dirty: true }] };
   ok('ตารางที่มีของค้างส่ง', JSON.stringify(dirtyTables(store)) === '["entries","weeks"]', JSON.stringify(dirtyTables(store)));
@@ -349,7 +363,17 @@ console.log('\n=== Q. ซิงค์ให้เครื่องอื่น�
   ok("app.js: syncTick ตอบ 'again' = ตั้งธงต่อรอบ · ถามเสร็จแล้วไม่ได้ซิงค์ต่อ ก็ยังต่อรอบให้",
      /what === 'again'\) \{ again = true; return; \}/.test(tickSrc) && tickSrc.includes('againNow();'));
   ok('app.js: ถาม changes พังเพราะเน็ต/ตั้งค่า = ป้ายแดงทันที (ไม่เขียวค้าง 10 นาที)',
-     /else \{ sync\.state = 'error'; sync\.error = err\.message; \}/.test(tickSrc));
+     /else \{ sync\.state = 'error'; sync\.error = err\.message; fails\+\+; failedAt = Date\.now\(\); \}/.test(tickSrc));
+  ok('app.js: ส่งต่อ fails/failedAt ให้ syncTick · ซิงค์พังนับ · ซิงค์สำเร็จล้าง',
+     /failedAt, fails \}\);/.test(tickSrc)
+     && /catch \(err\) \{[^}]*fails\+\+; failedAt = Date\.now\(\);/.test(fn('async function syncNow'))
+     && /sync\.state = 'ok';\s*fails = 0;/.test(fn('async function syncNow')));
+  ok('app.js: ถามได้ ไม่มีของค้าง = หายพัง (ป้ายกลับเขียว ล้าง fails)',
+     /if \(!pending\.value\.total && !syncing\) \{\s*sync\.state = 'ok'; sync\.error = ''; fails = 0;/.test(tickSrc));
+  const apiSrc = fn('async function api(');
+  ok('app.js: api() มีเพดานเวลา — AbortController + API_TIMEOUT_MS · หมดเวลาบอกเป็นภาษาคน · ล้างตัวตั้งเวลาเสมอ',
+     /setTimeout\(\(\) => ctl\.abort\(\), API_TIMEOUT_MS\)/.test(apiSrc) && apiSrc.includes('ctl.signal.aborted')
+     && apiSrc.includes('finally { clearTimeout(timer); }') && /signal,/.test(fn('async function apiCall')));
   ok('app.js: ดึงใหม่ทั้งหมด ล้าง seen ก่อนซิงค์ (ไม่งั้นถามแล้วข้ามตารางที่เคยดึง)',
      resyncSrc.includes('delete seen[k]') && resyncSrc.indexOf('delete seen') < resyncSrc.indexOf('await syncNow'));
   ok('app.js: ดึงใหม่ทั้งหมด รอซิงค์ที่วิ่งอยู่จบก่อนล้าง since (ไม่งั้นตารางที่กำลังดึงเขียนทับแล้วไม่ถูกดึงใหม่)',
