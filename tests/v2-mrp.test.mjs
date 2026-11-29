@@ -1025,16 +1025,31 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
   ok('ช่องในแถวซ่อนตามหัว (ต้องใช้ · short · over · ล็อต · หมายเหตุ)',
      /<td v-if="!cardPool"[^>]*>\{\{ r\.need != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.short != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.over != null/.test(mv)
      && /<td v-if="!cardPool" class="mono"><a v-if="r\.lot"/.test(mv) && /<td v-if="!cardPool" class="hint">\{\{ noteCell\(r\) \}\}<\/td>/.test(mv));
-  ok('จำนวนหัวที่ซ่อน = จำนวนช่องที่ซ่อน (ตารางไม่เลื่อน)',
-     (mv.match(/<th v-if="!cardPool"/g) || []).length === (mv.match(/<td v-if="!cardPool"/g) || []).length);
+  {
+    // ไล่เงื่อนไขของหัวกับช่องตามลำดับจริง — ต้องตรงกันทีละตำแหน่ง ไม่ใช่แค่จำนวนเท่ากัน (ผู้ตรวจ #220 ข้อสังเกต 2)
+    const plain = mv.replace(/<!--[\s\S]*?-->/g, '');
+    const conds = tag => [...plain.matchAll(new RegExp('<' + tag + '(?=[ >])([^>]*)>', 'g'))]
+      .map(m => (/v-if="(!?cardPool)"/.exec(m[1] || '') || [, ''])[1]);
+    const th = conds('th'), td = conds('td');
+    ok('หัวกับช่องซ่อน/โชว์ตรงกันทีละตำแหน่ง (ตารางไม่เลื่อน)',
+       th.length > 10 && th.length === td.length && th.every((c, i) => c === td[i]));
+  }
   ok('การ์ดรหัสหน้ารายรหัส: เข้า / ออก แยกสองช่อง (ยอดเข้า · ยอดออก) · รหัสอื่นยังช่องเดียว',
      /<th v-if="!cardPool"[^>]*>เข้า\/ออก<\/th>/.test(mv) && /<th v-if="cardPool"[^>]*>ยอดเข้า<\/th><th v-if="cardPool"[^>]*>ยอดออก<\/th>/.test(mv)
      && /<td v-if="cardPool" class="mono"><b v-if="r\.moved >= 0"[^>]*>\{\{ r\.moved \}\}/.test(mv)
      && /<td v-if="cardPool" class="mono"><b v-if="r\.moved < 0"[^>]*>\{\{ -r\.moved \}\}/.test(mv)
      && (mv.match(/<th v-if="cardPool"/g) || []).length === (mv.match(/<td v-if="cardPool"/g) || []).length);
-  ok('การ์ด: ยกเลิกอยู่หน้าแก้ไขเสมอ (เรียงตรงกันทุกแถว) · สองปุ่มคนละสี',
-     /@click="askVoid\(r\)">ยกเลิก<\/button><button v-if="cardPool && r\.kind === 'issue'"[^>]*color:var\(--brand\)[^>]*>/.test(mv.replace(/\n\s*/g, ' ').replace(/" \s*@click/g, '" @click').replace(/> </g, '><'))
-     && /color:var\(--bad\);background:var\(--badbg\)[^"]*"\s*@click="askVoid\(r\)"/.test(mv));
+  ok('การ์ด: ยกเลิกอยู่หน้าแก้ไขเสมอ (เรียงตรงกันทุกแถว) · สองปุ่มคนละสีผ่าน class (hover ยังทำงาน)',
+     /class="btn void-soft"[\s\S]{0,60}askVoid\(r\)">ยกเลิก<\/button><button v-if="cardPool && r\.kind === 'issue'" class="btn edit-soft"/.test(mv));
+  ok('ปุ่มสีอ่อนมี hover · ไม่มี background แบบ inline ทับ',
+     /\.btn\.void-soft:hover,\.btn\.edit-soft:hover\{/.test(htmlC) && !/askVoid\(r\)[^\n]*background:/.test(mv) && !/style="[^"]*background:var\(--(badbg|soft)\)/.test(mv));
+  ok('การ์ดรหัสหน้ารายรหัส: แถวปรับยอดบอกที่มาใต้ป้าย (ล้างเศษ · นับได้ X · เหตุผล)',
+     /cardPool && isFracAdj\(r\) \? 'ล้างเศษ' : r\.kindLabel/.test(mv)
+     && /v-if="cardPool && r\.kind === 'adjust' && !isFracAdj\(r\)"[\s\S]{0,120}r\.counted_qty != null \? 'นับได้ ' \+ r\.counted_qty : reasonLabel\(r\)/.test(mv));
+  {
+    const appC = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    ok('isFracAdj · reasonLabel ส่งออกให้หน้าจอใช้', /reasonLabel, noteCell, isFracAdj/.test(appC));
+  }
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
   ok('P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
      /<th style="width:110px">P\/N<\/th>/.test(mv)
