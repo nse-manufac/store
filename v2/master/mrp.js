@@ -526,7 +526,7 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
     const useOf = new Map();
     for (const p of list) {
       // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
-      const got = new Set([...p.codes].filter(([, s]) => s && s.recv > 0).map(([c]) => txt(c).toUpperCase()));
+      const got = new Set([...p.codes].filter(([, s]) => s && s.recv !== 0).map(([c]) => txt(c).toUpperCase()));
       for (const b of (pn && bomRowsOf ? bomRowsOf(pn, p.since, c => got.has(c)) : null) || []) {
         const c = txt(b && b.code), u = Number(b && b.usage) || 0;
         if (!c || (skip && skip(c))) continue;
