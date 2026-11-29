@@ -43,7 +43,7 @@
  * ⚠️ ห้ามกรองนิติบุคคลของรายการด้วยอย่างอื่นนอกจาก e.entity === entity (A3)
  *    เรื่องติดตามใช้ sameEntity (เรื่องที่ยังไม่มีเจ้าของนับให้ทุกนิติบุคคล — แบบการ์ด short)
  */
-import { round5 } from '../core/ledger.js';
+import { round5, KINDS, REASONS, isFracAdj } from '../core/ledger.js';
 import { lastIssueAt } from '../core/balance.js';
 import { shortWhyOf, shortSettledBy, overSettledBy, sameEntity, OVER_MIN } from './follow.js';
 import { poHeaderIndex } from './po-kit.js';
@@ -804,4 +804,41 @@ export function isPoolItem(category, desc) {
   if (POOL_CATS.includes(txt(category).toUpperCase())) return true;
   const d = txt(desc).toUpperCase();
   return POOL_WORDS.some(w => new RegExp('(?:^|[^A-Z])' + w).test(d));
+}
+
+/**
+ * การ์ดรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ไม่มีช่องประเภท / หมายเหตุ / ผู้ทำ
+ *
+ * moveTagOf: ป้ายสั้นติดตัวเลขเข้า/ออก เฉพาะรายการที่ไม่ใช่รับเข้า / จ่ายออกธรรมดา — ไม่งั้นแถวส่งคืน Delta
+ *   จะดูเหมือนจ่ายออก · คืน { tag, sub } หรือ null
+ *   ล้างเศษที่ระบบทำเอง = "ล้างเศษ" · ปรับยอด = "ปรับยอด" + "เหตุผล · นับได้ X"
+ *   ⚠ แถว adjust มี counted_qty เสมอ (makeEntry โยน error ถ้าไม่ส่ง · core/ledger.js) — ถ้าเช็ก counted_qty ก่อน
+ *   บรรทัดเหตุผลจะวิ่งไม่ถึงเลย แล้วแถว "คีย์ผิดแล้วเพิ่งรู้" / "เจอของที่ไม่เคยบันทึก" จะขึ้นว่า "นับได้ X"
+ *   ทั้งที่ไม่ได้มาจากการนับ (ผู้ตรวจ #220 รอบ 2 · 3) · ต่อเหตุผลกับเลขนับเหมือน noteCell ในหน้าอื่น
+ *   ⚠ ต้องต่อ e.note ด้วย เพราะเหตุผล other บังคับให้เขียนอธิบายเพิ่ม (core/ledger.js) แล้วป้ายขึ้นว่า
+ *   "อื่น ๆ (ต้องเขียนเพิ่ม)" — ถ้าไม่ต่อ note การ์ดนี้จะบอกว่ามีข้อความอยู่แต่ไม่โชว์ (ผู้ตรวจ #220 รอบ 5)
+ */
+export function moveTagOf(e) {
+  if (!e || e.kind === 'receive' || e.kind === 'issue') return null;
+  if (isFracAdj(e)) return { tag: 'ล้างเศษ', sub: '' };
+  const tag = (KINDS[e.kind] || {}).label || String(e.kind || '');
+  if (e.kind !== 'adjust') return { tag, sub: '' };
+  const r = (REASONS.adjust || []).find(x => x.code === e.reason_code);
+  const why = r ? r.label : String(e.reason_code || '');
+  return { tag, sub: [why, e.counted_qty != null ? 'นับได้ ' + e.counted_qty : '',
+                      String(e.note || '')].filter(Boolean).join(' · ') };
+}
+
+/**
+ * ผู้เบิกของรายการจ่าย — กล่องจ่ายเก็บไว้ต้นหมายเหตุ "ผู้เบิก: X · …" (#204 · ไม่มีช่องแยก ไม่ต้องแก้ Apps Script)
+ * รายการที่คีย์ก่อนมีช่องผู้เบิก / นำเข้าจากไฟล์ = ''
+ *
+ * ⚠ ค่าว่างมีความหมาย: แถวจ่ายที่ requesterOf = '' คือแถวที่คีย์จากหน้าจ่ายออกหลัก (saveOut)
+ *   ซึ่งช่องบนจอชื่อ "ผู้เบิก" → e.person ของแถวนั้นคือ **ผู้เบิก** ไม่ใช่ผู้จ่าย
+ *   (กล่องจ่ายหน้ารายรหัส / ราย P/N เท่านั้นที่ person = ผู้จ่าย และจะมี "ผู้เบิก:" ในหมายเหตุคู่กันเสมอ)
+ *   หน้าจอจึงต้องใช้ requesterOf เป็นตัวบอกว่า person แปลว่าอะไร — ผู้ตรวจ #220 รอบ 3 ข้อ 1
+ */
+export function requesterOf(e) {
+  const m = /^ผู้เบิก:\s*([^·]*?)\s*(?:·|$)/.exec(String((e && e.note) || ''));
+  return m ? m[1] : '';
 }

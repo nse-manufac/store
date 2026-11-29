@@ -1016,5 +1016,98 @@ console.log('\n=== กันกดบันทึกซ้ำในหน้า�
   }
 }
 
+console.log('\n=== การ์ดรหัสหน้ารายรหัส: ซ่อนล็อต · Short · Over · หมายเหตุ (เจ้าของสั่ง 29 พ.ย. 2026) ===');
+{
+  const htmlC = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const mv = htmlC.slice(htmlC.indexOf("toggleFold('moves')"), htmlC.indexOf('รหัสนี้ยังไม่มีความเคลื่อนไหว'));
+  const th = h => new RegExp(`<th v-if="!cardPool"[^>]*>${h}</th>`).test(mv);
+  ok('หัวคอลัมน์ ต้องใช้ · Short · Over · ล็อต · หมายเหตุ ซ่อนเมื่อ cardPool', ['ต้องใช้', 'Short', 'Over', 'ล็อต', 'หมายเหตุ'].every(th));
+  ok('ช่องในแถวซ่อนตามหัว (ต้องใช้ · short · over · ล็อต · หมายเหตุ)',
+     /<td v-if="!cardPool"[^>]*>\{\{ r\.need != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.short != null/.test(mv) && /<td v-if="!cardPool"[^>]*>\{\{ r\.over != null/.test(mv)
+     && /<td v-if="!cardPool" class="mono"><a v-if="r\.lot"/.test(mv) && /<td v-if="!cardPool" class="hint">\{\{ noteCell\(r\) \}\}<\/td>/.test(mv));
+  {
+    // ไล่เงื่อนไขของหัวกับช่องตามลำดับจริง — ต้องตรงกันทีละตำแหน่ง ไม่ใช่แค่จำนวนเท่ากัน (ผู้ตรวจ #220 ข้อสังเกต 2)
+    const plain = mv.replace(/<!--[\s\S]*?-->/g, '');
+    const conds = tag => [...plain.matchAll(new RegExp('<' + tag + '(?=[ >])([^>]*)>', 'g'))]
+      .map(m => (/v-if="(!?cardPool)"/.exec(m[1] || '') || [, ''])[1]);
+    const th = conds('th'), td = conds('td');
+    ok('หัวกับช่องซ่อน/โชว์ตรงกันทีละตำแหน่ง (ตารางไม่เลื่อน)',
+       th.length > 10 && th.length === td.length && th.every((c, i) => c === td[i]));
+  }
+  ok('การ์ดรหัสหน้ารายรหัส: เข้า / ออก แยกสองช่อง (ยอดเข้า · ยอดออก) · ไม่มีช่องประเภท · รหัสอื่นยังช่องเดียว + ประเภท',
+     /<th v-if="!cardPool"[^>]*>เข้า\/ออก<\/th>/.test(mv) && /<th v-if="!cardPool"[^>]*>ประเภท<\/th>/.test(mv)
+     && /<th v-if="cardPool"[^>]*>ยอดเข้า<\/th><th v-if="cardPool"[^>]*>ยอดออก<\/th>/.test(mv)
+     && /<td v-if="cardPool" class="mono"><template v-if="r\.moved >= 0"><b[^>]*>\{\{ r\.moved \}\}/.test(mv)
+     && /<td v-if="cardPool" class="mono"><template v-if="r\.moved < 0"><b[^>]*>\{\{ -r\.moved \}\}/.test(mv)
+     && (mv.match(/moveTagOf\(r\)\.tag/g) || []).length === 2);
+  ok('การ์ด: ยกเลิกอยู่หน้าแก้ไขเสมอ (เรียงตรงกันทุกแถว) · สองปุ่มคนละสีผ่าน class (hover ยังทำงาน)',
+     /class="btn void-soft"[\s\S]{0,60}askVoid\(r\)">ยกเลิก<\/button><button v-if="cardPool && r\.kind === 'issue'" class="btn edit-soft"/.test(mv));
+  ok('ปุ่มสีอ่อนมี hover · ไม่มี background แบบ inline ทับ',
+     /\.btn\.void-soft:hover,\.btn\.edit-soft:hover\{/.test(htmlC) && !/askVoid\(r\)[^\n]*background:/.test(mv) && !/style="[^"]*background:var\(--(badbg|soft)\)/.test(mv));
+  {
+    const { moveTagOf, requesterOf } = await import('../v2/master/mrp.js');
+    const T = e => JSON.stringify(moveTagOf(e));
+    ok('moveTagOf: รับเข้า / จ่ายออกธรรมดาไม่มีป้าย · ส่งคืน Delta · ยกยอดมา · ของเสีย มีป้ายชื่อชนิด',
+       moveTagOf({ kind: 'receive' }) === null && moveTagOf({ kind: 'issue' }) === null
+       && T({ kind: 'sendback', reason_code: 'over' }) === '{"tag":"ส่งคืน Delta","sub":""}'
+       && T({ kind: 'open' }) === '{"tag":"ยกยอดมา","sub":""}' && moveTagOf({ kind: 'scrap' }).tag === 'ของเสีย');
+    // แถว adjust ที่ makeEntry สร้างได้จริงมี counted_qty เสมอ จึงต้องเทียบกับของจริง ไม่ใช่ object ปลอมที่ไม่มีเลขนับ
+    // (เทสเดิมยืนยัน state ที่สร้างไม่ได้ จึงเขียวทั้งที่บรรทัดเหตุผลวิ่งไม่ถึง — ผู้ตรวจ #220 รอบ 3 ข้อ 2)
+    const { makeEntry } = await import('../v2/core/ledger.js');
+    const adj = (reason_code, counted_qty = 28.634, note) => makeEntry({ entity: EN, kind: 'adjust', material_code: A,
+      reason_code, counted_qty, book_qty: 10, person: 'ก', device: 'd1', at: TODAY + 'T01:00:00.000Z', note });
+    ok('moveTagOf: แถวปรับยอดบอกเหตุผลที่เลือกไว้จริง ไม่ใช่ "นับได้ X" เหมือนกันหมด (ของจริงจาก makeEntry)',
+       T(adj('count')) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 28.634"}'
+       && T(adj('keyerr')) === '{"tag":"ปรับยอด","sub":"คีย์ผิดแล้วเพิ่งรู้ · นับได้ 28.634"}'
+       && T(adj('found')) === '{"tag":"ปรับยอด","sub":"เจอของที่ไม่เคยบันทึก · นับได้ 28.634"}',
+       T(adj('keyerr')));
+    // เหตุผล other บังคับให้เขียนคำอธิบายลง note (ledger.js) · การ์ดนี้ซ่อนช่องหมายเหตุ
+    // ถ้าไม่ต่อ note ป้ายจะขึ้นว่า "ต้องเขียนเพิ่ม" แล้วไม่โชว์สิ่งที่เขียน — ผู้ตรวจ #220 รอบ 5
+    ok('moveTagOf: แถวปรับยอดเหตุผล "อื่น ๆ" โชว์คำอธิบายที่เขียนไว้ด้วย · เหตุผลอื่นที่มีหมายเหตุก็ต่อให้เหมือน noteCell',
+       T(adj('other', 3, 'ของตกร่องน้ำหลังอาคาร')) === '{"tag":"ปรับยอด","sub":"อื่น ๆ (ต้องเขียนเพิ่ม) · นับได้ 3 · ของตกร่องน้ำหลังอาคาร"}'
+       && T(adj('count', 3, 'นับใหม่พร้อมหัวหน้ากะ')) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 3 · นับใหม่พร้อมหัวหน้ากะ"}'
+       && T(adj('count', 3)) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 3"}',
+       T(adj('other', 3, 'ของตกร่องน้ำหลังอาคาร')));
+    ok('moveTagOf: ล้างเศษที่ระบบทำเองยังเป็น "ล้างเศษ" เฉย ๆ · นับได้ 0 ไม่หาย · เหตุผลที่ไม่รู้จักขึ้นรหัสดิบ',
+       T(adj('frac', 0)) === '{"tag":"ล้างเศษ","sub":""}'
+       && T(adj('count', 0)) === '{"tag":"ปรับยอด","sub":"นับได้ไม่ตรงสมุด · นับได้ 0"}'
+       && T({ kind: 'adjust', reason_code: 'xyz' }) === '{"tag":"ปรับยอด","sub":"xyz"}');
+    ok('requesterOf: อ่าน "ผู้เบิก: X" ต้นหมายเหตุ · ตัดหลัง · · ไม่มี = ว่าง',
+       requesterOf({ note: 'ผู้เบิก: ซายหน่อง' }) === 'ซายหน่อง'
+       && requesterOf({ note: 'ผู้เบิก: วาย หน่อง · แทนรายการ T1 ที่ยกเลิก (แก้โดย A)' }) === 'วาย หน่อง'
+       && requesterOf({ note: 'จ่ายตาม kit · ผู้เบิก: X' }) === '' && requesterOf({ note: '' }) === '' && requesterOf(null) === '');
+    ok('การ์ดรหัสหน้ารายรหัส: ผู้เบิก · ผู้จ่าย สองช่อง · รหัสอื่นยังเป็นช่อง "ผู้ทำ" เดิม',
+       /<th v-if="cardPool"[^>]*>ผู้เบิก<\/th><th v-if="cardPool"[^>]*>ผู้จ่าย<\/th>/.test(mv)
+       && /<th v-if="!cardPool"[^>]*>ผู้ทำ<\/th>/.test(mv));
+    {
+      /* ค่าที่ขึ้นในสองช่องนั้นเป็นของใคร — ดึงนิพจน์จาก template จริงมารันกับรายการที่ makeEntry สร้างตามแต่ละทาง
+       * person ของแถวจ่ายมีสองความหมาย: saveOut = ผู้เบิก (ช่องบนจอชื่อ "ผู้เบิก" · ไม่มี "ผู้เบิก:" ในหมายเหตุ)
+       * postPoIssues = ผู้จ่าย (มี "ผู้เบิก: X" คู่กันเสมอ) — ลงช่องผิดแปลว่าจอบอกว่าคนมาเบิกเป็นคนจ่าย (ผู้ตรวจ #220 รอบ 3 ข้อ 1) */
+      const cells = [...mv.matchAll(/<td v-if="cardPool">\{\{ ([\s\S]+?) \}\}<\/td>/g)].map(m => m[1]);
+      const fns = cells.map(src => new Function('r', 'requesterOf', 'return (' + src + ');'));
+      const show = e => fns.map(f => f(e, requesterOf)).join(' | ');
+      const iss = (person, note = '') => makeEntry({ entity: EN, kind: 'issue', material_code: A, qty: 3,
+        doc_kind: 'po', doc_ref: 'TM0001H961', part_no: 'PN-A', person, note, device: 'd1', at: TODAY + 'T01:00:00.000Z' });
+      ok('ช่องผู้เบิก / ผู้จ่าย: ดึงนิพจน์จาก template ได้สองช่อง', cells.length === 2, 'เจอ ' + cells.length);
+      ok('แถวจ่ายจากหน้าจ่ายออกหลัก (ไม่มี "ผู้เบิก:" ในหมายเหตุ): ชื่อลงช่องผู้เบิก ไม่ใช่ผู้จ่าย',
+         show(iss('สมหญิง')) === 'สมหญิง | —', show(iss('สมหญิง')));
+      ok('แถวจ่ายจากกล่องจ่ายหน้ารายรหัส: ผู้เบิกจากหมายเหตุ · ผู้จ่าย = person',
+         show(iss('สมชาย', 'ผู้เบิก: สมหญิง · แบ่งจาก PO อื่น')) === 'สมหญิง | สมชาย',
+         show(iss('สมชาย', 'ผู้เบิก: สมหญิง · แบ่งจาก PO อื่น')));
+      ok('แถวที่ไม่ใช่จ่ายออกไม่โชว์ชื่อทั้งสองช่อง (ไม่โชว์ผู้รับ — เจ้าของเลือก 29 พ.ย. 2026)',
+         show(makeEntry({ entity: EN, kind: 'receive', material_code: A, qty: 5, lot: 'L1', doc_kind: 'po',
+           doc_ref: 'TM0001H961', person: 'สมปอง', device: 'd1', at: TODAY + 'T01:00:00.000Z' })) === '— | —'
+         && show(adj('count')) === '— | —');
+    }
+  }
+  {
+    const appC = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    ok('moveTagOf · requesterOf ส่งออกให้หน้าจอใช้', /moveTagOf, requesterOf,\s*\n\s*voidBox/.test(appC.replace(/\r\n/g, '\n')) && /isPoolItem, moveTagOf, requesterOf \} from '\.\/master\/mrp\.js'/.test(appC));
+  }
+  ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
+  ok('P/N · เอกสาร ยังอยู่ทุกรหัส',
+     /<th style="width:110px">P\/N<\/th>/.test(mv) && /<th style="width:110px">เอกสาร<\/th>/.test(mv));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
