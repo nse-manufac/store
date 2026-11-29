@@ -691,7 +691,7 @@ console.log('\n=== จ่ายออกทีละ PO จากหน้าย
   //   (ลองถอด fixSweepAt ออกจาก run() ตอนเขียนเทสนี้ บน main ที่ยังไม่มี #202 → ข้อบนแดง ได้ 40.5)
   ok('fixSweepAt: ไม่มีใบที่ใหม่กว่า → ใช้วันของใบที่แก้ · bpFixSave เรียกหลังใส่ใบแทนแล้ว',
      fixSweepAt([], 'E', 'PO-1', 'C1', '2026-11-02T01:00:00.000Z') === '2026-11-02T01:00:00.000Z'
-     && /entries\.value\.push\(\.\.\.add\);[\s\S]{0,400}const at = fixSweepAt\(entries\.value, entity\.value, bpFix\.po, src\.material_code, src\.at\);/.test(app));
+     && /entries\.value\.push\(\.\.\.add\);[\s\S]{0,400}const at = fixSweepAt\(entries\.value, entity\.value, po, src\.material_code, src\.at\);/.test(app));
 }
 
 console.log('\n=== แก้รายการจ่ายเกิน BOM จากหน้ายอดคงคลัง (เจ้าของสั่ง 28 พ.ย. 2026) ===');
@@ -967,6 +967,40 @@ console.log('\n=== M-pool. แท็บ MRP: รายการหน้าร�
   ok('บรรทัด pool ไม่มีป้ายสถานะ (ช่องว่าง · ประหยัดที่จอ)', mrpLineLabel({ state: 'pool', diff: -1 })[0] === '');
   const appP = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('app.js: แท็บ MRP ส่ง pool: isPoolCode', /tolOf: fracTolAt,\s*pool: isPoolCode \}\)/.test(appP));
+}
+
+console.log('\n=== C-fix. แก้รายการจ่ายจากการ์ด — รหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) ===');
+{
+  const { codeFixCheck } = await import('../v2/master/mrp.js');
+  const dn = codeFixCheck(945.044, 54, 53), up = codeFixCheck(10, 2, 50), zero = codeFixCheck(5, 3, 0);
+  ok('codeFixCheck: ลด → คงคลังรวมเพิ่มตาม (945.044 + 54 − 53) · ผ่าน round5',
+     dn.ok && dn.totalAfter === 946.044 && dn.qty === 53 && dn.old === 54 && codeFixCheck(0.3, 0.2, 0.1).totalAfter === 0.4);
+  ok('codeFixCheck: เพิ่มเกินคงคลังรวมได้ ไม่บล็อก (A4 ข้อยกเว้น) · ยอดหลังแก้ติดลบให้เห็น', up.ok && up.totalAfter === -38);
+  ok('codeFixCheck: ใส่ 0 = ยกเลิกอย่างเดียว ผ่าน', zero.ok && zero.qty === 0 && zero.totalAfter === 8);
+  const mrpSrc = readFileSync(new URL('../v2/master/mrp.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('jsdoc ของ codeIssueCheck ติดกับฟังก์ชันของมัน (ผู้ตรวจ #217 ข้อสังเกต ก)',
+     /ok = qty > 0 อย่างเดียว[\s\S]{0,200}\*\/\nexport function codeIssueCheck\(/.test(mrpSrc));
+  ok('codeFixCheck: เท่าเดิม / ติดลบ / ว่าง / ไม่ใช่ตัวเลข ไม่ผ่าน',
+     codeFixCheck(5, 3, 3).same && !codeFixCheck(5, 3, 3).ok && !codeFixCheck(5, 3, -1).ok
+     && [null, '', undefined, 'x', Infinity].every(v => !codeFixCheck(5, 3, v).ok && codeFixCheck(5, 3, v).qty === null));
+  const appF = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlF = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('การ์ด: ปุ่มแก้ไขขึ้นเฉพาะแถวจ่ายออกของรหัสหน้ารายรหัส (cardPool = isPoolCode)',
+     htmlF.includes(`v-if="cardPool && r.kind === 'issue'"`) && htmlF.includes('@click="cdFixOpen(r)"')
+     && /const cardPool = computed\(\(\) => !!cardCode\.value && isPoolCode\(normCode\(cardCode\.value\)\)\);/.test(appF));
+  ok('การ์ด: บันทึกผ่าน replaceIssue ตัวเดียวกับหน้าราย P/N · ด่าน ok / ชื่อผู้แก้ / เหตุผล / ต้องเป็นรหัสกลุ่มนี้',
+     /async function cdFixSave\(\) \{\s*const c = cdFixChk\.value, src = cdFixSrc\.value, by = cdFix\.by\.trim\(\);\s*if \(cdFix\.busy \|\| !c \|\| !c\.ok \|\| !src \|\| !by \|\| cdFixWhy\.value \|\| !cardPool\.value\) return;[\s\S]{0,60}try \{ await replaceIssue\(src, c\.qty, by, cdFix\.reason\.trim\(\)\);/.test(appF)
+     && /cdFixSrc = computed\(\(\) => \(cdFix\.open \? entries\.value\.find\(e => e\.id === cdFix\.id && e\.entity === entity\.value && e\.kind === 'issue' && alive\(e\)\)/.test(appF));
+  // กดบันทึกรัว ๆ ระหว่างรอ db.put → replaceIssue วิ่งสองรอบ ยกเลิกใบเดิมครั้งเดียวแต่สร้างใบแทนสองใบ = ตัดของสองเท่าเงียบ ๆ (ผู้ตรวจ #217 รอบ 3)
+  ok('การ์ด: กดบันทึกการแก้ซ้ำระหว่างรอเขียนลงเครื่องไม่ได้ (busy เหมือน ciIssSave) · คืนค่าใน finally · ปุ่มเทาด้วย',
+     /const cdFix = reactive\(\{[^}]*busy: false[^}]*\}\);/.test(appF)
+     && /if \(cdFix\.busy \|\|[^\n]*\) return;\s*cdFix\.busy = true;/.test(appF)
+     && /finally \{ cdFix\.busy = false; \}/.test(appF)
+     && htmlF.includes('|| cdFix.busy">บันทึกการแก้</button>'));
+  ok('replaceIssue: รายการไม่ใส่ PO ไม่ล้างเศษ (ไม่มีเศษ PO ให้ล้าง)', /if \(po\) try \{\s*\/\/[^\n]*\n\s*const at = fixSweepAt\(/.test(appF));
+  ok('กล่องแก้ในการ์ดโชว์คงคลังรวมก่อน → หลังแก้ · ปุ่มบันทึกปิดจนกว่าจะครบ',
+     htmlF.includes('คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b>')
+     && htmlF.includes(':disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy"'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
