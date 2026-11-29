@@ -649,12 +649,12 @@ console.log('\n=== จ่ายออกทีละ PO จากหน้าย
   ok('จอ: ปุ่ม "จ่าย" ท้ายแถว PO เรียก bpIssOpen(r.pn, p.po, l.code) แบบ @click.stop',
      /@click\.stop="bpIssOpen\(r\.pn, p\.po, l\.code\)">จ่าย<\/button>/.test(html));
   ok('จอ: ปุ่มบันทึกปิดเมื่อไม่ผ่านกฎ / ไม่มีชื่อผู้จ่าย / ไม่มีชื่อผู้เบิก / ไม่มีวันที่',
-     /@click="bpIssSave"\s*:disabled="!bpIssChk \|\| !bpIssChk\.ok \|\| !bpIss\.person \|\| !bpIss\.requester \|\| !bpIss\.date"/.test(html));
+     /@click="bpIssSave"\s*:disabled="!bpIssChk \|\| !bpIssChk\.ok \|\| !bpIss\.person \|\| !bpIss\.requester \|\| !bpIss\.date \|\| bpIss\.busy"/.test(html));
   ok('จอ: มีช่องชื่อผู้เบิก ต่อจากชื่อผู้จ่าย (เจ้าของขอ 28 พ.ย. 2026)',
      /ชื่อผู้จ่าย<input v-model\.trim="bpIss\.person"><\/label>\s*<label class="f grow">ชื่อผู้เบิก<input v-model\.trim="bpIss\.requester"/.test(html));
   ok('app.js: เปิดกล่องตั้งวันที่เป็นวันนี้ · บันทึกเช็กกฎซ้ำก่อนเขียน · อ้าง PO ของปุ่มที่กด',
      /bpIssOpen\(pn, po, code\) \{\s*Object\.assign\(bpIss, \{ open: true, pn, po, code, date: todayLocal\(\)/.test(app)
-     && /if \(!c \|\| !c\.ok \|\| !bpIss\.person \|\| !bpIss\.requester \|\| !bpIss\.date \|\| futureBlocked\(bpIss\.date\)\) return;/.test(app)
+     && /if \(bpIss\.busy \|\| !c \|\| !c\.ok \|\| !bpIss\.person \|\| !bpIss\.requester \|\| !bpIss\.date \|\| futureBlocked\(bpIss\.date\)\) return;/.test(app)
      && /postPoIssue\(\{ po: bpIss\.po, code: bpIss\.code, pn: bpIss\.pn,/.test(app) && /doc_kind: 'po', doc_ref: p\.po, part_no: pn,/.test(app));
   ok('app.js: ผู้เบิกลงหมายเหตุเป็น "ผู้เบิก: ชื่อ" (ไม่เพิ่มช่องใหม่ ไม่ต้องแก้ Apps Script) · เปิดกล่องใหม่ล้างชื่อผู้เบิก',
      /'ผู้เบิก: ' \+ requester/.test(app) && /requester: bpIss\.requester/.test(app) && /date: todayLocal\(\), requester: '', qty: null/.test(app));
@@ -1001,6 +1001,19 @@ console.log('\n=== C-fix. แก้รายการจ่ายจากกา
   ok('กล่องแก้ในการ์ดโชว์คงคลังรวมก่อน → หลังแก้ · ปุ่มบันทึกปิดจนกว่าจะครบ',
      htmlF.includes('คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b>')
      && htmlF.includes(':disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy"'));
+}
+
+console.log('\n=== กันกดบันทึกซ้ำในหน้าราย P/N (29 พ.ย. 2026 · ต่อจากผู้ตรวจ #217) ===');
+{
+  const appB = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlB = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  for (const k of ['bpIss', 'bpFix']) {
+    const save = k + 'Save';
+    ok(`${save}: busy กันกดซ้ำ · ตั้งก่อน await · คืนใน finally · ปุ่มบันทึกเทาระหว่างรอ`,
+       new RegExp(`const ${k} = reactive\\(\\{[^}]*busy: false[^}]*\\}\\);`).test(appB)
+       && new RegExp(`async function ${save}\\(\\) \\{[\\s\\S]{0,400}?if \\(${k}\\.busy \\|\\| [^\\n]*\\) return;\\s*${k}\\.busy = true;\\s*try \\{[\\s\\S]{0,400}?finally \\{ ${k}\\.busy = false; \\}`).test(appB)
+       && new RegExp(`@click="${save}"[^>]*\\|\\| ${k}\\.busy"`).test(htmlB));
+  }
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
