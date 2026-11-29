@@ -35,7 +35,7 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, fifoSplit, isPoolItem } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
@@ -1799,7 +1799,8 @@ createApp({
     const balShown = computed(() => {
       const t = balQ.value.trim().toUpperCase();
       // รายรหัส = เคมี · TERMINAL · SOLDER · TUBE · TAPE (เจ้าของสั่ง 28 พ.ย. 2026) — ของที่จ่ายจากยอดรวม · กฎอยู่ที่ isPoolItem
-      // ของอื่นดูราย P/N · กลุ่มนี้ไม่คิด Short / Over (fsCalc กรองออก) → การ์ด Short / Over ราย PO ไม่ขึ้น · ช่อง N / O ในไฟล์ Bin Card เป็น "-"
+      // ของอื่นดูราย P/N · กลุ่มนี้ไม่คิด Short / Over (fsCalc กรองออก) → การ์ด "Short / Over ราย PO" บนจอ กับ N / O ของแถว "รวม" ในไฟล์ Bin Card เป็น "-"
+      //   ส่วน N / O รายบรรทัดของการ์ด (cardShortOver ผ่าน withSO) ยังคิดตามเดิม ไม่ได้กรอง
       const pool = balAll.value.filter(r =>
         (balZero.value || r.qty !== 0) &&
         isPoolItem(r.category, r.desc) &&
@@ -1993,33 +1994,37 @@ createApp({
     const bpFixSrc = computed(() => bpFixList.value.find(e => e.id === bpFix.id) || null);
     const bpFixChk = computed(() => (bpFixRow.value && bpFixSrc.value ? poFixCheck(bpFixRow.value, bpFixSrc.value.qty, bpFix.qty) : null));
     const bpFixWhy = computed(() => stopWhyProblem(bpFix.reason));
+    /* ยกเลิกรายการจ่ายเดิม (ยังอยู่ในสมุด · B1) แล้วบันทึกจำนวนที่ถูกแทน · qty 0 = ยกเลิกอย่างเดียว · แล้วล้างเศษใหม่ถ้ายังเหลือ
+     * ใช้ร่วมกันระหว่างกล่องแก้หน้าราย P/N (bpFixSave) กับปุ่มแก้ไขในการ์ด (cdFixSave) — กฎว่าแก้ได้แค่ไหนอยู่ที่ตัวเช็กของแต่ละทาง */
+    async function replaceIssue(src, qty, by, reason) {
+      const po = String(src.doc_ref || '');
+      const { tw, all } = voidBundle(src, by, `แก้รายการจ่าย — ${src.qty} → ${qty}: ${reason}`);
+      const add = qty > 0 ? [makeEntry({ entity: src.entity, kind: 'issue', material_code: src.material_code, qty,
+        lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
+        at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date,
+        reqmt_qty: src.reqmt_qty, issued_qty: src.issued_qty,
+        note: [src.note, `แทนรายการ ${src.qty} ที่ยกเลิก (แก้โดย ${by})`].filter(Boolean).join(' · ') })] : [];
+      await db.put('entries', [...all, ...add]);
+      for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
+      entries.value.push(...add);
+      let crumbs = [], crumbErr = '';   // ยกเลิกล้างเศษคู่ไปแล้ว → ถ้ายังเหลือเศษจริงล้างใหม่ · รายการไม่ใส่ PO ไม่มีเศษ PO ให้ล้าง
+      if (po) try {
+        // ไม่เก่ากว่าใบจ่ายใบล่าสุด — แก้แถวเก่าแล้วล้างเศษ ณ วันใบเก่า จะผูกคู่กับใบที่ใหม่กว่าไม่ได้ (ผู้ตรวจ #206)
+        const at = fixSweepAt(entries.value, entity.value, po, src.material_code, src.at);
+        crumbs = fracSweep(entries.value, entity.value, po, [src.material_code], fracTolAt,
+                           { person: by, device: device.value, at, part_no: src.part_no });
+        if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
+      } catch (err) { crumbs = []; crumbErr = err.message; }
+      db.announce('entries');
+      flash(`แก้แล้ว ${src.material_code} · PO ${po || 'ไม่ใส่ PO'}: ${src.qty} → ${qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
+            + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '') + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '')
+            + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
+    }
     async function bpFixSave() {
       const c = bpFixChk.value, src = bpFixSrc.value, by = bpFix.by.trim();
       if (!c || !c.ok || !src || !by || bpFixWhy.value) return;
-      try {
-        const { tw, all } = voidBundle(src, by, `แก้รายการจ่าย — ${src.qty} → ${c.qty}: ${bpFix.reason.trim()}`);
-        const add = c.qty > 0 ? [makeEntry({ entity: src.entity, kind: 'issue', material_code: src.material_code, qty: c.qty,
-          lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
-          at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date,
-          reqmt_qty: src.reqmt_qty, issued_qty: src.issued_qty,
-          note: [src.note, `แทนรายการ ${src.qty} ที่ยกเลิก (แก้โดย ${by})`].filter(Boolean).join(' · ') })] : [];
-        await db.put('entries', [...all, ...add]);
-        for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
-        entries.value.push(...add);
-        let crumbs = [], crumbErr = '';   // ยกเลิกล้างเศษคู่ไปแล้ว → ถ้ายังเหลือเศษจริงล้างใหม่
-        try {
-          // ไม่เก่ากว่าใบจ่ายใบล่าสุด — แก้แถวเก่าแล้วล้างเศษ ณ วันใบเก่า จะผูกคู่กับใบที่ใหม่กว่าไม่ได้ (ผู้ตรวจ #206)
-          const at = fixSweepAt(entries.value, entity.value, bpFix.po, src.material_code, src.at);
-          crumbs = fracSweep(entries.value, entity.value, bpFix.po, [src.material_code], fracTolAt,
-                             { person: by, device: device.value, at, part_no: src.part_no });
-          if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
-        } catch (err) { crumbs = []; crumbErr = err.message; }
-        db.announce('entries');
-        flash(`แก้แล้ว ${bpFix.code} · PO ${bpFix.po}: ${src.qty} → ${c.qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
-              + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '') + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '')
-              + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
-        bpFix.open = false;
-      } catch (err) { flash(err.message, true); }
+      try { await replaceIssue(src, c.qty, by, bpFix.reason.trim()); bpFix.open = false; }
+      catch (err) { flash(err.message, true); }
     }
     const bpMoves = computed(() => {
       const out = {};
@@ -2064,6 +2069,22 @@ createApp({
     const card = computed(() => (cardCode.value && entity.value)
       ? withSO(cardRows(entries.value, entity.value, normCode(cardCode.value))).reverse() : []);
     const cardPoSO = computed(() => cardCode.value ? codeShortOver(fsCalc.value, normCode(cardCode.value), shorts.value) : []);
+    /* แก้รายการจ่ายจากการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — เฉพาะรหัสหน้ารายรหัส (isPoolCode) ที่ไม่ขึ้นหน้าราย P/N แล้วตั้งแต่ #215
+     * กฎเดียวกับกล่องจ่ายหน้ารายรหัส: ไม่บล็อก ไม่คุม BOM · โชว์คงคลังรวมก่อน → หลังแก้ (codeFixCheck) · บันทึกทางเดียวกับหน้าราย P/N (replaceIssue)
+     * ยอดติดลบราย PO ของกลุ่มนี้ไม่ทำป้าย — ข้อมูลจริง 29 พ.ย. TUE-H 128 จาก 182 รหัสมี PO ติดลบ แต่ยอดรวมไม่ติดลบสักรหัส (จ่ายข้าม PO)
+     *   เจ้าของเลือกเตือนแค่ยอดรวมติดลบ ซึ่งหน้ารายรหัสกับหัวการ์ดขึ้นตัวแดงอยู่แล้ว */
+    const cardPool = computed(() => !!cardCode.value && isPoolCode(normCode(cardCode.value)));
+    const cdFix = reactive({ open: false, id: '', qty: null, reason: '', by: '' });
+    function cdFixOpen(r) { Object.assign(cdFix, { open: true, id: r.id, qty: null, reason: '' }); }   // ชื่อผู้แก้จำไว้
+    const cdFixSrc = computed(() => (cdFix.open ? entries.value.find(e => e.id === cdFix.id && e.kind === 'issue' && alive(e)) || null : null));
+    const cdFixChk = computed(() => (cdFixSrc.value ? codeFixCheck(cardBal.value, cdFixSrc.value.qty, cdFix.qty) : null));
+    const cdFixWhy = computed(() => stopWhyProblem(cdFix.reason));
+    async function cdFixSave() {
+      const c = cdFixChk.value, src = cdFixSrc.value, by = cdFix.by.trim();
+      if (!c || !c.ok || !src || !by || cdFixWhy.value || !cardPool.value) return;
+      try { await replaceIssue(src, c.qty, by, cdFix.reason.trim()); cdFix.open = false; }
+      catch (err) { flash(err.message, true); }
+    }
     // ยอดรวมทุก PO ของรหัสนี้ — บนจอกับในไฟล์ Bin Card ใช้ตัวคิดเดียวกัน (เจ้าของสั่ง 16 ต.ค. 2026)
     const cardSOTotal = computed(() => shortOverTotal(cardPoSO.value));
     const soTotalOf = code => shortOverTotal(codeShortOver(fsCalc.value, normCode(code), shorts.value));
@@ -4340,6 +4361,7 @@ createApp({
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
+      cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixChk, cdFixWhy, cdFixSave,
       fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
