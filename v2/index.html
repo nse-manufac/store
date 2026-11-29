@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-28.17">
+<meta name="app-version" content="2026-11-29.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1836,7 +1836,7 @@ textarea{font:inherit}
                   <th style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
                   <th style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
                   <th style="width:110px">เอกสาร</th><th style="width:100px">ผู้ทำ</th>
-                  <th>หมายเหตุ</th><th style="width:70px" class="noprint"></th></tr></thead>
+                  <th>หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
                 <tbody><tr v-for="r in card" :key="r.id">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
                   <td><span class="tag">{{ r.kindLabel }}</span></td>
@@ -1855,7 +1855,10 @@ textarea{font:inherit}
                   <td class="mono">{{ r.doc_ref || '—' }}</td>
                   <td>{{ r.person || '—' }}</td>
                   <td class="hint">{{ noteCell(r) }}</td>
-                  <td class="noprint"><button class="btn" style="padding:2px 8px"
+                  <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) · สีธรรมดา — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด -->
+                  <td class="noprint" style="white-space:nowrap">
+                    <button v-if="cardPool && r.kind === 'issue'" class="btn" style="padding:2px 10px;margin-right:6px"
+                      :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button><button class="btn" style="padding:2px 8px"
                     @click="askVoid(r)">ยกเลิก</button></td>
                 </tr></tbody>
               </table>
@@ -3879,6 +3882,40 @@ textarea{font:inherit}
             <button class="btn" @click="bpIss.open=false">ไม่จ่ายแล้ว</button>
             <button class="btn primary" @click="bpIssSave"
                     :disabled="!bpIssChk || !bpIssChk.ok || !bpIss.person || !bpIss.requester || !bpIss.date">บันทึกจ่ายออก</button>
+          </div>
+        </div>
+      </div>
+      <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — ไม่บล็อก ตามกฎกล่องจ่ายหน้ารายรหัส · ตัวเลขอยู่ที่ codeFixCheck -->
+      <div class="modal" v-if="cdFix.open && cdFixSrc" @click.self="cdFix.open=false">
+        <div class="modal-box" style="width:min(640px,100%)" role="dialog" aria-modal="true">
+          <h2>แก้รายการจ่าย</h2>
+          <table><tbody>
+            <tr><td class="hint" style="width:150px">วัตถุดิบ</td><td><span class="mono"><b>{{ cardCode }}</b></span> {{ cardMat ? cardMat.description : '' }}</td></tr>
+            <tr><td class="hint">วันที่จ่าย</td><td class="mono">{{ localDate(cdFixSrc.at) }}</td></tr>
+            <tr><td class="hint">PO · P/N</td><td class="mono">{{ cdFixSrc.doc_ref || 'ไม่ใส่ PO' }} · {{ cdFixSrc.part_no || 'ไม่รู้ P/N' }}</td></tr>
+            <tr><td class="hint">ผู้จ่าย</td><td>{{ cdFixSrc.person || '—' }} <span class="hint" v-if="cdFixSrc.note">· {{ cdFixSrc.note }}</span></td></tr>
+            <tr><td class="hint"><b>จ่ายไป</b></td><td class="mono"><b style="font-size:20px">{{ mrpNum(cdFixSrc.qty) }}</b> {{ cardMat ? cardMat.unit : '' }}</td></tr>
+          </tbody></table>
+          <div class="row" style="margin-top:12px">
+            <label class="f" style="width:190px">จำนวนที่ถูกต้อง
+              <input v-model.number="cdFix.qty" type="number" step="any" min="0" class="mono" data-cdfix-qty></label>
+            <span class="hint" style="align-self:flex-end;margin-bottom:8px">ใส่ 0 ถ้ารายการนี้ไม่ควรมีเลย (คีย์ซ้ำ)</span>
+          </div>
+          <div class="msg bad" v-if="cdFixChk && cdFixChk.same" style="margin:10px 0 0">เท่าเดิม — ไม่มีอะไรให้แก้ถ้ายอดนี้ถูกแล้ว</div>
+          <div class="msg bad" v-else-if="cdFixChk && cdFixChk.qty !== null && cdFixChk.qty < 0" style="margin:10px 0 0">จำนวนติดลบไม่ได้</div>
+          <div class="msg" v-else-if="cdFixChk && cdFixChk.ok" style="margin:10px 0 0" :class="cdFixChk.totalAfter < 0 ? 'warn' : 'ok'" data-cdfix-after>
+            คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b> {{ cardMat ? cardMat.unit : '' }}</div>
+          <div class="row" style="margin-top:12px">
+            <label class="f grow">เหตุผลที่แก้<input v-model="cdFix.reason" data-cdfix-why></label>
+            <label class="f" style="width:180px">ชื่อผู้แก้<input v-model.trim="cdFix.by" data-cdfix-by></label>
+          </div>
+          <p class="hint" v-if="cdFix.reason && cdFixWhy" style="color:var(--bad);margin:6px 0 0">{{ cdFixWhy }}</p>
+          <p class="hint" style="margin:8px 0 0">รายการเดิมจะถูกยกเลิก (ยังอยู่ใน Log แบบขีดฆ่า) แล้วบันทึกจำนวนใหม่แทน วันที่ · PO · ผู้จ่าย · หมายเหตุ เหมือนเดิม</p>
+          <div class="row" style="margin-top:12px">
+            <div class="grow"></div>
+            <button class="btn" @click="cdFix.open=false">ไม่แก้แล้ว</button>
+            <button class="btn primary" @click="cdFixSave" data-cdfix-save
+                    :disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy">บันทึกการแก้</button>
           </div>
         </div>
       </div>
