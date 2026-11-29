@@ -685,8 +685,9 @@ createApp({
       if (!p.isNew && !confirm((p.kind === 'fix'
             ? `แก้ไขรุ่นตั้งแต่ ${p.from || '(ไม่มีวันที่)'} ของ ${nb.pn} (เดิม ${p.replacing} บรรทัด → ใหม่ ${p.rows.length} บรรทัด)`
             : `บันทึกเป็นรุ่นใหม่ของ ${nb.pn} — ${p.rows.length} บรรทัด`)
-          + `\n\nใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ ${p.from}` + (p.to ? ` ถึงก่อน ${p.to}` : ' เป็นต้นไป')
-          + `\nเทียบกับรุ่นตั้งแต่ ${p.basis || '(ไม่มีวันที่)'}: เพิ่ม ${p.diff.added.length} · เปลี่ยนยอด ${p.diff.changed.length} · ตัดออก ${p.diff.removed.length}`)) return;
+          + (p.kind === 'fix' ? '\n\n'
+            : `\n\nใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ ${p.from}` + (p.to ? ` ถึงก่อน ${p.to}` : ' เป็นต้นไป') + `\nเทียบกับรุ่นตั้งแต่ ${p.basis || '(ไม่มีวันที่)'}: `)
+          + `เพิ่ม ${p.diff.added.length} · เปลี่ยนยอด ${p.diff.changed.length} · ตัดออก ${p.diff.removed.length}`)) return;
       nb.busy = true;
       try {
         const recs = plain([...p.rows, ...p.removed]);
