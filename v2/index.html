@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.4">
+<meta name="app-version" content="2026-11-29.5">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3892,7 +3892,7 @@ textarea{font:inherit}
             <div class="grow"></div>
             <button class="btn" @click="bpIss.open=false">ไม่จ่ายแล้ว</button>
             <button class="btn primary" @click="bpIssSave"
-                    :disabled="!bpIssChk || !bpIssChk.ok || !bpIss.person || !bpIss.requester || !bpIss.date">บันทึกจ่ายออก</button>
+                    :disabled="!bpIssChk || !bpIssChk.ok || !bpIss.person || !bpIss.requester || !bpIss.date || bpIss.busy">บันทึกจ่ายออก</button>
           </div>
         </div>
       </div>
@@ -4016,7 +4016,7 @@ textarea{font:inherit}
             <div class="grow"></div>
             <button class="btn" @click="bpFix.open=false">ไม่แก้แล้ว</button>
             <button class="btn primary" @click="bpFixSave"
-                    :disabled="!bpFixChk || !bpFixChk.ok || !bpFix.by || !!bpFixWhy">บันทึกการแก้</button>
+                    :disabled="!bpFixChk || !bpFixChk.ok || !bpFix.by || !!bpFixWhy || bpFix.busy">บันทึกการแก้</button>
           </div>
         </div>
       </div>

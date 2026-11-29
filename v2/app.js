@@ -1894,7 +1894,7 @@ createApp({
      * ต่างจากปุ่มที่ถอดไปใน #178: ปุ่มนั้นแอบเติมบรรทัดลงใบเบิกค้างในหน้าจ่ายออก ที่นี่บันทึกจากกล่องนี้ตรง ๆ หนึ่งรายการ
      * กฎ (ไม่เกิน BOM สะสม · ไม่เกินของที่ PO นี้รับเข้ามา) อยู่ที่ poIssueCheck (master/mrp.js)
      * ตัวเลขในกล่องอ่านจาก bpAll ทุกครั้ง ไม่ได้จำแถวตอนกด — เครื่องอื่นซิงค์เข้ามาระหว่างกรอก ตัวเลขกับกฎก็ตามทัน */
-    const bpIss = reactive({ open: false, pn: '', po: '', code: '', date: '', person: '', requester: '', qty: null });
+    const bpIss = reactive({ open: false, pn: '', po: '', code: '', date: '', person: '', requester: '', qty: null, busy: false });
     function bpIssOpen(pn, po, code) {
       Object.assign(bpIss, { open: true, pn, po, code, date: todayLocal(), requester: '', qty: null });   // ผู้จ่ายจำชื่อล่าสุดไว้ · ผู้เบิกเปลี่ยนทุกครั้ง ล้างทิ้ง
     }
@@ -1926,12 +1926,15 @@ createApp({
     const postPoIssue = ({ po, qty, ...rest }) => postPoIssues([{ po, qty }], rest);
     async function bpIssSave() {
       const c = bpIssChk.value;
-      if (!c || !c.ok || !bpIss.person || !bpIss.requester || !bpIss.date || futureBlocked(bpIss.date)) return;
+      // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง — ระหว่างนั้นยอด PO ยังไม่ลด ด่านเกินยอดจึงยังผ่าน กดสองครั้ง = จ่ายสองใบ (29 พ.ย. 2026)
+      if (bpIss.busy || !c || !c.ok || !bpIss.person || !bpIss.requester || !bpIss.date || futureBlocked(bpIss.date)) return;
+      bpIss.busy = true;
       try {
         await postPoIssue({ po: bpIss.po, code: bpIss.code, pn: bpIss.pn, date: bpIss.date,
                             person: bpIss.person, requester: bpIss.requester, qty: c.qty });
         bpIss.open = false;
       } catch (err) { flash(err.message, true); }
+      finally { bpIss.busy = false; }
     }
     /* จ่ายออกจากหน้ารายรหัส (เคมี · TERMINAL · SOLDER · TUBE · TAPE — isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่ม "จ่าย" ท้ายแถวรหัส → เลือก P/N → PO ในกล่อง
      * เคมีจ่ายรวมข้าม PO จึงให้เลือกใบเอง (ใบเก่าขึ้นก่อน · codePoRows) · โชว์ P/N ของใบ แต่ไม่คุมจ่ายสะสมตาม BOM (เจ้าของสั่ง)
@@ -1977,7 +1980,7 @@ createApp({
      * → เลือกรายการจ่ายที่ผิด → ใส่จำนวนที่ถูก
      * ยกเลิกรายการเดิม (ยังอยู่ในสมุด · B1) แล้วบันทึกจำนวนที่ถูกแทน วันที่ / ผู้จ่าย / หมายเหตุเดิม · 0 = ยกเลิกอย่างเดียว
      * ไม่ใช้ "คืนของ" เพราะยอดจ่ายราย PO ไม่หักคืนของ (เจ้าของเคาะ) · กฎอยู่ที่ poFixCheck (master/mrp.js) */
-    const bpFix = reactive({ open: false, pn: '', po: '', code: '', id: '', qty: null, reason: '', by: '' });
+    const bpFix = reactive({ open: false, pn: '', po: '', code: '', id: '', qty: null, reason: '', by: '', busy: false });
     function bpFixOpen(pn, po, code) {
       Object.assign(bpFix, { open: true, pn, po, code, id: '', qty: null, reason: '' });   // ชื่อผู้แก้จำไว้
     }
@@ -2023,9 +2026,12 @@ createApp({
     }
     async function bpFixSave() {
       const c = bpFixChk.value, src = bpFixSrc.value, by = bpFix.by.trim();
-      if (!c || !c.ok || !src || !by || bpFixWhy.value) return;
+      // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง — กดสองครั้ง = ใบแทนสองใบ ของถูกตัดสองเท่า (แบบ cdFixSave · ผู้ตรวจ #217)
+      if (bpFix.busy || !c || !c.ok || !src || !by || bpFixWhy.value) return;
+      bpFix.busy = true;
       try { await replaceIssue(src, c.qty, by, bpFix.reason.trim()); bpFix.open = false; }
       catch (err) { flash(err.message, true); }
+      finally { bpFix.busy = false; }
     }
     const bpMoves = computed(() => {
       const out = {};
