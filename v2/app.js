@@ -4031,10 +4031,16 @@ createApp({
         if (!silent) flash('ซิงค์ไม่สำเร็จ: ' + err.message, true);
       } finally {
         syncing = false;
-        againNow();   // บันทึกระหว่างซิงค์ = ต่อรอบทันที ไม่รอรอบถัดไป
+        // บันทึกระหว่างซิงค์ = ต่อรอบทันที ไม่รอรอบถัดไป
+        // จบรอบดี ๆ แล้วยังมีของค้าง = บันทึกระหว่างทางที่ watch อาจไม่เห็น
+        // (push จบ 1→0 กับบันทึกใหม่ 0→1 ตกใน flush เดียวกันของ Vue = ค่าไม่เปลี่ยน watch ไม่ยิง) → ส่งในไม่กี่วินาทีเหมือนบันทึกปกติ
+        if (!againNow() && sync.state === 'ok' && pending.value.total) {
+          clearTimeout(pushTimer);
+          pushTimer = setTimeout(syncTickNow, PUSH_DELAY_MS);
+        }
       }
     }
-    function againNow() { if (again) { again = false; setTimeout(syncTickNow, 0); } }
+    function againNow() { if (!again) return false; again = false; setTimeout(syncTickNow, 0); return true; }
 
     /**
      * ส่งขึ้นใหม่ทั้งหมด — ติดธงทุกแถวว่ายังไม่ได้ส่ง แล้วซิงค์
@@ -4061,7 +4067,13 @@ createApp({
       if (!confirm('จะดึงข้อมูลใหม่ทั้งหมดจากเซิร์ฟเวอร์\n'
         + 'ของที่ยังไม่ได้ส่งขึ้นจะไม่ถูกทับ และไม่มีอะไรถูกลบ\n\nทำต่อไหม')) return;
       // ซิงค์เบื้องหลังวิ่งอยู่ = รอให้จบก่อน ไม่งั้นตารางที่กำลังดึงจะเขียน since ทับค่าที่เพิ่งล้าง แล้วไม่ถูกดึงใหม่
-      while (syncing || asking) await new Promise(r => setTimeout(r, 200));
+      // รอไม่เกิน 30 วินาที — api() ไม่มี timeout ถ้าเน็ตค้างแบบไม่ตัดสาย จะได้ไม่รอเงียบไม่รู้จบ
+      const until = Date.now() + 30000;
+      while ((syncing || asking) && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+      if (syncing || asking) {
+        flash('ซิงค์ที่วิ่งอยู่ยังไม่จบ (เน็ตอาจช้า) · ยังไม่ได้ดึงใหม่ · รอสักครู่แล้วกดอีกครั้ง', true);
+        return;
+      }
       sync.since = {};
       for (const k of Object.keys(seen)) delete seen[k];   // ไม่งั้น askPlan ข้ามตารางที่เคยดึงไปแล้ว
       await syncNow(false);

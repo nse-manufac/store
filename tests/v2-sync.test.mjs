@@ -353,7 +353,17 @@ console.log('\n=== Q. ซิงค์ให้เครื่องอื่น�
   ok('app.js: ดึงใหม่ทั้งหมด ล้าง seen ก่อนซิงค์ (ไม่งั้นถามแล้วข้ามตารางที่เคยดึง)',
      resyncSrc.includes('delete seen[k]') && resyncSrc.indexOf('delete seen') < resyncSrc.indexOf('await syncNow'));
   ok('app.js: ดึงใหม่ทั้งหมด รอซิงค์ที่วิ่งอยู่จบก่อนล้าง since (ไม่งั้นตารางที่กำลังดึงเขียนทับแล้วไม่ถูกดึงใหม่)',
-     /while \(syncing \|\| asking\)/.test(resyncSrc) && resyncSrc.indexOf('while (syncing') < resyncSrc.indexOf('sync.since = {}'));
+     /while \(\(syncing \|\| asking\)/.test(resyncSrc) && resyncSrc.indexOf('while ((syncing') < resyncSrc.indexOf('sync.since = {}'));
+  {
+    const capAt = resyncSrc.indexOf('Date.now() + 30000'), giveUp = resyncSrc.indexOf("flash('ซิงค์ที่วิ่งอยู่ยังไม่จบ");
+    ok('app.js: ดึงใหม่ทั้งหมด รอไม่เกิน 30 วินาที แล้วบอกผู้ใช้ ไม่ล้าง since (api ไม่มี timeout จะได้ไม่รอเงียบไม่รู้จบ)',
+       capAt > 0 && /&& Date\.now\(\) < until\)/.test(resyncSrc) && giveUp > capAt
+       && resyncSrc.indexOf('return;', giveUp) < resyncSrc.indexOf('sync.since = {}'));
+  }
+  const syncSrc = app.slice(app.indexOf('async function syncNow'), app.indexOf('function againNow'));
+  ok('app.js: ซิงค์จบดีแล้วยังมีของค้าง (บันทึกที่ watch ไม่เห็น) = ตั้งเวลาส่งใน PUSH_DELAY_MS',
+     /if \(!againNow\(\) && sync\.state === 'ok' && pending\.value\.total\) \{\s*clearTimeout\(pushTimer\);\s*pushTimer = setTimeout\(syncTickNow, PUSH_DELAY_MS\);/.test(syncSrc)
+     && /function againNow\(\) \{ if \(!again\) return false;[^\n]*return true; \}/.test(app));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
