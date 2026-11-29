@@ -8,7 +8,8 @@ import fs from 'node:fs';
  */
 import { makeBomRows, byPn, pnSummary, pnsMissingPackMat, unknownCodes,
          importPlan, registryPlan, bomId, activeBomRowsOf, reqmtOf, manualBomPlan, manualRowsOf,
-         bomVerId, writeVersions, writeVersion, versionsOfPn, latestBomRows, makeManualRow } from '../v2/master/bom.js';
+         bomVerId, writeVersions, writeVersion, versionsOfPn, latestBomRows, latestRowPerCode,
+         makeManualRow } from '../v2/master/bom.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -251,8 +252,12 @@ console.log('\n=== hard copy — ชื่อ/หน่วยจากทะเ�
      !html.includes('v-model.trim="l.desc"') && html.includes('P/N ใหม่ — ยังไม่มีสูตรในเครื่อง')
      && html.includes('nbPlan.lineUsage[i]') && !html.includes('l.qty / nb.order'));
   const app = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  // registryPlan ย้ายไปป้อน bomCodeRows (ผู้ตรวจ #219 รอบ 1 ข้อ 2) — ยังไม่นับบรรทัดที่ลบแล้วเหมือนเดิม
+  // เพราะ latestRowPerCode เดินผ่าน bomVersions ที่ตัด deleted ให้อยู่แล้ว (เทสหมวด W3 คุมไว้ด้วยการรันจริง)
   ok('ตัวเลขสรุปหน้า BOM ไม่นับบรรทัดที่ลบแล้ว (ข้อ ค)',
-     /pnSummary\(bomLive\.value\)/.test(app) && /pnsMissingPackMat\(bomLive\.value\)/.test(app) && /registryPlan\(bomLive\.value/.test(app));
+     /pnSummary\(bomLive\.value\)/.test(app) && /pnsMissingPackMat\(bomLive\.value\)/.test(app)
+     && /registryPlan\(bomCodeRows\.value/.test(app)
+     && latestRowPerCode([{ id: 'X|a', pn: 'X', code: 'a', usage: 1, valid_from: '2026-01-01', deleted: true }]).length === 0);
 }
 
 console.log('\n=== hard copy — ข้อสังเกตผู้ตรวจ #127 รอบ 2 ===');
@@ -611,6 +616,105 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
      /:title="bomPosTip\(v\)"/.test(htmlW) && !/PO ของ P\/N นี้ที่ใช้รุ่นนี้/.test(htmlW));
   ok('จอ: เพิ่ม/แก้บรรทัดส่งรุ่นที่เปิดดูอยู่ (from) เข้า makeManualRow',
      /const from = bomVerSel\.value \? bomVerSel\.value\.from : todayLocal\(\);/.test(app) && /\{ \.\.\.r, from, _new: false \}/.test(app));
+}
+
+console.log('\n=== W2. การ์ดสูตรต้องเปิดรุ่นล่าสุด แม้มีรุ่นที่ไม่มีวันที่ (ผู้ตรวจ #219 รอบ 1 ข้อ 1) ===');
+{
+  // ใบเบิกที่อ่านวันที่ไม่เจอตั้ง valid_from: '' (income-bom.js) — '' จึงเป็นวันที่มีผลจริงของรุ่นได้
+  // ถ้า app.js ใช้ '' เป็นสัญลักษณ์ "รุ่นล่าสุด" ค่าเริ่มต้นจะไปเปิดรุ่นเก่าสุดให้พนักงานแก้โดยไม่มีอะไรฟ้อง
+  const src = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const cut = (from, to) => {
+    const a = src.indexOf(from);
+    if (a < 0) throw new Error('หาไม่เจอใน app.js: ' + from);
+    const b = src.indexOf(to, a);
+    if (b < 0) throw new Error('หาปลายไม่เจอใน app.js: ' + to);
+    return src.slice(a, b + to.length);
+  };
+  const block = cut('const bomVer = ref(', '|| bomVers.value[bomVers.value.length - 1] || null);')
+    + '\n' + cut('function openBomPn(pn)', '}');
+  const mkRef = v => ({ value: v });
+  const mkComputed = fn => ({ get value() { return fn(); } });
+  const harness = rows => new Function('ref', 'computed', 'versionsOfPn', 'bom', 'bomPn', 'bomEdit',
+    `${block}\nreturn { bomVer, bomVers, bomVerSel, openBomPn };`)(
+    mkRef, mkComputed, versionsOfPn, mkRef(rows), mkRef(''), mkRef(null));
+
+  const R = (code, usage, vf, id) => ({ id, pn: 'PN-E', code, desc: code, unit: 'PCE', usage, valid_from: vf, source: 'SAP x' });
+  const rowsE = [
+    R('A', 1, '', bomId('PN-E', 'A')),                              // รุ่นไม่มีวันที่ (ใบเบิกที่ไม่มีวันที่)
+    R('B', 2, '', bomId('PN-E', 'B')),
+    R('A', 1, '2026-11-29', bomVerId('PN-E', '2026-11-29', 'A')),   // รุ่นที่สอง ลงวันที่
+    R('C', 3, '2026-11-29', bomVerId('PN-E', '2026-11-29', 'C'))
+  ];
+  const vsE = versionsOfPn(rowsE, 'PN-E');
+  ok('ตั้งต้น: มีสองรุ่น รุ่นแรกวันที่ว่าง', vsE.length === 2 && vsE[0].from === '' && vsE[1].from === '2026-11-29',
+     JSON.stringify(vsE.map(v => v.from)));
+
+  const h = harness(rowsE);
+  h.openBomPn('PN-E');
+  ok('เปิดการ์ดแล้วได้รุ่นล่าสุด ไม่ใช่รุ่นที่ไม่มีวันที่',
+     h.bomVerSel.value && h.bomVerSel.value.from === '2026-11-29',
+     JSON.stringify(h.bomVerSel.value && h.bomVerSel.value.from));
+  ok('บรรทัดที่จะโดนแก้ (startBomRow ส่ง from นี้เข้า makeManualRow) = ของรุ่นล่าสุด',
+     h.bomVerSel.value.rows.map(r => r.code).sort().join() === 'A,C',
+     JSON.stringify(h.bomVerSel.value.rows.map(r => r.code)));
+
+  h.bomVer.value = '';   // กดปุ่มรุ่น "(ไม่มีวันที่)" — ยังเลือกดูได้ตามปกติ
+  ok('กดเลือกรุ่นที่ไม่มีวันที่ = ได้รุ่นนั้นจริง', h.bomVerSel.value.from === ''
+     && h.bomVerSel.value.rows.map(r => r.code).sort().join() === 'A,B');
+  h.bomVer.value = '2026-11-29';
+  ok('กดกลับไปรุ่นลงวันที่ = ได้รุ่นนั้น', h.bomVerSel.value.from === '2026-11-29');
+
+  const hOne = harness([R('A', 1, '', bomId('PN-E', 'A'))]);
+  hOne.openBomPn('PN-E');
+  ok('มีรุ่นเดียวและไม่มีวันที่ = เปิดรุ่นนั้น ไม่ใช่ null', hOne.bomVerSel.value && hOne.bomVerSel.value.from === '');
+  const hNone = harness([]);
+  hNone.openBomPn('PN-ไม่มี');
+  ok('P/N ที่ยังไม่มีสูตร = null ไม่ระเบิด', hNone.bomVerSel.value === null);
+}
+
+console.log('\n=== W3. หน้าตั้งทะเบียน / รหัสที่ยังไม่มีในทะเบียน — หนึ่งแถวต่อ (P/N, รหัส) เอาของรุ่นใหม่สุด (ผู้ตรวจ #219 รอบ 1 ข้อ 2) ===');
+{
+  // รหัสเดียวกันอยู่สองรุ่น หน่วยคนละมาตราส่วน (G ของ REV เก่า vs KG ของ REV ใหม่)
+  // + รหัสที่มีแต่ในรุ่นเก่า ซึ่งยังต้องมีทะเบียน เพราะ PO ยุคนั้นยังต้องรับของรหัสนั้น
+  const U = (code, desc, unit, usage, vf, id) => ({ id, pn: 'PN-U', code, desc, unit, usage, valid_from: vf, source: 'SAP x' });
+  const rowsU = [
+    U('3100000001', 'GLUE A', 'G', 1, '2026-01-01', bomId('PN-U', '3100000001')),
+    U('3100000009', 'TAPE OLD ONLY', 'PCE', 1, '2026-01-01', bomId('PN-U', '3100000009')),
+    U('3100000001', 'GLUE A EPOXY', 'KG', 0.5, '2026-11-29', bomVerId('PN-U', '2026-11-29', '3100000001'))
+  ];
+  const cr = latestRowPerCode(rowsU);
+  ok('ครบทุกรหัสเหมือนนับทุกแถว — รหัสที่มีแต่ในรุ่นเก่าไม่หาย',
+     cr.map(r => r.code).sort().join() === '3100000001,3100000009', JSON.stringify(cr.map(r => r.code)));
+  ok('รหัสที่อยู่หลายรุ่น = แถวเดียว และเป็นของรุ่นใหม่สุด',
+     cr.filter(r => r.code === '3100000001').length === 1
+     && cr.find(r => r.code === '3100000001').unit === 'KG'
+     && cr.find(r => r.code === '3100000001').desc === 'GLUE A EPOXY', JSON.stringify(cr));
+  ok('แถวที่ติดธงลบไม่นับ',
+     latestRowPerCode([...rowsU, U('3100000077', 'X', 'PCE', 1, '2026-11-29', bomVerId('PN-U', '2026-11-29', '3100000077'))
+       ].map(r => r.code === '3100000077' ? { ...r, deleted: true } : r)).every(r => r.code !== '3100000077'));
+
+  const rp = registryPlan(cr, []);
+  const g = rp.rows.find(r => r.code === '3100000001');
+  ok('ตั้งทะเบียน: เติมหน่วยของรุ่นใหม่สุด ไม่ใช่ของ REV ที่เลิกใช้ (ตัวเลขคนละมาตราส่วน)',
+     g.unit === 'KG' && g.unitVaries === false && rp.unitVaries === 0, JSON.stringify(g));
+  ok('ตั้งทะเบียน: นับ P/N ครั้งเดียว ไม่โชว์ P/N เดิมซ้ำ', g.nPn === 1 && g.pns.join() === 'PN-U', JSON.stringify(g.pns));
+  ok('ตั้งทะเบียน: รหัสที่มีแต่ในรุ่นเก่ายังถูกเสนอ', rp.rows.some(r => r.code === '3100000009') && rp.total === 2);
+
+  const uk = unknownCodes(cr, []);
+  const gu = uk.find(r => r.code === '3100000001');
+  ok('กล่องรหัสที่ยังไม่มีในทะเบียน: ชื่อ/หน่วยของรุ่นใหม่สุด · P/N ไม่ซ้ำ · ครบทุกรหัส',
+     gu.unit === 'KG' && gu.desc === 'GLUE A EPOXY' && gu.pns.join() === 'PN-U' && uk.length === 2, JSON.stringify(uk));
+
+  // นับทุกแถวดิบ = อาการที่ผู้ตรวจทัก (เก็บไว้เป็นหลักฐานว่าตัวช่วยนี้แก้อะไร)
+  const raw = registryPlan(rowsU, []).rows.find(r => r.code === '3100000001');
+  ok('ยืนยันว่าถ้าป้อนแถวดิบจะได้หน่วยผิดและนับซ้ำ (เหตุที่ต้องมี latestRowPerCode)',
+     raw.unit === 'G' && raw.nPn === 2 && raw.unitVaries === true, JSON.stringify(raw));
+
+  const appW3 = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('จอ: หน้าตั้งทะเบียนกับกล่องรหัสที่ยังไม่มีในทะเบียน ป้อนตัวนี้ ไม่ใช่แถวดิบ',
+     /const bomCodeRows = computed\(\(\) => latestRowPerCode\(bom\.value\)\);/.test(appW3)
+     && /unknownCodes\(bomCodeRows\.value, materials\.value\)/.test(appW3)
+     && /registryPlan\(bomCodeRows\.value, materials\.value\)/.test(appW3));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

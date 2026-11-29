@@ -342,6 +342,31 @@ export function latestBomRows(rows) {
   return out;
 }
 
+/**
+ * หนึ่งแถวต่อ (P/N, รหัส) เอาของรุ่นใหม่สุดที่มีรหัสนั้น — ใช้กับหน้าตั้งทะเบียนและกล่อง "รหัสที่ยังไม่มีในทะเบียน"
+ *
+ * ทำไมไม่ใช้ latestBomRows: รหัสที่มีแต่ในรุ่นเก่าจะหายจากหน้าตั้งทะเบียน ทั้งที่ PO ยุคนั้นยังต้องรับของรหัสนั้น
+ * และยังต้องมีทะเบียน (borrowRow ยังหยิบแถวรุ่นเก่ามาใช้อยู่)
+ * ทำไมไม่ใช้แถวดิบทั้งหมด: รหัสเดียวกันที่อยู่หลายรุ่นจะถูกนับซ้ำ (nPn / pns เบิ้ล) และชื่อ/หน่วยจะได้ของ
+ * รุ่นเก่าสุด — หน่วยคนละมาตราส่วน (G vs KG) ทำให้ตั้งทะเบียนผิด (ผู้ตรวจ #219 รอบ 1 ข้อ 2)
+ */
+export function latestRowPerCode(rows) {
+  const out = [];
+  for (const list of bomVersions(rows).values()) {
+    const seen = new Set();
+    // ไล่จากรุ่นใหม่สุดย้อนขึ้นไป — รหัสที่เจอแล้วไม่เอาของรุ่นเก่ากว่าอีก
+    for (let i = list.length - 1; i >= 0; i--) {
+      for (const r of list[i].rows) {
+        const c = normCode(r.code);
+        if (seen.has(c)) continue;
+        seen.add(c);
+        out.push(r);
+      }
+    }
+  }
+  return out;
+}
+
 /** แถวที่ยังใช้อยู่ของรุ่นวันที่ from (รวมแถวแบบเดิมถ้าก้อนแบบเดิมมีวันที่ตรงกัน) — ตัวที่จะโดนแทนเมื่อบันทึกรุ่นวันเดียวกัน */
 export function sameDateRows(existing, pn, from) {
   const p = String(pn), f = String(from || '');

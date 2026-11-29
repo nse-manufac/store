@@ -11,7 +11,7 @@ import { CATEGORIES, categorize, checkCode, makeMaterial, addedOnFloor,
 import { parseBomHtml, summarize } from './master/sap-bom.js';
 import { makeBomRows, pnSummary, pnsMissingPackMat, unknownCodes,
          importPlan, registryPlan, makeManualRow, manualRowsOf, manualBomPlan,
-         bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, writeVersions,
+         bomId, activeBomRowsOf, bomIndex, reqmtOf, versionsOfPn, latestBomRows, latestRowPerCode, writeVersions,
          versionAt, versionDiff, posOfVersions, versionSaved } from './master/bom.js';
 import { makeSession, sheetRows, planCount, planSummary, postCount, STATUS,
          parseCountSheet, matchCountRows, missingFromFile } from './core/count.js';
@@ -319,9 +319,12 @@ createApp({
     const bomLive = computed(() => bom.value.filter(r => !r.deleted));
     // รุ่นล่าสุดของแต่ละ P/N (BOM หลายรุ่น) — ตัวเลขสรุปบนจอนับตัวนี้ ไม่งั้นบรรทัดของรุ่นเก่าเบิ้ล
     const bomLatest = computed(() => latestBomRows(bom.value));
+    // หนึ่งแถวต่อ (P/N, รหัส) เอาของรุ่นใหม่สุดที่มีรหัสนั้น — หน้าตั้งทะเบียนกับกล่องรหัสที่ยังไม่มีในทะเบียนใช้ตัวนี้
+    // ครบทุกรหัสเหมือนเดิม (รหัสที่มีแต่ในรุ่นเก่ายังต้องมีทะเบียน) แต่ไม่นับซ้ำ และชื่อ/หน่วยเป็นของรุ่นใหม่สุด
+    const bomCodeRows = computed(() => latestRowPerCode(bom.value));
     const bomPns = computed(() => pnSummary(bomLive.value));
     const missingPack = computed(() => pnsMissingPackMat(bomLive.value));
-    const bomUnknownCodes = computed(() => unknownCodes(bomLive.value, materials.value));
+    const bomUnknownCodes = computed(() => unknownCodes(bomCodeRows.value, materials.value));
     const bomUnconfirmed = computed(() => bomLatest.value.filter(r => r.uomConfirmed === false).length);
 
     function readBomFiles(files) {
@@ -516,10 +519,12 @@ createApp({
     const bomEdit = ref(null);
     const bomBy = ref('');
 
-    // BOM หลายรุ่น — เลือกดู/แก้ทีละรุ่น · bomVer = วันที่มีผลของรุ่นที่เลือก ('' = รุ่นล่าสุด)
-    const bomVer = ref('');
+    // BOM หลายรุ่น — เลือกดู/แก้ทีละรุ่น · bomVer = วันที่มีผลของรุ่นที่เลือก (null = ยังไม่เลือก → รุ่นล่าสุด)
+    // ⚠️ ห้ามใช้ '' เป็นสัญลักษณ์ "รุ่นล่าสุด" — '' เป็นวันที่มีผลจริงของรุ่นได้ (ใบเบิกที่อ่านวันที่ไม่เจอ
+    //    ตั้ง valid_from: '' ที่ income-bom.js) แล้วค่าเริ่มต้นจะไปเปิดรุ่นเก่าสุดให้แก้ (ผู้ตรวจ #219 รอบ 1 ข้อ 1)
+    const bomVer = ref(null);
     const bomVers = computed(() => bomPn.value ? versionsOfPn(bom.value, bomPn.value) : []);
-    const bomVerSel = computed(() => bomVers.value.find(v => v.from === bomVer.value)
+    const bomVerSel = computed(() => (bomVer.value !== null && bomVers.value.find(v => v.from === bomVer.value))
       || bomVers.value[bomVers.value.length - 1] || null);
     const bomRowsOfPn = computed(() => (bomVerSel.value ? [...bomVerSel.value.rows] : [])
       .sort((a, b) => String(a.code).localeCompare(String(b.code))));
@@ -553,7 +558,7 @@ createApp({
     const bomVerNow = computed(() => versionAt(bomVers.value, todayLocal()));
     const bomVerSaved = computed(() => versionSaved(bomVerSel.value));
 
-    function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = ''; bomEdit.value = null; }
+    function openBomPn(pn) { bomPn.value = String(pn); bomVer.value = null; bomEdit.value = null; }
     function startBomRow(r) {
       // from = รุ่นที่เปิดดูอยู่ — แก้/เพิ่มบรรทัดลงรุ่นนี้ ไม่สร้างรุ่นใหม่ (makeManualRow)
       const from = bomVerSel.value ? bomVerSel.value.from : todayLocal();
@@ -706,7 +711,7 @@ createApp({
     // ── ตั้งทะเบียนจาก BOM ─────────────────────────────────────────
     // BOM ที่ Delta ให้มามีครบสามอย่างที่ทะเบียนต้องใช้ คือ รหัส ชื่อ หน่วย
     // จึงใช้ตั้งต้นทะเบียนได้เลย และได้เฉพาะของที่ใช้ผลิตจริง
-    const regPlan = computed(() => registryPlan(bomLive.value, materials.value));
+    const regPlan = computed(() => registryPlan(bomCodeRows.value, materials.value));
     const regDraft = ref(null);      // ตารางที่กำลังตรวจก่อนกดสร้าง
     const regBusy = ref(false);
 
