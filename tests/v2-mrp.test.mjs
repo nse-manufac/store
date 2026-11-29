@@ -1027,6 +1027,11 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
      && /<td v-if="!cardPool" class="mono"><a v-if="r\.lot"/.test(mv) && /<td v-if="!cardPool" class="hint">\{\{ noteCell\(r\) \}\}<\/td>/.test(mv));
   ok('จำนวนหัวที่ซ่อน = จำนวนช่องที่ซ่อน (ตารางไม่เลื่อน)',
      (mv.match(/<th v-if="!cardPool"/g) || []).length === (mv.match(/<td v-if="!cardPool"/g) || []).length);
+  ok('การ์ดรหัสหน้ารายรหัส: เข้า / ออก แยกสองช่อง (ยอดเข้า · ยอดออก) · รหัสอื่นยังช่องเดียว',
+     /<th v-if="!cardPool"[^>]*>เข้า\/ออก<\/th>/.test(mv) && /<th v-if="cardPool"[^>]*>ยอดเข้า<\/th><th v-if="cardPool"[^>]*>ยอดออก<\/th>/.test(mv)
+     && /<td v-if="cardPool" class="mono"><b v-if="r\.moved >= 0"[^>]*>\{\{ r\.moved \}\}/.test(mv)
+     && /<td v-if="cardPool" class="mono"><b v-if="r\.moved < 0"[^>]*>\{\{ -r\.moved \}\}/.test(mv)
+     && (mv.match(/<th v-if="cardPool"/g) || []).length === (mv.match(/<td v-if="cardPool"/g) || []).length);
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
   ok('ต้องใช้ · P/N · เอกสาร · ผู้ทำ ยังอยู่ทุกรหัส',
      /<th style="width:85px"[^>]*>ต้องใช้<\/th>/.test(mv) && /<th style="width:110px">P\/N<\/th>/.test(mv)

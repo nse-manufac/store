@@ -1831,7 +1831,10 @@ textarea{font:inherit}
             <div class="scroll" :class="{ 'fold-shut': fold.moves }">
               <table>
                 <thead><tr><th style="width:100px">วันที่</th><th style="width:85px">ประเภท</th>
-                  <th style="width:90px">เข้า/ออก</th><th style="width:95px">คงเหลือ</th>
+                  <th v-if="!cardPool" style="width:90px">เข้า/ออก</th>
+                  <!-- รหัสหน้ารายรหัส: แยกเข้า / ออกเป็นสองช่องแบบการ์ดกระดาษ (เจ้าของสั่ง 29 พ.ย. 2026) · ประเภทบอกว่าเข้า/ออกเพราะอะไร -->
+                  <th v-if="cardPool" style="width:90px">ยอดเข้า</th><th v-if="cardPool" style="width:90px">ยอดออก</th>
+                  <th style="width:95px">คงเหลือ</th>
                   <th style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
@@ -1841,8 +1844,10 @@ textarea{font:inherit}
                 <tbody><tr v-for="r in card" :key="r.id">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
                   <td><span class="tag">{{ r.kindLabel }}</span></td>
-                  <td class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
+                  <td v-if="!cardPool" class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
                     {{ r.moved > 0 ? '+' + r.moved : r.moved }}</b></td>
+                  <td v-if="cardPool" class="mono"><b v-if="r.moved >= 0" style="color:var(--ok)">{{ r.moved }}</b><span v-else class="hint">—</span></td>
+                  <td v-if="cardPool" class="mono"><b v-if="r.moved < 0" style="color:var(--bad)">{{ -r.moved }}</b><span v-else class="hint">—</span></td>
                   <td class="mono"><b>{{ r.balance }}</b></td>
                   <td class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
