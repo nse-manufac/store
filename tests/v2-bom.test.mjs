@@ -565,8 +565,11 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
      e1.id === base[0].id && e1.valid_from === '2026-08-01' && e1.usage === 5, JSON.stringify(e1));
   const e2 = makeManualRow({ pn: 'PN-W', code: 'C', usage: 3, unit: 'PCE', from: '2026-09-15', by: 'ส' }, base);
   const withC = [...base, e2];
-  ok('เพิ่มบรรทัดลงรุ่นแบบเดิม = อยู่รุ่นเดียวกัน ไม่เกิดรุ่นใหม่',
-     e2.id === bomVerId('PN-W', '2026-09-15', 'C') && versionsOfPn(withC, 'PN-W').length === 1 && versionsOfPn(withC, 'PN-W')[0].rows.length === 3);
+  // id เป็นแถวแบบเดิม (bomId) ไม่ใช่ bomVerId — เพราะวันที่ของก้อนแบบเดิมไม่นิ่ง ดู W5
+  ok('เพิ่มบรรทัดลงรุ่นแบบเดิม = เข้าไปอยู่ในก้อนนั้น ไม่เกิดรุ่นใหม่',
+     e2.id === bomId('PN-W', 'C') && e2.valid_from === '2026-09-15'
+     && versionsOfPn(withC, 'PN-W').length === 1 && versionsOfPn(withC, 'PN-W')[0].rows.length === 3,
+     JSON.stringify({ id: e2.id, valid_from: e2.valid_from }));
   const e3 = makeManualRow({ pn: 'PN-W', code: 'A', usage: 9, from: '2026-09-15', by: 'ส' }, base);
   ok('เพิ่มรหัสที่มีอยู่แล้วในรุ่น = แก้แถวเดิม ไม่เกิดสองแถว', e3.id === base[0].id);
 
@@ -729,8 +732,9 @@ console.log('\n=== W4. "+ เพิ่มบรรทัด" ในรุ่น�
   const nr = makeManualRow({ pn: 'PN-N', code: 'C', usage: 3, unit: 'PCE', from: '', by: 'ส' }, baseN);
   const afterN = [...baseN, nr];
   const vsN = versionsOfPn(afterN, 'PN-N');
+  // baseN เป็นก้อนแบบเดิมล้วน → แถวที่เพิ่มเข้าก้อนต้องเป็นแถวแบบเดิม (bomId) ดู W5
   ok('เพิ่มบรรทัดลงรุ่นที่ไม่มีวันที่ = แถวใหม่ valid_from ว่างเหมือนรุ่นนั้น ไม่ใช่วันนี้',
-     nr.valid_from === '' && nr.id === bomVerId('PN-N', '', 'C'), JSON.stringify({ id: nr.id, valid_from: nr.valid_from }));
+     nr.valid_from === '' && nr.id === bomId('PN-N', 'C'), JSON.stringify({ id: nr.id, valid_from: nr.valid_from }));
   ok('ยังมีรุ่นเดียว ไม่งอกรุ่นใหม่ลงวันที่วันนี้',
      vsN.length === 1 && vsN[0].from === '', JSON.stringify(vsN.map(v => v.from)));
   ok('รุ่นนั้นมีรหัสใหม่รวมกับของเดิมครบ',
@@ -762,6 +766,82 @@ console.log('\n=== W4. "+ เพิ่มบรรทัด" ในรุ่น�
   ok('bom.js ไม่กลับไปใช้ input.from || … ที่ทำให้รุ่นไม่มีวันที่ตกไปเป็นวันนี้',
      /const from = input\.from == null \? now\.slice\(0, 10\) : String\(input\.from\);/.test(srcW4)
      && !/const from = String\(input\.from \|\| ''\) \|\| now\.slice/.test(srcW4));
+}
+
+console.log('\n=== W5. เพิ่มบรรทัดลงก้อนแบบเดิม แล้วกดลบบรรทัดอื่น ต้องไม่แตกรุ่น (ผู้ตรวจ #219 รอบ 3 ข้อ 1) ===');
+{
+  const { bomIndex, sameDateRows, isVersionedRow } = await import('../v2/master/bom.js');
+  /* วันที่ของก้อนแบบเดิมคือ valid_from ล่าสุดในก้อน (bomVersions) ซึ่งขยับได้เมื่อลบแถว
+   * ถ้าแถวที่เพิ่งเพิ่มเป็นแถวรุ่นใหม่ที่ตอกวันที่ไว้ มันจะแยกตัวเป็นรุ่นใหม่สุดที่มีบรรทัดเดียว
+   * ก้อนแบบเดิมที่ valid_from ไม่ตรงกันมีจริงในเครื่องพนักงาน — makeManualRow ก่อนใบนี้ตั้งเป็นวันที่กดวันนั้น */
+  const M = (code, usage, vf) => ({ id: bomId('PN-M', code), pn: 'PN-M', code, desc: code, unit: 'PCE', usage, valid_from: vf, source: 'SAP x' });
+  const baseM = [M('A', 1, '2026-08-01'), M('B', 2, '2026-09-15'), M('D', 4, '2026-08-01')];
+  ok('ตั้งต้น: ก้อนแบบเดิมวันที่ไม่ตรงกัน = รุ่นเดียว วันที่ = ตัวใหม่สุดในก้อน',
+     versionsOfPn(baseM, 'PN-M').length === 1 && versionsOfPn(baseM, 'PN-M')[0].from === '2026-09-15');
+
+  const addE = makeManualRow({ pn: 'PN-M', code: 'E', usage: 5, unit: 'PCE', from: '2026-09-15', by: 'ส' }, baseM);
+  ok('แถวที่เพิ่มเข้าก้อนแบบเดิม = แถวแบบเดิม (bomId) ไม่ใช่แถวรุ่นใหม่ที่ตอกวันที่',
+     addE.id === bomId('PN-M', 'E') && !isVersionedRow(addE) && addE.valid_from === '2026-09-15',
+     JSON.stringify({ id: addE.id, valid_from: addE.valid_from }));
+  const afterAdd = [...baseM, addE];
+  ok('เพิ่มแล้วยังรุ่นเดียว ครบทุกรหัส',
+     versionsOfPn(afterAdd, 'PN-M').length === 1
+     && versionsOfPn(afterAdd, 'PN-M')[0].rows.map(r => r.code).sort().join() === 'A,B,D,E',
+     JSON.stringify(versionsOfPn(afterAdd, 'PN-M').map(v => v.from)));
+
+  // กดลบแถวที่ถือวันที่ใหม่สุดของก้อน (B) — เดิมก้อนถอยไป 2026-08-01 แล้ว E แยกตัวเป็นรุ่นใหม่บรรทัดเดียว
+  const afterDel = afterAdd.map(r => r.id === bomId('PN-M', 'B') ? { ...r, deleted: true } : r);
+  ok('ลบแถวที่ถือวันที่ใหม่สุด = ยังรุ่นเดียว ไม่แตกเป็นสองรุ่น',
+     versionsOfPn(afterDel, 'PN-M').length === 1 && versionsOfPn(afterDel, 'PN-M')[0].from === '2026-09-15',
+     JSON.stringify(versionsOfPn(afterDel, 'PN-M').map(v => ({ from: v.from, codes: v.rows.map(r => r.code) }))));
+  const ixM = bomIndex(afterDel);
+  ok('ลบ 1 บรรทัด หายแค่บรรทัดนั้น — PO ใหม่ยังได้สูตรครบ (เดิมเหลือแค่บรรทัดที่เพิ่งเพิ่ม)',
+     ixM.rowsOf('PN-M', '2026-11-29').map(r => r.code).sort().join() === 'A,D,E'
+     && ixM.usageOf('PN-M', 'A', '2026-11-29') === 1 && ixM.usageOf('PN-M', 'D', '2026-11-29') === 4
+     && ixM.usageOf('PN-M', 'E', '2026-11-29') === 5,
+     JSON.stringify(ixM.rowsOf('PN-M', '2026-11-29').map(r => r.code)));
+
+  // ลบทีละแถวทุกลำดับที่เป็นไปได้ — ทุกก้าวต้องหายแค่บรรทัดที่ลบ และต้องมีรุ่นเดียวตลอด
+  const codes = ['A', 'B', 'D', 'E'];
+  const bad = [];
+  for (const first of codes) for (const second of codes) {
+    if (first === second) continue;
+    let rows = afterAdd, want = new Set(['A', 'B', 'D', 'E']);
+    for (const c of [first, second]) {
+      rows = rows.map(r => r.id === bomId('PN-M', c) ? { ...r, deleted: true } : r);
+      want.delete(c);
+      const vs = versionsOfPn(rows, 'PN-M');
+      const got = bomIndex(rows).rowsOf('PN-M', '2026-11-29').map(r => r.code).sort().join();
+      if (vs.length !== 1 || got !== [...want].sort().join()) bad.push({ seq: [first, second], after: c, vs: vs.length, got });
+    }
+  }
+  ok(`ลบสองบรรทัดทุกลำดับ (${codes.length * (codes.length - 1)} ลำดับ) = รุ่นเดียวตลอด · หายแค่บรรทัดที่ลบ`,
+     bad.length === 0, JSON.stringify(bad.slice(0, 3)));
+
+  // รุ่นที่เป็นแถวรุ่นใหม่ล้วน และ P/N ที่ยังไม่มีสูตร = ยังตอก bomVerId เหมือนเดิม
+  const verOnly = [{ id: bomVerId('PN-M2', '2026-11-20', 'A'), pn: 'PN-M2', code: 'A', usage: 1, unit: 'PCE', valid_from: '2026-11-20', source: 'SAP x' }];
+  const addV = makeManualRow({ pn: 'PN-M2', code: 'Z', usage: 2, unit: 'PCE', from: '2026-11-20', by: 'ส' }, verOnly);
+  ok('รุ่นที่เป็นแถวรุ่นใหม่ล้วน = แถวที่เพิ่มยังเป็น bomVerId ของรุ่นนั้น',
+     addV.id === bomVerId('PN-M2', '2026-11-20', 'Z') && versionsOfPn([...verOnly, addV], 'PN-M2').length === 1, addV.id);
+  const addFresh = makeManualRow({ pn: 'PN-M3', code: 'Z', usage: 2, unit: 'PCE', from: '2026-11-20', by: 'ส' }, verOnly);
+  ok('P/N ที่ยังไม่มีสูตรเลย = แถวใหม่เป็น bomVerId ของวันที่ที่ส่งมา',
+     addFresh.id === bomVerId('PN-M3', '2026-11-20', 'Z') && addFresh.valid_from === '2026-11-20', addFresh.id);
+  // เพิ่มเข้าก้อนแบบเดิมของรุ่นวันอื่น (ไม่ใช่วันที่ของก้อน) = รุ่นใหม่ ไม่ใช่เข้าก้อน
+  const addOther = makeManualRow({ pn: 'PN-M', code: 'F', usage: 6, unit: 'PCE', from: '2026-11-20', by: 'ส' }, baseM);
+  ok('เพิ่มลงรุ่นวันอื่นที่ยังไม่มี = แถวรุ่นใหม่ ไม่ปนเข้าก้อนแบบเดิม',
+     addOther.id === bomVerId('PN-M', '2026-11-20', 'F') && versionsOfPn([...baseM, addOther], 'PN-M').length === 2, addOther.id);
+
+  // นำเข้าไฟล์ที่วันที่ตรงกับก้อน ยังต้องเจอแถวที่เพิ่มด้วยมือและแทนทั้งรุ่น
+  ok('นำเข้ารุ่นวันเดียวกับก้อน = ยังนับแถวที่เพิ่มด้วยมือเข้าไปในของที่จะถูกแทน',
+     sameDateRows(afterAdd, 'PN-M', '2026-09-15').map(r => r.code).sort().join() === 'A,B,D,E',
+     JSON.stringify(sameDateRows(afterAdd, 'PN-M', '2026-09-15').map(r => r.code)));
+  ok('แถวที่เพิ่มด้วยมือยังเตือนก่อนนำเข้าไฟล์ทับ (เทียบจาก source ไม่ใช่รูปของ id)',
+     manualRowsOf(afterAdd, [{ pn: 'PN-M', from: '2026-09-15' }]).map(r => r.code).join() === 'E',
+     JSON.stringify(manualRowsOf(afterAdd, [{ pn: 'PN-M', from: '2026-09-15' }]).map(r => r.code)));
+
+  const srcW5 = fs.readFileSync(new URL('../v2/master/bom.js', import.meta.url), 'utf8');
+  ok('bom.js ไม่กลับไปตอก bomVerId ให้ทุกแถวใหม่ของ makeManualRow',
+     /intoLegacy \? bomId\(pn, code\) : bomVerId\(pn, from, code\)/.test(srcW5));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

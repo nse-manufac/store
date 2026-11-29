@@ -121,9 +121,15 @@ export function makeManualRow(input, existing = []) {
   const prev = (input.id && existing.find(r => r.id === input.id))
     || (versionsOfPn(existing, pn).find(v => v.from === from) || { rows: [] }).rows.find(r => normCode(r.code) === code)
     || existing.find(r => r.id === bomVerId(pn, from, code));
+  /* ⚠️ แถวใหม่ที่เพิ่มเข้ารุ่นซึ่ง "เป็นก้อนแบบเดิม" ต้องเป็นแถวแบบเดิม (bomId) ห้ามตอก bomVerId
+   *    วันที่ของก้อนแบบเดิมคือ valid_from ล่าสุดในก้อน (bomVersions) ซึ่ง "ไม่นิ่ง" — ลบแถวที่ถือวันที่นั้นทิ้ง
+   *    ก้อนจะถอยไปวันเก่ากว่า ถ้าแถวที่เพิ่งเพิ่มเป็นแถวรุ่นใหม่ที่ตอกวันที่ไว้ตายตัว มันจะแยกตัวเป็น
+   *    รุ่นใหม่สุดที่มีบรรทัดเดียว แล้ว PO ใหม่หายสูตรเกือบทั้งใบ (ผู้ตรวจ #219 รอบ 3 ข้อ 1)
+   *    อยู่ในก้อนแล้วแถวนี้ถือวันที่ from ไว้เอง วันที่ของก้อนจึงไม่ถอยต่ำกว่า from แม้ลบแถวอื่นทิ้ง */
+  const intoLegacy = !prev && sameDateRows(existing, pn, from).some(r => !isVersionedRow(r));
   return {
     ...(prev || {}),
-    id: prev ? prev.id : bomVerId(pn, from, code),
+    id: prev ? prev.id : (intoLegacy ? bomId(pn, code) : bomVerId(pn, from, code)),
     pn, code,
     desc: String(input.desc || '').trim(),
     usage,
