@@ -907,19 +907,9 @@ textarea{font:inherit}
               ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
               <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
           </div>
-          <div class="msg" style="margin:8px 0 0" v-if="bomVerSel">
-            <template v-if="bomVers.length === 1">มีรุ่นเดียว — ใช้กับ PO ทุกใบ</template>
-            <template v-else>รุ่นนี้ใช้กับ PO ที่เข้ามาครั้งแรก
-              <template v-if="bomVers[0] === bomVerSel">ก่อน <b class="mono">{{ bomVerSel.to }}</b></template>
-              <template v-else>ตั้งแต่ <b class="mono">{{ bomVerSel.from }}</b>
-                {{ bomVerSel.to ? 'ถึงก่อน ' + bomVerSel.to : 'เป็นต้นไป' }}</template></template>
-            <div v-if="bomVerDiff.prev" style="margin-top:4px">เทียบกับรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>):
-              เพิ่ม {{ [...bomVerDiff.rows.values()].filter(d => d.added).length }} ·
-              เปลี่ยนยอด {{ [...bomVerDiff.rows.values()].filter(d => !d.added).length }} ·
-              ตัดออก {{ bomVerDiff.removed.length }}</div>
-            <div class="hint" style="margin-top:4px">วันที่บันทึก {{ bomVerSaved.at || '—' }} · ที่มา {{ bomVerSaved.source || '—' }}
-              <template v-if="bomVerSel.rev"> · REV {{ bomVerSel.rev }}</template></div>
-          </div>
+          <!-- ช่วงวันที่อยู่บนปุ่มรุ่นแล้ว · ที่ต่างจากรุ่นก่อนอยู่เป็นป้ายในตาราง — กล่องนี้เหลือแค่ใครบันทึกเมื่อไหร่ (เจ้าของ 29 พ.ย. 2026) -->
+          <div class="hint" style="margin:6px 0 0" v-if="bomVerSel">วันที่บันทึก {{ bomVerSaved.at || '—' }} · ที่มา {{ bomVerSaved.source || '—' }}
+            <template v-if="bomVerSel.rev"> · REV {{ bomVerSel.rev }}</template></div>
           <div class="scroll" style="margin-top:10px;max-height:44vh">
             <table>
               <thead><tr><th style="width:125px">รหัส</th><th>ชื่อ</th>
