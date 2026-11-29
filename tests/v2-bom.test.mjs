@@ -717,5 +717,52 @@ console.log('\n=== W3. หน้าตั้งทะเบียน / รหั
      && /registryPlan\(bomCodeRows\.value, materials\.value\)/.test(appW3));
 }
 
+console.log('\n=== W4. "+ เพิ่มบรรทัด" ในรุ่นที่ไม่มีวันที่ ต้องลงรุ่นนั้น ไม่งอกรุ่นใหม่ (ผู้ตรวจ #219 รอบ 2 ข้อ 1) ===');
+{
+  const { bomIndex } = await import('../v2/master/bom.js');
+  // ใบเบิกที่อ่านวันที่ไม่เจอตั้ง valid_from: '' → รุ่นที่ไม่มีวันที่มีอยู่จริงในเครื่องพนักงาน
+  // startBomRow ส่ง from = bomVerSel.from ซึ่งเป็น '' ได้ · '' เป็น falsy จึงเคยตกไปใช้วันนี้
+  const N = (code, usage) => ({ id: bomId('PN-N', code), pn: 'PN-N', code, desc: code, unit: 'PCE', usage, valid_from: '', source: 'ใบเบิก x' });
+  const baseN = [N('A', 1), N('B', 2)];
+  ok('ตั้งต้น: รุ่นเดียว วันที่ว่าง', versionsOfPn(baseN, 'PN-N').length === 1 && versionsOfPn(baseN, 'PN-N')[0].from === '');
+
+  const nr = makeManualRow({ pn: 'PN-N', code: 'C', usage: 3, unit: 'PCE', from: '', by: 'ส' }, baseN);
+  const afterN = [...baseN, nr];
+  const vsN = versionsOfPn(afterN, 'PN-N');
+  ok('เพิ่มบรรทัดลงรุ่นที่ไม่มีวันที่ = แถวใหม่ valid_from ว่างเหมือนรุ่นนั้น ไม่ใช่วันนี้',
+     nr.valid_from === '' && nr.id === bomVerId('PN-N', '', 'C'), JSON.stringify({ id: nr.id, valid_from: nr.valid_from }));
+  ok('ยังมีรุ่นเดียว ไม่งอกรุ่นใหม่ลงวันที่วันนี้',
+     vsN.length === 1 && vsN[0].from === '', JSON.stringify(vsN.map(v => v.from)));
+  ok('รุ่นนั้นมีรหัสใหม่รวมกับของเดิมครบ',
+     vsN[0].rows.map(r => r.code).sort().join() === 'A,B,C', JSON.stringify(vsN[0].rows.map(r => r.code)));
+  // อาการจริงที่พนักงานเจอ: PO ที่เข้ามาหลังจากนั้นต้องยังได้ยอดตามสูตรของทุกรหัส
+  const ixN = bomIndex(afterN);
+  ok('PO วันนี้ยังได้สูตรครบทั้งใบ (เดิมเหลือบรรทัดเดียว usageOf ของรหัสอื่นเป็น null)',
+     ixN.rowsOf('PN-N', '2026-11-29').map(r => r.code).sort().join() === 'A,B,C'
+     && ixN.usageOf('PN-N', 'A', '2026-11-29') === 1 && ixN.usageOf('PN-N', 'B', '2026-11-29') === 2
+     && ixN.usageOf('PN-N', 'C', '2026-11-29') === 3,
+     JSON.stringify(ixN.rowsOf('PN-N', '2026-11-29').map(r => r.code)));
+
+  // ไม่ส่ง from มาเลย (ทางเรียกอื่น เช่น เทส v2-follow) ต้องยังได้วันนี้เหมือนเดิม
+  const today = new Date().toISOString().slice(0, 10);
+  const noFrom = makeManualRow({ pn: 'PN-N2', code: 'A1', usage: 2, by: 'ส' }, []);
+  ok('ไม่ส่ง from = ลงรุ่นวันนี้เหมือนเดิม',
+     noFrom.valid_from === today && noFrom.id === bomVerId('PN-N2', today, 'A1'), JSON.stringify({ id: noFrom.id, valid_from: noFrom.valid_from }));
+  ok('ส่ง from undefined = ลงรุ่นวันนี้เหมือนเดิม',
+     makeManualRow({ pn: 'PN-N2', code: 'A1', usage: 2, from: undefined, by: 'ส' }, []).valid_from === today);
+
+  // แก้แถวเดิมในรุ่นที่ไม่มีวันที่ ต้องไม่เลื่อนวันที่ (ผู้ตรวจ #216 รอบ 3 ข้อ 4)
+  const ed = makeManualRow({ id: baseN[0].id, pn: 'PN-N', code: 'A', usage: 7, from: '', by: 'ส' }, baseN);
+  ok('แก้แถวเดิมในรุ่นที่ไม่มีวันที่ = id เดิม · valid_from ยังว่าง', ed.id === baseN[0].id && ed.valid_from === '' && ed.usage === 7);
+  // เพิ่มรหัสที่รุ่นนั้นมีอยู่แล้ว = แก้แถวเดิม ไม่เกิดสองแถวของรหัสเดียวกัน (ยอดจะเบิ้ล)
+  const dup = makeManualRow({ pn: 'PN-N', code: 'B', usage: 9, from: '', by: 'ส' }, baseN);
+  ok('เพิ่มรหัสที่รุ่นนั้นมีอยู่แล้ว = แถวเดิม ไม่เกิดรหัสซ้ำในรุ่น', dup.id === baseN[1].id && dup.valid_from === '');
+
+  const srcW4 = fs.readFileSync(new URL('../v2/master/bom.js', import.meta.url), 'utf8');
+  ok('bom.js ไม่กลับไปใช้ input.from || … ที่ทำให้รุ่นไม่มีวันที่ตกไปเป็นวันนี้',
+     /const from = input\.from == null \? now\.slice\(0, 10\) : String\(input\.from\);/.test(srcW4)
+     && !/const from = String\(input\.from \|\| ''\) \|\| now\.slice/.test(srcW4));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

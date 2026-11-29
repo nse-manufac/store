@@ -113,7 +113,11 @@ export function makeManualRow(input, existing = []) {
   /* แก้บรรทัดในรุ่นที่เปิดดูอยู่ (input.from = วันที่มีผลของรุ่นนั้น · BOM หลายรุ่น)
    * ⚠️ ห้ามเลื่อน valid_from ของแถวเดิม — แถวแบบเดิมรวมเป็นรุ่นเดียวด้วย valid_from ล่าสุดในก้อน
    *    ตั้งเป็นวันนี้แล้ววันที่ของทั้งรุ่นจะเลื่อนตาม แล้วไปสลับลำดับกับรุ่นใหม่ (ผู้ตรวจ #216 รอบ 3 ข้อ 4) */
-  const from = String(input.from || '') || now.slice(0, 10);
+  /* ⚠️ ห้ามเขียน String(input.from || '') || now.slice(0,10) — '' เป็นวันที่มีผลจริงของรุ่นได้
+   *    (ใบเบิกที่อ่านวันที่ไม่เจอตั้ง valid_from: '' ที่ income-bom.js) · '' เป็น falsy จึงตกไปใช้วันนี้
+   *    แล้วบรรทัดที่เพิ่มจะกลายเป็นรุ่นใหม่ที่มีบรรทัดเดียว PO ใหม่หายสูตรเกือบทั้งใบ (ผู้ตรวจ #219 รอบ 2 ข้อ 1)
+   *    "ไม่ได้ส่ง from มา" (= null/undefined → วันนี้) ต้องแยกจาก "from เป็น ''" (= รุ่นที่ไม่มีวันที่) */
+  const from = input.from == null ? now.slice(0, 10) : String(input.from);
   const prev = (input.id && existing.find(r => r.id === input.id))
     || (versionsOfPn(existing, pn).find(v => v.from === from) || { rows: [] }).rows.find(r => normCode(r.code) === code)
     || existing.find(r => r.id === bomVerId(pn, from, code));
