@@ -638,7 +638,29 @@ console.log('\n=== W. บันทึกสูตรเป็นรุ่น (BO
   ok('แก้ไขรุ่นที่ไม่มีอยู่แล้ว (ถูกแทนจากเครื่องอื่น) = บันทึกไม่ได้ ไม่สร้างรุ่นใหม่เงียบ ๆ',
      !MP({ pn: 'PN-W', kind: 'fix', valid_from: '2026-10-01', lines: [{ code: 'A', qty: 2 }] }, vAll).ok);
 
+  // ใบเบิกที่สูตรเหมือนรุ่นเดิม ไม่สร้างรุ่นใหม่ทุกสัปดาห์ (เจ้าของสั่ง 29 พ.ย. 2026)
+  const { compareToVersion } = await import('../v2/master/bom.js');
+  const cv = (lines, date = '2026-11-25') => compareToVersion(vAll, 'PN-W', date, lines);   // รุ่น 2026-11-20 = A 1 · D 4
+  ok('ใบเบิก: รหัสครบเท่ากัน ยอดต่างไม่เกิน 2% (หารจำนวนสั่งแล้วเพี้ยน) = เหมือนรุ่นเดิม',
+     cv([{ code: 'A', usage: 1.015 }, { code: 'd', usage: 3.95 }]).same === true);
+  const cx = cv([{ code: 'A', usage: 1.03 }, { code: 'E', usage: 1 }]);
+  ok('ใบเบิก: ยอดต่างเกิน 2% · มีรหัสเพิ่ม · มีรหัสหาย = ไม่เหมือน และนับให้ครบ',
+     !cx.same && cx.changed === 1 && cx.added === 1 && cx.removed === 1 && cx.basis === '2026-11-20', JSON.stringify(cx));
+  ok('ใบเบิก: เทียบกับรุ่นที่ใช้อยู่ ณ วันที่ในใบ (ใบเก่าเทียบกับรุ่นเก่า)',
+     cv([{ code: 'A', usage: 1 }, { code: 'B', usage: 2 }], '2026-10-01').same === true);
+  ok('ใบเบิก: P/N ที่ยังไม่มีสูตร = ไม่ใช่เหมือนเดิม (ต้องนำเข้า)', compareToVersion([], 'PN-X', '2026-11-25', [{ code: 'A', usage: 1 }]).same === false);
+  const { incomePlan: ip2 } = await import('../v2/master/income-bom.js');
+  const doc = lines => ({ pn: 'PN-W', sheet: 's', date: '2026-11-25', lines, rejected: [], sumOff: [] });
+  const ipS = ip2([doc([{ code: 'A', usage: 1 }, { code: 'D', usage: 4 }])], vAll, { today: '2026-11-29' })[0];
+  const ipD = ip2([doc([{ code: 'A', usage: 2 }, { code: 'D', usage: 4 }])], vAll, { today: '2026-11-29' })[0];
+  ok('แผนนำเข้าใบเบิก: บอก same + จำนวนที่ต่าง', ipS.same === true && ipD.same === false && ipD.diff.changed === 1 && ipD.diff.added === 0,
+     JSON.stringify([ipS, ipD]));
+  const appI = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('จอ: ใบที่เหมือนรุ่นเดิมไม่ติ๊กให้ (ติ๊กเองได้)', /incPick\[d\.pn\] = !d\.lines\.some\([^\n]*\) && !sameOf\.get\(d\.pn\);/.test(appI));
+
   const htmlW = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ตารางนำเข้าใบเบิกมีป้าย "เหมือนรุ่นเดิม" · ที่ต่างบอกจำนวนเพิ่ม/เปลี่ยนยอด/ตัดออก',
+     /v-else-if="p\.same" class="tag">เหมือนรุ่นเดิม/.test(htmlW) && /'เพิ่ม ' \+ p\.diff\.added/.test(htmlW));
   ok('จอ: การ์ดสูตรมีสองปุ่ม "แก้ไขรุ่นนี้" กับ "Rev ใหม่" · ฟอร์มแก้ไขล็อก P/N กับวันที่มีผล',
      /@click="openFixBom"[^>]*>[\s\S]{0,120}แก้ไขรุ่นนี้<\/button>/.test(htmlW) && />Rev ใหม่<\/button>/.test(htmlW)
      && /v-model="nb\.valid_from"[^>]*:disabled="nb\.kind === 'fix'"/.test(htmlW) && /data-nb-pn :disabled="nb\.kind === 'fix'"/.test(htmlW)

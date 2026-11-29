@@ -33,7 +33,7 @@
  * เหมือน po-kit.js จะได้เทสด้วย node ล้วนได้
  */
 import { isInHouse } from './sap-bom.js';
-import { versionTarget } from './bom.js';
+import { versionTarget, compareToVersion } from './bom.js';
 
 /**
  * หน่วยบนใบเบิก
@@ -421,10 +421,13 @@ export function summarizeIncome(docs, latest, conflicts, outliers) {
  */
 export function incomePlan(latest, existingRows, { today = '' } = {}) {
   // ลงเป็นรุ่นตามวันที่ของใบเบิก (BOM หลายรุ่น · bom.js writeVersion) · replacing = บรรทัดของรุ่นวันเดียวกันที่จะถูกแทน
+  // same = เหมือนรุ่นที่ใช้อยู่ ณ วันที่ในใบ (bom.js compareToVersion) → จอไม่ติ๊กให้ ไม่สร้างรุ่นใหม่ทุกสัปดาห์ (เจ้าของสั่ง 29 พ.ย. 2026)
   return latest.map(d => ({
     pn: d.pn, sheet: d.sheet, date: d.date, po: d.po, company: d.company,
     incoming: d.lines.length,
     ...(({ replacing, isNew, to }) => ({ replacing, isNew, to }))(versionTarget(existingRows || [], d.pn, d.date || today)),
+    ...(({ same, added, changed, removed }) => ({ same, diff: { added, changed, removed } }))(
+      compareToVersion(existingRows || [], d.pn, d.date || today, d.lines)),
     rejected: d.rejected.length,
     sumOff: d.sumOff.length
   })).sort((a, b) => a.pn.localeCompare(b.pn));

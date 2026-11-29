@@ -425,16 +425,19 @@ createApp({
 
         const data = wb.Sheets.data ? parseDataSheet(aoaOf('data')) : null;
 
+        const plan = incomePlan(latest, bom.value, { today: todayLocal() });
+        const sameOf = new Map(plan.map(p => [p.pn, p.same]));
         for (const k of Object.keys(incPick)) delete incPick[k];
         for (const d of latest) {
           // ใบที่มีบรรทัดโดนทัก ไม่ติ๊กให้ — ให้คนเปิดดูก่อน
-          incPick[d.pn] = !d.lines.some(l => flagged.has(d.pn + '|' + l.code));
+          // ใบที่เหมือนรุ่นเดิม ไม่ติ๊กให้ — ไม่งั้นทุกสัปดาห์ได้รุ่นใหม่ทุก P/N (เจ้าของสั่ง 29 พ.ย. 2026 · ติ๊กเองได้)
+          incPick[d.pn] = !d.lines.some(l => flagged.has(d.pn + '|' + l.code)) && !sameOf.get(d.pn);
         }
         incOpen.value = '';
         inc.value = {
           fileName: file.name, docs, latest, conf, out, flagged, data,
           sum: summarizeIncome(docs, latest, conf, out),
-          plan: incomePlan(latest, bom.value, { today: todayLocal() })
+          plan
         };
       } catch (err) {
         flash('อ่านไฟล์ไม่สำเร็จ: ' + err.message, true);
