@@ -597,7 +597,7 @@ ok('มีแผงรองรับจริง ไม่ใช่ปุ่ม
 
 // ⚠️ กับดักเดิมของตัวคิดยอดเกินรุ่นแรก — ส่งอ็อบเจกต์ทั้งแถวเข้าไปแล้วคูณได้ NaN เงียบ ๆ
 ok('หน้าจอส่ง usageOf ที่คืนตัวเลขต่อชิ้น ไม่ใช่ byPn ทั้งแถว',
-   /const bomUsageOf = \(pn, code\) => bomIdx\.value\.usageOf\(pn, code\)/.test(appOver)   // ดัชนีคืนตัวเลข (มีเทสหมวด SP)
+   /const bomUsageOf = \(pn, code, date, has\) => bomIdx\.value\.usageOf\(pn, code, date, has\)/.test(appOver)   // ดัชนีคืนตัวเลข (มีเทสหมวด SP)
    && !/usageOf: byPn/.test(appOver));
 ok('ตัดคู่ที่ตั้งเรื่องไว้แล้วออกจากรายการที่ระบบคำนวณได้',
    /overPending\(foCalc\.value\.filter\(r => !r\.why\), shorts\.value\)/.test(appOver));
@@ -1454,7 +1454,7 @@ console.log('\n=== U. ซื้อทดแทนจาก BOM ของ PO — 
   const html = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   ok('จอ: กาง BOM ของ P/N ให้ติ๊ก · ช่องจำนวนเปิดเมื่อติ๊ก · ปุ่มเพิ่มกันกดซ้ำ (startOnce)',
      html.includes('v-for="r in fbmRows"') && html.includes(':disabled="!fbm.pick[r.code]"')
-     && /startOnce\(starting, 'buybom\|'/.test(app) && /activeBomRowsOf\(bom\.value, fbm\.part_no\)/.test(app));
+     && /startOnce\(starting, 'buybom\|'/.test(app) && /activeBomRowsOf\(bom\.value, fbm\.part_no, same \? fbmHead\.value\.since : ''\)/.test(app));
 }
 
 console.log('\n=== U2. ซื้อทดแทน — รหัสนอกสูตร · ปุ่มบอกว่ากำลังเพิ่ม (เจ้าของสั่ง 10 ต.ค. 2026) ===');
