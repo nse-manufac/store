@@ -1060,9 +1060,9 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
        requesterOf({ note: 'ผู้เบิก: ซายหน่อง' }) === 'ซายหน่อง'
        && requesterOf({ note: 'ผู้เบิก: วาย หน่อง · แทนรายการ T1 ที่ยกเลิก (แก้โดย A)' }) === 'วาย หน่อง'
        && requesterOf({ note: 'จ่ายตาม kit · ผู้เบิก: X' }) === '' && requesterOf({ note: '' }) === '' && requesterOf(null) === '');
-    ok('การ์ดรหัสหน้ารายรหัส: ป้ายติดตัวเลข (moveTagOf) · ผู้เบิกเฉพาะแถวจ่ายออก · ผู้จ่าย / ผู้รับ = person',
-       /<th v-if="cardPool"[^>]*>ผู้เบิก<\/th><th v-if="cardPool"[^>]*>ผู้จ่าย \/ ผู้รับ<\/th>/.test(mv)
-       && /<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && requesterOf\(r\)\) \|\| '—' \}\}<\/td>\s*<td v-if="cardPool">\{\{ r\.person \|\| '—' \}\}<\/td>/.test(mv)
+    ok('การ์ดรหัสหน้ารายรหัส: ผู้เบิก · ผู้จ่าย สองช่อง ขึ้นเฉพาะแถวจ่ายออก · ไม่โชว์ผู้รับ',
+       /<th v-if="cardPool"[^>]*>ผู้เบิก<\/th><th v-if="cardPool"[^>]*>ผู้จ่าย<\/th>/.test(mv)
+       && /<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && requesterOf\(r\)\) \|\| '—' \}\}<\/td>\s*<td v-if="cardPool">\{\{ \(r\.kind === 'issue' && r\.person\) \|\| '—' \}\}<\/td>/.test(mv)
        && /<th v-if="!cardPool"[^>]*>ผู้ทำ<\/th>/.test(mv));
   }
   {

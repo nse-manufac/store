@@ -1844,8 +1844,8 @@ textarea{font:inherit}
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
                   <th v-if="!cardPool" style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
                   <th style="width:110px">เอกสาร</th><th v-if="!cardPool" style="width:100px">ผู้ทำ</th>
-                  <!-- ผู้เบิก (จากหมายเหตุ "ผู้เบิก: X" · requesterOf) · ผู้จ่าย / ผู้รับ = คนที่บันทึกรายการ แถวเข้าคือผู้รับ แถวออกคือผู้จ่าย -->
-                  <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย / ผู้รับ</th>
+                  <!-- ผู้เบิก (จากหมายเหตุ "ผู้เบิก: X" · requesterOf) · ผู้จ่าย = คนที่บันทึกการจ่าย — สองช่องนี้ขึ้นเฉพาะแถวจ่ายออก ไม่โชว์ผู้รับ (เจ้าของเลือก 29 พ.ย. 2026) -->
+                  <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย</th>
                   <th v-if="!cardPool">หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
                 <tbody><tr v-for="r in card" :key="r.id">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
@@ -1875,7 +1875,7 @@ textarea{font:inherit}
                   <td class="mono">{{ r.doc_ref || '—' }}</td>
                   <td v-if="!cardPool">{{ r.person || '—' }}</td>
                   <td v-if="cardPool">{{ (r.kind === 'issue' && requesterOf(r)) || '—' }}</td>
-                  <td v-if="cardPool">{{ r.person || '—' }}</td>
+                  <td v-if="cardPool">{{ (r.kind === 'issue' && r.person) || '—' }}</td>
                   <td v-if="!cardPool" class="hint">{{ noteCell(r) }}</td>
                   <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด
                        ยกเลิกอยู่หน้าเสมอ ให้เรียงตรงกันทุกแถว · ยกเลิกแดงอ่อน · แก้ไขฟ้าอ่อน ให้แยกออกจากกันชัด (เจ้าของสั่ง 29 พ.ย. 2026) -->
