@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.7">
+<meta name="app-version" content="2026-11-29.8">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -221,6 +221,12 @@ table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56
 .big{font-size:28px;font-weight:700;color:var(--brand);line-height:1.15;
   font-variant-numeric:tabular-nums}
 .big.bad{color:var(--bad)} .big.warn{color:var(--warn)}
+/* bubble รหัสที่ไม่มีในทะเบียน — ชี้เมาส์ / Tab มาถึงตัวเลขแล้วขึ้น ไม่ต้องกด (เจ้าของขอ 29 พ.ย. 2026) */
+.unk-wrap{position:relative;cursor:help;outline:none;padding-bottom:6px} /* ช่องว่างอยู่ในตัว wrap → เลื่อนเมาส์ลงไปกดปุ่มแล้ว bubble ไม่หาย */
+.unk-pop{display:none;position:absolute;left:0;top:100%;cursor:auto;z-index:30;min-width:300px;max-height:60vh;overflow:auto;
+  background:#fff;border:1px solid #f0d799;border-left:4px solid var(--warn);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 12px;font-size:14px}
+.unk-wrap:hover .unk-pop,.unk-wrap:focus-within .unk-pop{display:block}
+.unk-pop table{margin-top:6px} .unk-pop td,.unk-pop th{padding:3px 8px;white-space:nowrap}
 textarea{font:inherit}
 .printonly{display:none}
 .fold-btn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -1475,8 +1481,16 @@ textarea{font:inherit}
               <div><div class="hint">รหัสที่มีของอยู่</div><div class="big">{{ balSum.codes }}</div></div>
               <div><div class="hint">ยอดติดลบ</div>
                 <div class="big" :class="balSum.negative?'bad':''">{{ balSum.negative }}</div></div>
-              <div v-if="balSum.unknown"><div class="hint">มีของแต่ไม่มีในทะเบียน</div>
-                <div class="big warn">{{ balSum.unknown }}</div></div>
+              <!-- ชี้เมาส์ (หรือกด Tab มาถึง) = bubble บอกว่าเป็นรหัสไหน (เจ้าของขอ 29 พ.ย. 2026) · รหัสพวกนี้ไม่มีหมวด จึงไม่ขึ้นในตารางรายรหัส -->
+              <div v-if="balSum.unknown" class="unk-wrap" tabindex="0"><div class="hint">มีของแต่ไม่มีในทะเบียน</div>
+                <div class="big warn">{{ balSum.unknown }}</div>
+                <div class="unk-pop"><b>รหัสที่ยังไม่มีในทะเบียน</b>
+                  <table><thead><tr><th>รหัส</th><th>ชื่อใน BOM</th><th class="r">คงเหลือ</th><th>เคลื่อนไหวล่าสุด</th><th></th></tr></thead>
+                    <tbody><tr v-for="u in balSum.unknownRows" :key="u.code">
+                      <td class="mono"><b>{{ u.code }}</b></td><td>{{ u.bomDesc || '—' }}</td><td class="mono r">{{ u.qty }}</td>
+                      <td class="mono">{{ u.last ? localDate(u.last) : '—' }}</td>
+                      <!-- ไปหน้าทะเบียน เปิดฟอร์มเพิ่มรหัสพร้อมรหัส · ชื่อ · หน่วยจาก BOM (เจ้าของขอ 29 พ.ย. 2026) -->
+                      <td><button class="btn primary" style="padding:2px 10px" :data-unk="u.code" @click="addUnknownMat(u)">ตั้งทะเบียน</button></td></tr></tbody></table></div></div>
               <div v-if="oddRows.length"><div class="hint">รายการที่ควรไปดู</div>
                 <div class="big warn">{{ oddRows.length }}</div></div>
             </div>
