@@ -989,12 +989,18 @@ console.log('\n=== C-fix. แก้รายการจ่ายจากกา
      htmlF.includes(`v-if="cardPool && r.kind === 'issue'"`) && htmlF.includes('@click="cdFixOpen(r)"')
      && /const cardPool = computed\(\(\) => !!cardCode\.value && isPoolCode\(normCode\(cardCode\.value\)\)\);/.test(appF));
   ok('การ์ด: บันทึกผ่าน replaceIssue ตัวเดียวกับหน้าราย P/N · ด่าน ok / ชื่อผู้แก้ / เหตุผล / ต้องเป็นรหัสกลุ่มนี้',
-     /async function cdFixSave\(\) \{\s*const c = cdFixChk\.value, src = cdFixSrc\.value, by = cdFix\.by\.trim\(\);\s*if \(!c \|\| !c\.ok \|\| !src \|\| !by \|\| cdFixWhy\.value \|\| !cardPool\.value\) return;\s*try \{ await replaceIssue\(src, c\.qty, by, cdFix\.reason\.trim\(\)\);/.test(appF)
+     /async function cdFixSave\(\) \{\s*const c = cdFixChk\.value, src = cdFixSrc\.value, by = cdFix\.by\.trim\(\);\s*if \(cdFix\.busy \|\| !c \|\| !c\.ok \|\| !src \|\| !by \|\| cdFixWhy\.value \|\| !cardPool\.value\) return;[\s\S]{0,60}try \{ await replaceIssue\(src, c\.qty, by, cdFix\.reason\.trim\(\)\);/.test(appF)
      && /cdFixSrc = computed\(\(\) => \(cdFix\.open \? entries\.value\.find\(e => e\.id === cdFix\.id && e\.entity === entity\.value && e\.kind === 'issue' && alive\(e\)\)/.test(appF));
+  // กดบันทึกรัว ๆ ระหว่างรอ db.put → replaceIssue วิ่งสองรอบ ยกเลิกใบเดิมครั้งเดียวแต่สร้างใบแทนสองใบ = ตัดของสองเท่าเงียบ ๆ (ผู้ตรวจ #217 รอบ 3)
+  ok('การ์ด: กดบันทึกการแก้ซ้ำระหว่างรอเขียนลงเครื่องไม่ได้ (busy เหมือน ciIssSave) · คืนค่าใน finally · ปุ่มเทาด้วย',
+     /const cdFix = reactive\(\{[^}]*busy: false[^}]*\}\);/.test(appF)
+     && /if \(cdFix\.busy \|\|[^\n]*\) return;\s*cdFix\.busy = true;/.test(appF)
+     && /finally \{ cdFix\.busy = false; \}/.test(appF)
+     && htmlF.includes('|| cdFix.busy">บันทึกการแก้</button>'));
   ok('replaceIssue: รายการไม่ใส่ PO ไม่ล้างเศษ (ไม่มีเศษ PO ให้ล้าง)', /if \(po\) try \{\s*\/\/[^\n]*\n\s*const at = fixSweepAt\(/.test(appF));
   ok('กล่องแก้ในการ์ดโชว์คงคลังรวมก่อน → หลังแก้ · ปุ่มบันทึกปิดจนกว่าจะครบ',
      htmlF.includes('คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b>')
-     && htmlF.includes(':disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy"'));
+     && htmlF.includes(':disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy"'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

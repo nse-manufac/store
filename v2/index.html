@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-29.1">
+<meta name="app-version" content="2026-11-29.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3915,7 +3915,7 @@ textarea{font:inherit}
             <div class="grow"></div>
             <button class="btn" @click="cdFix.open=false">ไม่แก้แล้ว</button>
             <button class="btn primary" @click="cdFixSave" data-cdfix-save
-                    :disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy">บันทึกการแก้</button>
+                    :disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy">บันทึกการแก้</button>
           </div>
         </div>
       </div>

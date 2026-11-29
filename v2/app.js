@@ -2074,16 +2074,19 @@ createApp({
      * ยอดติดลบราย PO ของกลุ่มนี้ไม่ทำป้าย — ข้อมูลจริง 29 พ.ย. TUE-H 128 จาก 182 รหัสมี PO ติดลบ แต่ยอดรวมไม่ติดลบสักรหัส (จ่ายข้าม PO)
      *   เจ้าของเลือกเตือนแค่ยอดรวมติดลบ ซึ่งหน้ารายรหัสกับหัวการ์ดขึ้นตัวแดงอยู่แล้ว */
     const cardPool = computed(() => !!cardCode.value && isPoolCode(normCode(cardCode.value)));
-    const cdFix = reactive({ open: false, id: '', qty: null, reason: '', by: '' });
+    const cdFix = reactive({ open: false, id: '', qty: null, reason: '', by: '', busy: false });
     function cdFixOpen(r) { Object.assign(cdFix, { open: true, id: r.id, qty: null, reason: '' }); }   // ชื่อผู้แก้จำไว้
     const cdFixSrc = computed(() => (cdFix.open ? entries.value.find(e => e.id === cdFix.id && e.entity === entity.value && e.kind === 'issue' && alive(e)) || null : null));
     const cdFixChk = computed(() => (cdFixSrc.value ? codeFixCheck(cardBal.value, cdFixSrc.value.qty, cdFix.qty) : null));
     const cdFixWhy = computed(() => stopWhyProblem(cdFix.reason));
+    // busy กันกดบันทึกซ้ำระหว่างรอเขียนลงเครื่อง (กล่องยังเปิดอยู่ ปุ่มยังกดได้ → ใบแทนจะถูกสร้างสองใบ ของถูกตัดสองเท่า · ผู้ตรวจ #217 รอบ 3)
     async function cdFixSave() {
       const c = cdFixChk.value, src = cdFixSrc.value, by = cdFix.by.trim();
-      if (!c || !c.ok || !src || !by || cdFixWhy.value || !cardPool.value) return;
+      if (cdFix.busy || !c || !c.ok || !src || !by || cdFixWhy.value || !cardPool.value) return;
+      cdFix.busy = true;
       try { await replaceIssue(src, c.qty, by, cdFix.reason.trim()); cdFix.open = false; }
       catch (err) { flash(err.message, true); }
+      finally { cdFix.busy = false; }
     }
     // ยอดรวมทุก PO ของรหัสนี้ — บนจอกับในไฟล์ Bin Card ใช้ตัวคิดเดียวกัน (เจ้าของสั่ง 16 ต.ค. 2026)
     const cardSOTotal = computed(() => shortOverTotal(cardPoSO.value));
