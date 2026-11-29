@@ -445,6 +445,28 @@ export function writeVersions(existing, lines, { today = '', now = new Date().to
   return out;
 }
 
+/**
+ * ใบเบิกใบนี้ต่างจากรุ่นที่ใช้อยู่ ณ วันที่ในใบไหม (เจ้าของสั่ง 30 พ.ย. 2026)
+ * ใบเบิกนำเข้าทุกสัปดาห์ · วันที่ในใบคือวันออกใบ ไม่ใช่วันที่สูตรเปลี่ยน · ต่อชิ้น = ยอดรวม ÷ จำนวนสั่ง จึงเพี้ยนนิดหน่อยทุกใบ
+ * ไม่เทียบ = ทุกสัปดาห์ได้รุ่นใหม่ทุก P/N ทั้งที่สูตรไม่เปลี่ยน แล้วปุ่มรุ่นงอกจนดูไม่ออกว่ารุ่นไหนเปลี่ยนจริง
+ * same = รหัสครบเท่ากัน และยอดต่างไม่เกิน tol (เกณฑ์เดียวกับ conflictsWithinPn ใน income-bom.js) · ยังไม่มีรุ่นเลย = ไม่ same
+ * คืน { same, added, changed, removed, basis } — จำนวนรหัส · basis = วันที่ของรุ่นที่ใช้เทียบ
+ */
+export function compareToVersion(existing, pn, date, lines, tol = 0.02) {
+  const v = versionAt(versionsOfPn(existing, pn), date);
+  if (!v) return { same: false, added: (lines || []).length, changed: 0, removed: 0, basis: null };
+  const old = new Map(v.rows.map(r => [normCode(r.code), Number(r.usage) || 0]));
+  const now = new Map((lines || []).map(l => [normCode(l.code), Number(l.usage) || 0]));
+  let added = 0, changed = 0, removed = 0;
+  for (const [c, u] of now) {
+    if (!old.has(c)) { added++; continue; }
+    const o = old.get(c), lo = Math.min(o, u), hi = Math.max(o, u);
+    if (lo > 0 ? (hi - lo) / lo > tol : hi !== lo) changed++;
+  }
+  for (const c of old.keys()) if (!now.has(c)) removed++;
+  return { same: !added && !changed && !removed, added, changed, removed, basis: v.from };
+}
+
 /** แต่ละ P/N จะลงเป็นรุ่นไหน — บอกก่อนกดนำเข้า { from, to, isNew, replacing } */
 export function versionTarget(existing, pn, from) {
   const vs = versionsOfPn(existing, pn), f = String(from || '');

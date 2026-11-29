@@ -932,5 +932,34 @@ console.log('\n=== W6. คีย์ hard copy / นำเข้าไฟล์ "
      && !/live\.filter\(r => !isVersionedRow\(r\)\)/.test(srcW6));
 }
 
+
+console.log('\n=== X. นำเข้าใบเบิก: ใบที่เหมือนรุ่นเดิมไม่สร้างรุ่นใหม่ (เจ้าของสั่ง 30 พ.ย. 2026) ===');
+{
+  const { compareToVersion, writeVersion: wv, bomId: bid } = await import('../v2/master/bom.js');
+  const { incomePlan } = await import('../v2/master/income-bom.js');
+  const L = (code, usage, vf) => ({ id: bid('PN-X', code), pn: 'PN-X', code, usage, unit: 'PCE', valid_from: vf });
+  const base = [L('A', 1, '2026-09-15'), L('B', 2, '2026-09-15')];
+  const all = [...base, ...wv(base, 'PN-X', '2026-11-20', [{ pn: 'PN-X', code: 'A', usage: 1, unit: 'PCE' }, { pn: 'PN-X', code: 'D', usage: 4, unit: 'PCE' }], { now: 'T' }).rows];
+  const cv = (lines, date = '2026-11-25') => compareToVersion(all, 'PN-X', date, lines);
+  ok('รหัสครบเท่ากัน ยอดต่างไม่เกิน 2% (หารจำนวนสั่งแล้วเพี้ยน) = เหมือนรุ่นเดิม',
+     cv([{ code: 'A', usage: 1.015 }, { code: 'd', usage: 3.95 }]).same === true);
+  const cx = cv([{ code: 'A', usage: 1.03 }, { code: 'E', usage: 1 }]);
+  ok('ยอดต่างเกิน 2% · มีรหัสเพิ่ม · มีรหัสหาย = ไม่เหมือน และนับให้ครบ',
+     !cx.same && cx.changed === 1 && cx.added === 1 && cx.removed === 1 && cx.basis === '2026-11-20', JSON.stringify(cx));
+  ok('เทียบกับรุ่นที่ใช้อยู่ ณ วันที่ในใบ (ใบเก่าเทียบกับรุ่นเก่า)',
+     cv([{ code: 'A', usage: 1 }, { code: 'B', usage: 2 }], '2026-10-01').same === true);
+  ok('P/N ที่ยังไม่มีสูตร = ไม่ใช่เหมือนเดิม (ต้องนำเข้า)', compareToVersion([], 'PN-Y', '2026-11-25', [{ code: 'A', usage: 1 }]).same === false);
+  const doc = lines => ({ pn: 'PN-X', sheet: 's', date: '2026-11-25', lines, rejected: [], sumOff: [] });
+  const ipS = incomePlan([doc([{ code: 'A', usage: 1 }, { code: 'D', usage: 4 }])], all, { today: '2026-11-30' })[0];
+  const ipD = incomePlan([doc([{ code: 'A', usage: 2 }, { code: 'D', usage: 4 }])], all, { today: '2026-11-30' })[0];
+  ok('แผนนำเข้าใบเบิก: บอก same + จำนวนที่ต่าง', ipS.same === true && ipD.same === false && ipD.diff.changed === 1 && ipD.diff.added === 0,
+     JSON.stringify([ipS, ipD]));
+  const appX = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlX = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ใบที่เหมือนรุ่นเดิมไม่ติ๊กให้ (ติ๊กเองได้)', /incPick\[d\.pn\] = !d\.lines\.some\([^\n]*\) && !sameOf\.get\(d\.pn\);/.test(appX));
+  ok('จอ: ตารางนำเข้าใบเบิกมีป้าย "เหมือนรุ่นเดิม" · ที่ต่างบอกจำนวนเพิ่ม/เปลี่ยนยอด/ตัดออก',
+     /v-else-if="p\.same" class="tag">เหมือนรุ่นเดิม/.test(htmlX) && /'เพิ่ม ' \+ p\.diff\.added/.test(htmlX));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
