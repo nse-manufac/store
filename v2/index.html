@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-30.2">
+<meta name="app-version" content="2026-11-30.3">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -79,6 +79,7 @@ input:focus,select:focus{outline:2px solid var(--brand);outline-offset:-1px}
 .btn.void-soft{color:var(--bad);background:var(--badbg);border-color:var(--bad)}
 .btn.edit-soft{color:var(--brand);background:var(--soft);border-color:var(--brand)}
 .btn.void-soft:hover,.btn.edit-soft:hover{filter:brightness(.94)}
+tr.neg-start>td{background:var(--badbg)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{background:#eef2f7;text-align:left;padding:7px 8px;border-bottom:2px solid var(--line);
   font-size:11px;color:var(--muted);white-space:nowrap;position:sticky;top:0}
@@ -1763,6 +1764,7 @@ textarea{font:inherit}
         <template v-else>
           <div class="card noprint">
             <div class="row">
+              <button v-if="cardBack" class="btn primary" @click="cardBackGo" data-cardback>← กลับไปกล่องจ่าย</button>
               <button class="btn" @click="closeCard">← กลับไปรายการ</button>
               <div class="grow"></div>
               <button class="btn" @click="printSheet">พิมพ์</button>
@@ -1873,8 +1875,10 @@ textarea{font:inherit}
 
           <div class="card">
             <div class="row" style="margin-bottom:8px">
-              <h2 style="margin:0"><button class="fold-btn" @click="toggleFold('moves')" :aria-expanded="!fold.moves"><span class="fold-i">{{ fold.moves ? '▸' : '▾' }}</span>ความเคลื่อนไหว <span class="hint">({{ card.length }})</span></button></h2>
-              <span class="hint">ใหม่สุดอยู่บน · ช่อง "คงเหลือ" คือยอดสะสมถึงบรรทัดนั้น</span>
+              <h2 style="margin:0"><button class="fold-btn" @click="toggleFold('moves')" :aria-expanded="!fold.moves"><span class="fold-i">{{ fold.moves ? '▸' : '▾' }}</span>ความเคลื่อนไหว <span class="hint">({{ cardShown.length }})</span></button></h2>
+              <template v-if="cardPo"><span class="tag bad" data-cardpo>เฉพาะ PO {{ cardPo }}</span>
+                <button class="btn" style="padding:2px 10px" @click="cardPo = ''">ดูทุก PO</button></template>
+              <span v-else class="hint">ใหม่สุดอยู่บน · ช่อง "คงเหลือ" คือยอดสะสมถึงบรรทัดนั้น</span>
             </div>
             <div class="scroll" :class="{ 'fold-shut': fold.moves }">
               <table>
@@ -1883,7 +1887,7 @@ textarea{font:inherit}
                   <!-- รหัสหน้ารายรหัส: แยกเข้า / ออกเป็นสองช่องแบบการ์ดกระดาษ ไม่มีช่องประเภท (เจ้าของสั่ง 29 พ.ย. 2026)
                        รายการที่ไม่ใช่รับ / จ่ายธรรมดามีป้ายสั้นติดตัวเลข (moveTagOf) -->
                   <th v-if="cardPool" style="width:150px">ยอดเข้า</th><th v-if="cardPool" style="width:150px">ยอดออก</th>
-                  <th style="width:95px">คงเหลือ</th>
+                  <th style="width:95px">{{ cardPo ? 'คงเหลือ PO นี้' : 'คงเหลือ' }}</th>
                   <th v-if="!cardPool" style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
                   <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
@@ -1894,7 +1898,8 @@ textarea{font:inherit}
                        ผู้จ่าย = person เฉพาะแถวที่รู้แน่ว่า person เป็นผู้จ่าย คือแถวที่มี "ผู้เบิก:" คู่กัน (ผู้ตรวจ #220 รอบ 3 ข้อ 1) -->
                   <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย</th>
                   <th v-if="!cardPool">หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
-                <tbody><tr v-for="r in card" :key="r.id">
+                <tbody><tr v-for="r in cardShown" :key="r.id" :data-negstart="r.id === cardNegId ? '' : null"
+                    :class="{ 'neg-start': r.id === cardNegId }">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
                   <td v-if="!cardPool"><span class="tag">{{ r.kindLabel }}</span></td>
                   <td v-if="!cardPool" class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
@@ -1909,7 +1914,8 @@ textarea{font:inherit}
                       <span v-if="moveTagOf(r)" class="tag" style="margin-left:6px">{{ moveTagOf(r).tag }}</span>
                       <div v-if="moveTagOf(r) && moveTagOf(r).sub" class="hint" style="font-size:12px">{{ moveTagOf(r).sub }}</div></template>
                     <span v-else class="hint">—</span></td>
-                  <td class="mono"><b>{{ r.balance }}</b></td>
+                  <td class="mono"><b v-if="cardPo" :style="cardPoRun.get(String(r.id)) < 0 ? 'color:var(--bad)' : ''">{{ cardPoRun.get(String(r.id)) }}</b><b v-else>{{ r.balance }}</b>
+                    <div v-if="r.id === cardNegId" class="tag bad" style="margin-top:2px">เริ่มติดลบ</div></td>
                   <td v-if="!cardPool" class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
@@ -4136,7 +4142,9 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono r">{{ mrpNum(p.recv) }}</td>
                     <td class="mono r">{{ mrpNum(p.issued) }}<div v-if="p.sendback" class="bp-sb">ส่งคืน Delta {{ mrpNum(p.sendback) }}</div></td>
-                    <td class="mono r"><b :style="p.bal < 0 ? 'color:var(--bad)' : ''">{{ mrpNum(p.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
+                    <!-- ยอดติดลบกดได้ → การ์ดเฉพาะ PO นี้ ไฮไลต์ใบที่ทำให้ติดลบ · มีปุ่มกลับมากล่องนี้ (เจ้าของสั่ง 30 พ.ย. 2026) -->
+                    <td class="mono r"><button v-if="p.bal < 0" class="bp-lnk" :data-cineg="p.po" @click.stop="ciNegOpen(p.po)"
+                        title="กดเพื่อดูรายการที่ทำให้ติดลบ">{{ mrpNum(p.bal) }}</button><b v-else>{{ mrpNum(p.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
                 </template>
               </template>
               <tr v-if="!ciIssPos.length"><td colspan="6" class="hint">{{ ciIss.all ? 'ไม่มี PO ไหนเคยรับรหัสนี้' : 'ไม่มี PO ไหนที่ยังมีของรหัสนี้ — ติ๊ก "แสดง PO ที่ของหมดแล้วด้วย" เพื่อเลือกใบที่ของหมดแล้ว' }}</td></tr>
