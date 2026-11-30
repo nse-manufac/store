@@ -37,7 +37,7 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem, moveTagOf, requesterOf, negCauseId } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem, moveTagOf, requesterOf, overIssueIds } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
@@ -2142,14 +2142,14 @@ createApp({
     const card = computed(() => (cardCode.value && entity.value)
       ? withSO(cardRows(entries.value, entity.value, normCode(cardCode.value))).reverse() : []);
     /* การ์ดเฉพาะ PO เดียว (เจ้าของสั่ง 30 พ.ย. 2026) — กดยอดติดลบในกล่องจ่ายหน้ารายรหัส → มาที่การ์ดของรหัสนั้น เหลือแต่รายการของ PO นั้น
-     * ช่องคงเหลือเป็นคงเหลือ PO สะสม (poMoves · สูตรเดียวกับตัวเลขในกล่องจ่าย) · ไฮไลต์ใบที่ทำให้ติดลบ (negCauseId)
+     * ช่องคงเหลือเป็นคงเหลือ PO สะสม (poMoves · สูตรเดียวกับตัวเลขในกล่องจ่าย) · ไฮไลต์ทุกใบที่ทำให้ออกสะสมเกินรับ (overIssueIds)
      * cardBack = สภาพกล่องจ่ายตอนกดมา ไว้ให้ปุ่ม "กลับไปกล่องจ่าย" เปิดคืนที่เดิม */
     const cardPo = ref('');
     const cardBack = ref(null);
     const cardPoMoves = computed(() => (cardPo.value && cardCode.value && entity.value)
       ? poMoves(entries.value, entity.value, cardPo.value, normCode(cardCode.value)) : []);
     const cardPoRun = computed(() => new Map(cardPoMoves.value.map(m => [String(m.e.id), m.run])));
-    const cardNegId = computed(() => negCauseId(cardPoMoves.value));
+    const cardNegIds = computed(() => new Set(overIssueIds(cardPoMoves.value)));
     const cardShown = computed(() => (cardPo.value ? card.value.filter(r => cardPoRun.value.has(String(r.id))) : card.value));
     function ciNegOpen(po) {
       const back = { code: ciIss.code, all: ciIss.all, fold: Object.keys(ciFold).filter(k => ciFold[k]), po };
@@ -2157,7 +2157,7 @@ createApp({
       openCard(back.code);   // openCard ล้าง cardPo / cardBack — ตั้งหลังเปิด
       cardBack.value = back;
       cardPo.value = po;
-      nextTick(() => { const el = document.querySelector('[data-negstart]'); if (el) el.scrollIntoView({ block: 'center' }); });
+      nextTick(() => { const els = document.querySelectorAll('[data-negrow]'); const el = els[els.length - 1]; if (el) el.scrollIntoView({ block: 'center' }); });   // ใหม่อยู่บน → ตัวท้ายคือใบเก่าสุดที่แดง
     }
     function cardBackGo() {
       const b = cardBack.value;
@@ -4587,7 +4587,7 @@ createApp({
              fbmBusy, fxSug, fxMats, fxSugList, fxAdd, fxTyping, fxMove, fxChoose, fxBlur, fxRemove,
              fbPick, fbDoc, fbPicked, fbDocGroups, fbCanPick, fbIssue, fbReissue,
              scrapPos, poUnknown, checked,
-             cardPo, cardBack, cardPoRun, cardNegId, cardShown, ciNegOpen, cardBackGo,
+             cardPo, cardBack, cardPoRun, cardNegIds, cardShown, ciNegOpen, cardBackGo,
              moveTagOf, requesterOf,
              voidBox, askVoid, doVoid, voidAfterAdjust, voidTwins, voidPairs, reasonLabel, noteCell, isFracAdj };
   }

@@ -1109,16 +1109,15 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
      /<th style="width:110px">P\/N<\/th>/.test(mv) && /<th style="width:110px">เอกสาร<\/th>/.test(mv));
 }
 
-console.log('\n=== ยอดติดลบในกล่องจ่ายหน้ารายรหัส → การ์ดเฉพาะ PO ชี้ใบที่ทำให้ติดลบ · ปุ่มกลับ (เจ้าของสั่ง 30 พ.ย. 2026) ===');
+console.log('\n=== ยอดติดลบในกล่องจ่ายหน้ารายรหัส → การ์ดเฉพาะ PO แดงทุกใบที่ทำให้ออกเกินรับ · ปุ่มกลับ (เจ้าของสั่ง 30 พ.ย. 2026) ===');
 {
-  const { negCauseId } = await import('../v2/master/mrp.js');
+  const { overIssueIds } = await import('../v2/master/mrp.js');
   const { poMoves } = await import('../v2/core/balance.js');
-  const mv = runs => runs.map((run, i) => ({ e: { id: 'T' + i }, run }));
-  ok('negCauseId: ไม่ติดลบ / ว่าง = ""', negCauseId(mv([5, 2, 0])) === '' && negCauseId([]) === '' && negCauseId(null) === '');
-  ok('negCauseId: ชี้ใบแรกของช่วงติดลบช่วงสุดท้าย', negCauseId(mv([5, -1, -3])) === 'T1');
-  ok('negCauseId: ติดลบ → รับจนบวก → ติดลบใหม่ = ชี้ใบที่ติดลบรอบหลัง', negCauseId(mv([5, -1, 4, -2, -6])) === 'T3');
-  ok('negCauseId: ติดลบตั้งแต่ใบแรก = ใบแรก', negCauseId(mv([-2, -4])) === 'T0');
-  // ของจริงจาก poMoves — รับ 5000 จ่าย 6000 + 4000 → ติดลบที่ใบจ่าย 6000
+  const mv = (...q) => { let run = 0; return q.map((x, i) => ({ e: { id: 'T' + i }, qty: x, run: (run += x) })); };
+  ok('overIssueIds: ไม่เคยออกเกินรับ / ว่าง = []', overIssueIds(mv(5, -2, -3)).length === 0 && overIssueIds([]).length === 0 && overIssueIds(null).length === 0);
+  ok('overIssueIds: จ่ายสองใบติดกันแล้วเกินรับทั้งคู่ = แดงทั้งสองใบ', overIssueIds(mv(5, -6, -2)).join() === 'T1,T2');
+  ok('overIssueIds: จ่ายก่อนของเข้า → รับ → จ่ายซ้ำ = แดงสองใบจ่าย (ไม่รู้ใบไหนผิด)', overIssueIds(mv(-7, 7, -7)).join() === 'T0,T2');
+  ok('overIssueIds: ใบจ่ายที่ยังไม่เกินรับไม่แดง · รับเข้าที่ยอดยังติดลบไม่แดง', overIssueIds(mv(6.8, -2.498, -6.8)).join() === 'T2' && overIssueIds(mv(-5, 2, -1)).join() === 'T0,T2');
   const at = d => d + 'T03:00:00.000Z', E = 'E1', C = 'C1', PO = 'TM1';
   const es = [
     { id: 'R1', entity: E, kind: 'receive', material_code: C, doc_ref: PO, qty: 5000, at: at('2026-09-01'), voided: false },
@@ -1129,8 +1128,8 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
     { id: 'V1', entity: E, kind: 'issue', material_code: C, doc_ref: PO, qty: 99, at: at('2026-09-02'), voided: true },
   ];
   const m = poMoves(es, E, PO, C);
-  ok('negCauseId + poMoves: รับ 5000 จ่าย 3000 · 6000 · 1000 → ชี้ใบจ่าย 6000 (ใบที่ PO อื่น / ยกเลิกแล้วไม่นับ)',
-     negCauseId(m) === 'I2' && m.map(x => x.run).join() === '5000,2000,-4000,-5000');
+  ok('overIssueIds + poMoves: รับ 5000 จ่าย 3000 · 6000 · 1000 → แดงใบ 6000 กับ 1000 (PO อื่น / ยกเลิกแล้วไม่นับ)',
+     overIssueIds(m).join() === 'I2,I3' && m.map(x => x.run).join() === '5000,2000,-4000,-5000');
 
   const appN = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const htmlN = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -1146,9 +1145,9 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
      /<button v-if="cardBack" class="btn primary" @click="cardBackGo" data-cardback>← กลับไปกล่องจ่าย<\/button>/.test(htmlN)
      && /<template v-if="cardPo"><span class="tag bad" data-cardpo>เฉพาะ PO \{\{ cardPo \}\}<\/span>\s*<button[^>]*@click="cardPo = ''">ดูทุก PO<\/button>/.test(htmlN)
      && /<tr v-for="r in cardShown" :key="r\.id"/.test(htmlN) && !/<tr v-for="r in card" /.test(htmlN));
-  ok('การ์ดโหมด PO: คงเหลือเป็นคงเหลือ PO สะสม (หัวบอก) · แถวที่ทำให้ติดลบไฮไลต์ + ป้ายเริ่มติดลบ',
+  ok('การ์ดโหมด PO: คงเหลือเป็นคงเหลือ PO สะสม (หัวบอก) · ทุกแถวที่ทำให้ออกเกินรับไฮไลต์ + ป้ายจ่ายเกินรับ',
      /\{\{ cardPo \? 'คงเหลือ PO นี้' : 'คงเหลือ' \}\}/.test(htmlN) && /cardPoRun\.get\(String\(r\.id\)\)/.test(htmlN)
-     && /:class="\{ 'neg-start': r\.id === cardNegId \}"/.test(htmlN) && /v-if="r\.id === cardNegId" class="tag bad"[^>]*>เริ่มติดลบ</.test(htmlN)
+     && /:class="\{ 'neg-start': cardNegIds\.has\(r\.id\) \}"/.test(htmlN) && /v-if="cardNegIds\.has\(r\.id\)" class="tag bad"[^>]*>จ่ายเกินรับ</.test(htmlN)
      && /tr\.neg-start>td\{background:var\(--badbg\)\}/.test(htmlN));
   ok('cardPoMoves ใช้ poMoves (สูตรเดียวกับตัวเลขในกล่องจ่าย) · cardShown กรองตาม id ของ poMoves',
      /poMoves\(entries\.value, entity\.value, cardPo\.value, normCode\(cardCode\.value\)\)/.test(appN)

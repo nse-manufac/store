@@ -1898,8 +1898,8 @@ textarea{font:inherit}
                        ผู้จ่าย = person เฉพาะแถวที่รู้แน่ว่า person เป็นผู้จ่าย คือแถวที่มี "ผู้เบิก:" คู่กัน (ผู้ตรวจ #220 รอบ 3 ข้อ 1) -->
                   <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย</th>
                   <th v-if="!cardPool">หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
-                <tbody><tr v-for="r in cardShown" :key="r.id" :data-negstart="r.id === cardNegId ? '' : null"
-                    :class="{ 'neg-start': r.id === cardNegId }">
+                <tbody><tr v-for="r in cardShown" :key="r.id" :data-negrow="cardNegIds.has(r.id) ? '' : null"
+                    :class="{ 'neg-start': cardNegIds.has(r.id) }">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
                   <td v-if="!cardPool"><span class="tag">{{ r.kindLabel }}</span></td>
                   <td v-if="!cardPool" class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
@@ -1915,7 +1915,7 @@ textarea{font:inherit}
                       <div v-if="moveTagOf(r) && moveTagOf(r).sub" class="hint" style="font-size:12px">{{ moveTagOf(r).sub }}</div></template>
                     <span v-else class="hint">—</span></td>
                   <td class="mono"><b v-if="cardPo" :style="cardPoRun.get(String(r.id)) < 0 ? 'color:var(--bad)' : ''">{{ cardPoRun.get(String(r.id)) }}</b><b v-else>{{ r.balance }}</b>
-                    <div v-if="r.id === cardNegId" class="tag bad" style="margin-top:2px">เริ่มติดลบ</div></td>
+                    <div v-if="cardNegIds.has(r.id)" class="tag bad" style="margin-top:2px">จ่ายเกินรับ</div></td>
                   <td v-if="!cardPool" class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
                   <td v-if="!cardPool" class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
