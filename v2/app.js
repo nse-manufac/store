@@ -2157,6 +2157,10 @@ createApp({
       openCard(back.code);   // openCard ล้าง cardPo / cardBack — ตั้งหลังเปิด
       cardBack.value = back;
       cardPo.value = po;
+      // ส่วน "ความเคลื่อนไหว" ที่พับค้างไว้ต้องกางเอง — .fold-shut คือ display:none แถวแดงจะอยู่ใน DOM แต่สูง 0 กดแล้วเห็นแค่หัวข้อ
+      // สภาพพับจำลงเครื่องถาวร (toggleFold → db.setMeta) คนที่เคยพับครั้งเดียวจะพับค้างทุกครั้งที่เปิดโปรแกรม (ผู้ตรวจ #224 ข้อ 1 · เคสเดียวกับ openTrace / ผู้ตรวจ #134 ข้อ 1)
+      // ⚠️ ต้องกางก่อน nextTick ที่เลื่อนจอ ไม่งั้นเลื่อนไปที่แถวที่ยังซ่อนอยู่
+      if (fold.moves) toggleFold('moves');
       nextTick(() => { const els = document.querySelectorAll('[data-negrow]'); const el = els[els.length - 1]; if (el) el.scrollIntoView({ block: 'center' }); });   // ใหม่อยู่บน → ตัวท้ายคือใบเก่าสุดที่แดง
     }
     function cardBackGo() {

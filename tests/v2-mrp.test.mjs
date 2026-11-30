@@ -1137,6 +1137,10 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
      /<button v-if="p\.bal < 0" class="bp-lnk" :data-cineg="p\.po" @click\.stop="ciNegOpen\(p\.po\)"/.test(htmlN));
   ok('ciNegOpen: จำสภาพกล่อง (รหัส · ติ๊กแสดง PO หมด · P/N ที่กาง) · ตั้ง cardBack / cardPo หลัง openCard (openCard ล้างสองตัวนี้)',
      /const back = \{ code: ciIss\.code, all: ciIss\.all, fold: [^\n]*\};\s*ciIss\.open = false;\s*openCard\(back\.code\);[^\n]*\n\s*cardBack\.value = back;\s*cardPo\.value = po;/.test(appN));
+  // พับไว้ครั้งเดียวจำลงเครื่องถาวร (toggleFold → db.setMeta) · .fold-shut = display:none แถวแดงจะสูง 0 กดแล้วเห็นแค่หัวข้อ (ผู้ตรวจ #224 ข้อ 1)
+  ok('ciNegOpen: กางหัวข้อความเคลื่อนไหวที่พับค้างไว้ ก่อน nextTick ที่เลื่อนจอ (ไม่งั้นเลื่อนไปที่แถวที่ยังถูกซ่อน)',
+     /cardPo\.value = po;[\s\S]{0,500}\n\s*if \(fold\.moves\) toggleFold\('moves'\);\s*\n\s*nextTick\(/.test(appN)
+     && /<div class="scroll" :class="\{ 'fold-shut': fold\.moves \}">/.test(htmlN) && /\.fold-shut\{display:none\}/.test(htmlN));
   ok('cardBackGo: ปิดการ์ด แล้วเปิดกล่องจ่ายรหัสเดิม คืนติ๊ก + P/N ที่กาง',
      /function cardBackGo\(\) \{[\s\S]{0,200}closeCard\(\);[\s\S]{0,60}ciIssOpen\(b\.code\);\s*ciIss\.all = b\.all;[\s\S]{0,120}for \(const k of b\.fold\) ciFold\[k\] = true;/.test(appN));
   ok('openCard / closeCard ล้าง cardPo · cardBack (เปิดการ์ดจากทางอื่นไม่ค้างโหมด PO)',
