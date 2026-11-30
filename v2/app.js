@@ -42,7 +42,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
          overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
-         shortAll, shortPending, shortChecker, fromShortRow, SHORT_MIN,
+         shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
@@ -2987,6 +2987,37 @@ createApp({
     });
     const NO_CHECK = { calc: null, why: '', same: null };
     const fsCheck = s => fsCheckById.value.get(s.id) || NO_CHECK;
+    /** ป้าย "ต่าง" ต้องบอกเหตุด้วย (เจ้าของขอ 25 พ.ย. 2026) — ตรรกะอยู่ที่ shortDiffExplainer · คิดเฉพาะแถวที่แสดง */
+    const fsWhyById = computed(() => {
+      const rowsOf = bomIdx.value.rowsOf;
+      const explain = shortDiffExplainer(fsCalc.value, shorts.value,
+        // รุ่นตามวันที่ PO ให้ตรงกับที่ shortAll คิดยอด · () => true = รหัสที่ยืมข้ามรุ่นได้แถวเดียวกับที่ shortAll ใช้
+        (pn, code, po) => rowsOf(pn, poSince(po), () => true).find(b => normCode(b.code) === normCode(code)) || null);
+      const m = new Map();
+      for (const r of fsRows.value) { const w = explain(r.s); if (w.length) m.set(r.s.id, w); }
+      return m;
+    });
+    const fsWhy = s => fsWhyById.value.get(s.id) || [];
+    // bubble เปิดทีละอัน · กดป้ายเดิมซ้ำ หรือกดที่อื่นบนจอ = ปิด
+    const fsWhyId = ref('');
+    /* ⚠️ bubble เป็น position:fixed วางจากตำแหน่งป้ายที่กด — absolute ในตารางถูกกล่องเลื่อน (overflow:auto) ตัด
+     *    แถวล่างสุดของตารางเห็นแค่ขอบบน · ใกล้ขอบล่างจอ = เปิดขึ้นข้างบน · เลื่อนจอ = ปิด (fixed ไม่เลื่อนตามแถว) */
+    const fsWhyPos = ref({});
+    const fsWhyFlip = (id, ev) => {
+      if (fsWhyId.value === id) { fsWhyId.value = ''; return; }
+      const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : null;
+      if (r) {
+        const right = Math.max(8, window.innerWidth - r.right);
+        fsWhyPos.value = r.bottom > window.innerHeight * 0.6
+          ? { right: right + 'px', bottom: (window.innerHeight - r.top + 4) + 'px' }
+          : { right: right + 'px', top: (r.bottom + 4) + 'px' };
+      }
+      fsWhyId.value = id;
+    };
+    const fsWhyClose = () => { if (fsWhyId.value) fsWhyId.value = ''; };
+    window.addEventListener('click', fsWhyClose);
+    window.addEventListener('scroll', fsWhyClose, true);
+    window.addEventListener('resize', fsWhyClose);
     /* ปุ่มตั้งเรื่องกดซ้ำระหว่างบันทึกไม่ได้ (master/follow.js startOnce) — กดรัวเคยได้ over ซ้ำ 144 เรื่อง */
     const starting = reactive(new Set());
     const isStarting = (kind, row) => starting.has(startKey(kind, row));
@@ -4513,7 +4544,7 @@ createApp({
              applyImp, openShorts, poToday, poQ, poRows, poDraw, kitCountByPo,
              posVisible, poHidden, poUnknownOwner, poOffRegistry, poOwnerOfRow, kitsVisible,
       fsSearch, fsSeg, fsBy, saveFsBy, fsGot, fsNoEntity, fsAll, fsRows,
-      fsNew, fsBlocked, fsCheck, fsPn, fsStart, cardPoSO, cardSOTotal, isStarting,
+      fsNew, fsBlocked, fsCheck, fsWhy, fsWhyId, fsWhyPos, fsWhyFlip, fsPn, fsStart, cardPoSO, cardSOTotal, isStarting,
       fsAssign, fsClose, fsDate, fsReopen,
       fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
