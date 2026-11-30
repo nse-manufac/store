@@ -1113,10 +1113,15 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
 {
   const { overIssueIds } = await import('../v2/master/mrp.js');
   const { poMoves } = await import('../v2/core/balance.js');
-  const mv = (...q) => { let run = 0; return q.map((x, i) => ({ e: { id: 'T' + i }, qty: x, run: (run += x) })); };
+  const mv = (...q) => { let run = 0; return q.map((x, i) => ({ e: { id: 'T' + i, kind: x < 0 ? 'issue' : 'receive' }, qty: x, run: (run += x) })); };
   ok('overIssueIds: ไม่เคยออกเกินรับ / ว่าง = []', overIssueIds(mv(5, -2, -3)).length === 0 && overIssueIds([]).length === 0 && overIssueIds(null).length === 0);
   ok('overIssueIds: จ่ายสองใบติดกันแล้วเกินรับทั้งคู่ = แดงทั้งสองใบ', overIssueIds(mv(5, -6, -2)).join() === 'T1,T2');
   ok('overIssueIds: จ่ายก่อนของเข้า → รับ → จ่ายซ้ำ = แดงสองใบจ่าย (ไม่รู้ใบไหนผิด)', overIssueIds(mv(-7, 7, -7)).join() === 'T0,T2');
+  {
+    const sb = [{ e: { id: 'R', kind: 'receive' }, qty: 100, run: 100 }, { e: { id: 'S', kind: 'sendback' }, qty: -150, run: -50 },
+                { e: { id: 'I', kind: 'issue' }, qty: -10, run: -60 }, { e: { id: 'F', kind: 'adjust', reason_code: 'frac' }, qty: -0.5, run: -60.5 }];
+    ok('overIssueIds: แถวส่งคืน Delta / ล้างเศษ ไม่แดงแม้ยอดติดลบ · แดงแค่แถวจ่ายออก (เจ้าของเคาะ 30 พ.ย. 2026)', overIssueIds(sb).join() === 'I');
+  }
   ok('overIssueIds: ใบจ่ายที่ยังไม่เกินรับไม่แดง · รับเข้าที่ยอดยังติดลบไม่แดง', overIssueIds(mv(6.8, -2.498, -6.8)).join() === 'T2' && overIssueIds(mv(-5, 2, -1)).join() === 'T0,T2');
   const at = d => d + 'T03:00:00.000Z', E = 'E1', C = 'C1', PO = 'TM1';
   const es = [
@@ -1153,6 +1158,9 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
      /\{\{ cardPo \? 'คงเหลือ PO นี้' : 'คงเหลือ' \}\}/.test(htmlN) && /cardPoRun\.get\(String\(r\.id\)\)/.test(htmlN)
      && /:class="\{ 'neg-start': cardNegIds\.has\(r\.id\) \}"/.test(htmlN) && /v-if="cardNegIds\.has\(r\.id\)" class="tag bad"[^>]*>จ่ายเกินรับ</.test(htmlN)
      && /tr\.neg-start>td\{background:var\(--badbg\)\}/.test(htmlN));
+  ok('การ์ด: กรองเฉพาะ PO แล้วไม่เหลือแถว ขึ้นข้อความบอก (ผูกกับ cardShown ไม่ใช่ card)',
+     /<p v-if="!cardShown\.length" class="empty" data-cardempty>\{\{ cardPo && card\.length \? 'PO ' \+ cardPo \+ ' ไม่มีรายการของรหัสนี้แล้ว' : 'รหัสนี้ยังไม่มีความเคลื่อนไหว' \}\}<\/p>/.test(htmlN)
+     && !/<p v-if="!card\.length" class="empty">/.test(htmlN));
   ok('cardPoMoves ใช้ poMoves (สูตรเดียวกับตัวเลขในกล่องจ่าย) · cardShown กรองตาม id ของ poMoves',
      /poMoves\(entries\.value, entity\.value, cardPo\.value, normCode\(cardCode\.value\)\)/.test(appN)
      && /card\.value\.filter\(r => cardPoRun\.value\.has\(String\(r\.id\)\)\)/.test(appN));

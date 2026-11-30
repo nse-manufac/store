@@ -1939,7 +1939,8 @@ textarea{font:inherit}
                       :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button></td>
                 </tr></tbody>
               </table>
-              <p v-if="!card.length" class="empty">รหัสนี้ยังไม่มีความเคลื่อนไหว</p>
+              <!-- โหมดเฉพาะ PO กรองแล้วไม่เหลือแถว (เช่นยกเลิกหมดระหว่างดู) ต้องบอก ไม่ปล่อยตารางว่างเงียบ (ผู้ตรวจ #224 ข้อสังเกต 3) -->
+              <p v-if="!cardShown.length" class="empty" data-cardempty>{{ cardPo && card.length ? 'PO ' + cardPo + ' ไม่มีรายการของรหัสนี้แล้ว' : 'รหัสนี้ยังไม่มีความเคลื่อนไหว' }}</p>
             </div>
           </div>
 
