@@ -1121,6 +1121,14 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
     const sb = [{ e: { id: 'R', kind: 'receive' }, qty: 100, run: 100 }, { e: { id: 'S', kind: 'sendback' }, qty: -150, run: -50 },
                 { e: { id: 'I', kind: 'issue' }, qty: -10, run: -60 }, { e: { id: 'F', kind: 'adjust', reason_code: 'frac' }, qty: -0.5, run: -60.5 }];
     ok('overIssueIds: แถวส่งคืน Delta / ล้างเศษ ไม่แดงแม้ยอดติดลบ · แดงแค่แถวจ่ายออก (เจ้าของเคาะ 30 พ.ย. 2026)', overIssueIds(sb).join() === 'I');
+    const k = (id, kind, qty, run) => ({ e: { id, kind }, qty, run });
+    ok('overIssueIds: รับ 330 จ่าย 330 แล้วส่งคืน 300 → ใบจ่ายแดง (รับไว้จริง 30 · ส่งคืนทีหลังหักด้วย)',
+       overIssueIds([k('R', 'receive', 330, 330), k('I', 'issue', -330, 0), k('S', 'sendback', -300, -300)]).join() === 'I');
+    ok('overIssueIds: ส่งคืนทีหลังแต่ยังพอ → ไม่แดง · ส่งคืนก่อนจ่ายนับตามลำดับปกติ',
+       overIssueIds([k('R', 'receive', 330, 330), k('I', 'issue', -30, 300), k('S', 'sendback', -300, 0)]).length === 0
+       && overIssueIds([k('R', 'receive', 330, 330), k('S', 'sendback', -300, 30), k('I', 'issue', -40, -10)]).join() === 'I');
+    ok('overIssueIds: เศษทศนิยมไม่หลุด (round5) · จ่ายพอดีไม่แดง',
+       overIssueIds([k('R', 'receive', 0.3, 0.3), k('I', 'issue', -0.1, 0.2), k('S', 'sendback', -0.2, 0)]).length === 0);
   }
   ok('overIssueIds: ใบจ่ายที่ยังไม่เกินรับไม่แดง · รับเข้าที่ยอดยังติดลบไม่แดง', overIssueIds(mv(6.8, -2.498, -6.8)).join() === 'T2' && overIssueIds(mv(-5, 2, -1)).join() === 'T0,T2');
   const at = d => d + 'T03:00:00.000Z', E = 'E1', C = 'C1', PO = 'TM1';
