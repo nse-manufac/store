@@ -1102,11 +1102,76 @@ console.log('\n=== การ์ดรหัสหน้ารายรหัส:
   }
   {
     const appC = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
-    ok('moveTagOf · requesterOf ส่งออกให้หน้าจอใช้', /moveTagOf, requesterOf,\s*\n\s*voidBox/.test(appC.replace(/\r\n/g, '\n')) && /isPoolItem, moveTagOf, requesterOf \} from '\.\/master\/mrp\.js'/.test(appC));
+    ok('moveTagOf · requesterOf ส่งออกให้หน้าจอใช้', /moveTagOf, requesterOf,\s*\n\s*voidBox/.test(appC.replace(/\r\n/g, '\n')) && /isPoolItem, moveTagOf, requesterOf[\w, ]*\} from '\.\/master\/mrp\.js'/.test(appC));
   }
   ok('กล่องล็อตที่ยังมีของซ่อนเมื่อ cardPool', /<div class="card" v-if="cardLots\.length && !cardPool">/.test(htmlC));
   ok('P/N · เอกสาร ยังอยู่ทุกรหัส',
      /<th style="width:110px">P\/N<\/th>/.test(mv) && /<th style="width:110px">เอกสาร<\/th>/.test(mv));
+}
+
+console.log('\n=== ยอดติดลบในกล่องจ่ายหน้ารายรหัส → การ์ดเฉพาะ PO แดงทุกใบที่ทำให้ออกเกินรับ · ปุ่มกลับ (เจ้าของสั่ง 30 พ.ย. 2026) ===');
+{
+  const { overIssueIds } = await import('../v2/master/mrp.js');
+  const { poMoves } = await import('../v2/core/balance.js');
+  const mv = (...q) => { let run = 0; return q.map((x, i) => ({ e: { id: 'T' + i, kind: x < 0 ? 'issue' : 'receive' }, qty: x, run: (run += x) })); };
+  ok('overIssueIds: ไม่เคยออกเกินรับ / ว่าง = []', overIssueIds(mv(5, -2, -3)).length === 0 && overIssueIds([]).length === 0 && overIssueIds(null).length === 0);
+  ok('overIssueIds: จ่ายสองใบติดกันแล้วเกินรับทั้งคู่ = แดงทั้งสองใบ', overIssueIds(mv(5, -6, -2)).join() === 'T1,T2');
+  ok('overIssueIds: จ่ายก่อนของเข้า → รับ → จ่ายซ้ำ = แดงสองใบจ่าย (ไม่รู้ใบไหนผิด)', overIssueIds(mv(-7, 7, -7)).join() === 'T0,T2');
+  {
+    const sb = [{ e: { id: 'R', kind: 'receive' }, qty: 100, run: 100 }, { e: { id: 'S', kind: 'sendback' }, qty: -150, run: -50 },
+                { e: { id: 'I', kind: 'issue' }, qty: -10, run: -60 }, { e: { id: 'F', kind: 'adjust', reason_code: 'frac' }, qty: -0.5, run: -60.5 }];
+    ok('overIssueIds: แถวส่งคืน Delta / ล้างเศษ ไม่แดงแม้ยอดติดลบ · แดงแค่แถวจ่ายออก (เจ้าของเคาะ 30 พ.ย. 2026)', overIssueIds(sb).join() === 'I');
+    const k = (id, kind, qty, run) => ({ e: { id, kind }, qty, run });
+    ok('overIssueIds: รับ 330 จ่าย 330 แล้วส่งคืน 300 → ใบจ่ายแดง (รับไว้จริง 30 · ส่งคืนทีหลังหักด้วย)',
+       overIssueIds([k('R', 'receive', 330, 330), k('I', 'issue', -330, 0), k('S', 'sendback', -300, -300)]).join() === 'I');
+    ok('overIssueIds: ส่งคืนทีหลังแต่ยังพอ → ไม่แดง · ส่งคืนก่อนจ่ายนับตามลำดับปกติ',
+       overIssueIds([k('R', 'receive', 330, 330), k('I', 'issue', -30, 300), k('S', 'sendback', -300, 0)]).length === 0
+       && overIssueIds([k('R', 'receive', 330, 330), k('S', 'sendback', -300, 30), k('I', 'issue', -40, -10)]).join() === 'I');
+    ok('overIssueIds: เศษทศนิยมไม่หลุด (round5) · จ่ายพอดีไม่แดง',
+       overIssueIds([k('R', 'receive', 0.3, 0.3), k('I', 'issue', -0.1, 0.2), k('S', 'sendback', -0.2, 0)]).length === 0);
+  }
+  ok('overIssueIds: ใบจ่ายที่ยังไม่เกินรับไม่แดง · รับเข้าที่ยอดยังติดลบไม่แดง', overIssueIds(mv(6.8, -2.498, -6.8)).join() === 'T2' && overIssueIds(mv(-5, 2, -1)).join() === 'T0,T2');
+  const at = d => d + 'T03:00:00.000Z', E = 'E1', C = 'C1', PO = 'TM1';
+  const es = [
+    { id: 'R1', entity: E, kind: 'receive', material_code: C, doc_ref: PO, qty: 5000, at: at('2026-09-01'), voided: false },
+    { id: 'I1', entity: E, kind: 'issue', material_code: C, doc_ref: PO, qty: 3000, at: at('2026-09-02'), voided: false },
+    { id: 'I2', entity: E, kind: 'issue', material_code: C, doc_ref: PO, qty: 6000, at: at('2026-09-03'), voided: false },
+    { id: 'I3', entity: E, kind: 'issue', material_code: C, doc_ref: PO, qty: 1000, at: at('2026-09-04'), voided: false },
+    { id: 'X1', entity: E, kind: 'issue', material_code: C, doc_ref: 'TM2', qty: 9, at: at('2026-09-05'), voided: false },
+    { id: 'V1', entity: E, kind: 'issue', material_code: C, doc_ref: PO, qty: 99, at: at('2026-09-02'), voided: true },
+  ];
+  const m = poMoves(es, E, PO, C);
+  ok('overIssueIds + poMoves: รับ 5000 จ่าย 3000 · 6000 · 1000 → แดงใบ 6000 กับ 1000 (PO อื่น / ยกเลิกแล้วไม่นับ)',
+     overIssueIds(m).join() === 'I2,I3' && m.map(x => x.run).join() === '5000,2000,-4000,-5000');
+
+  const appN = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlN = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('กล่องจ่าย: ยอดติดลบเป็นปุ่มลิงก์ → ciNegOpen · ยอดไม่ติดลบเป็นตัวหนาเหมือนเดิม',
+     /<button v-if="p\.bal < 0" class="bp-lnk" :data-cineg="p\.po" @click\.stop="ciNegOpen\(p\.po\)"/.test(htmlN));
+  ok('ciNegOpen: จำสภาพกล่อง (รหัส · ติ๊กแสดง PO หมด · P/N ที่กาง) · ตั้ง cardBack / cardPo หลัง openCard (openCard ล้างสองตัวนี้)',
+     /const back = \{ code: ciIss\.code, all: ciIss\.all, fold: [^\n]*\};\s*ciIss\.open = false;\s*openCard\(back\.code\);[^\n]*\n\s*cardBack\.value = back;\s*cardPo\.value = po;/.test(appN));
+  // พับไว้ครั้งเดียวจำลงเครื่องถาวร (toggleFold → db.setMeta) · .fold-shut = display:none แถวแดงจะสูง 0 กดแล้วเห็นแค่หัวข้อ (ผู้ตรวจ #224 ข้อ 1)
+  ok('ciNegOpen: กางหัวข้อความเคลื่อนไหวที่พับค้างไว้ ก่อน nextTick ที่เลื่อนจอ (ไม่งั้นเลื่อนไปที่แถวที่ยังถูกซ่อน)',
+     /cardPo\.value = po;[\s\S]{0,500}\n\s*if \(fold\.moves\) toggleFold\('moves'\);\s*\n\s*nextTick\(/.test(appN)
+     && /<div class="scroll" :class="\{ 'fold-shut': fold\.moves \}">/.test(htmlN) && /\.fold-shut\{display:none\}/.test(htmlN));
+  ok('cardBackGo: ปิดการ์ด แล้วเปิดกล่องจ่ายรหัสเดิม คืนติ๊ก + P/N ที่กาง',
+     /function cardBackGo\(\) \{[\s\S]{0,200}closeCard\(\);[\s\S]{0,60}ciIssOpen\(b\.code\);\s*ciIss\.all = b\.all;[\s\S]{0,120}for \(const k of b\.fold\) ciFold\[k\] = true;/.test(appN));
+  ok('openCard / closeCard ล้าง cardPo · cardBack (เปิดการ์ดจากทางอื่นไม่ค้างโหมด PO)',
+     /function closeCard\(\) \{[^\n]*cardPo\.value = ''; cardBack\.value = null; \}/.test(appN) && /function openCard\(code\) \{[^\n]*cardPo\.value = ''; cardBack\.value = null; \}/.test(appN));
+  ok('การ์ด: ปุ่มกลับไปกล่องจ่ายเมื่อมาจากกล่อง · ป้ายเฉพาะ PO + ปุ่มดูทุก PO · ตารางใช้ cardShown',
+     /<button v-if="cardBack" class="btn primary" @click="cardBackGo" data-cardback>← กลับไปกล่องจ่าย<\/button>/.test(htmlN)
+     && /<template v-if="cardPo"><span class="tag bad" data-cardpo>เฉพาะ PO \{\{ cardPo \}\}<\/span>\s*<button[^>]*@click="cardPo = ''">ดูทุก PO<\/button>/.test(htmlN)
+     && /<tr v-for="r in cardShown" :key="r\.id"/.test(htmlN) && !/<tr v-for="r in card" /.test(htmlN));
+  ok('การ์ดโหมด PO: คงเหลือเป็นคงเหลือ PO สะสม (หัวบอก) · ทุกแถวที่ทำให้ออกเกินรับไฮไลต์ + ป้ายจ่ายเกินรับ',
+     /\{\{ cardPo \? 'คงเหลือ PO นี้' : 'คงเหลือ' \}\}/.test(htmlN) && /cardPoRun\.get\(String\(r\.id\)\)/.test(htmlN)
+     && /:class="\{ 'neg-start': cardNegIds\.has\(r\.id\) \}"/.test(htmlN) && /v-if="cardNegIds\.has\(r\.id\)" class="tag bad"[^>]*>จ่ายเกินรับ</.test(htmlN)
+     && /tr\.neg-start>td\{background:var\(--badbg\)\}/.test(htmlN));
+  ok('การ์ด: กรองเฉพาะ PO แล้วไม่เหลือแถว ขึ้นข้อความบอก (ผูกกับ cardShown ไม่ใช่ card)',
+     /<p v-if="!cardShown\.length" class="empty" data-cardempty>\{\{ cardPo && card\.length \? 'PO ' \+ cardPo \+ ' ไม่มีรายการของรหัสนี้แล้ว' : 'รหัสนี้ยังไม่มีความเคลื่อนไหว' \}\}<\/p>/.test(htmlN)
+     && !/<p v-if="!card\.length" class="empty">/.test(htmlN));
+  ok('cardPoMoves ใช้ poMoves (สูตรเดียวกับตัวเลขในกล่องจ่าย) · cardShown กรองตาม id ของ poMoves',
+     /poMoves\(entries\.value, entity\.value, cardPo\.value, normCode\(cardCode\.value\)\)/.test(appN)
+     && /card\.value\.filter\(r => cardPoRun\.value\.has\(String\(r\.id\)\)\)/.test(appN));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
