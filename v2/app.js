@@ -3184,7 +3184,7 @@ createApp({
       rt.row = null;
       closeCard();
       tab.value = 'bal';
-      balView.value = isPoolCode(row.code) ? 'code' : 'pn';
+      balView.value = 'pn';   // เรื่อง over ของรหัสหน้ารายรหัส (isPoolCode) ไม่ขึ้นหน้า over รอคืนอยู่แล้ว (#215) — กล่องนี้เปิดได้แค่รหัสราย P/N
       balZero.value = true; bpClosed.value = true; balQ.value = String(row.code);
     }
     function rtBackGo() {
