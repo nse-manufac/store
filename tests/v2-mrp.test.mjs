@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
          mrpOrder, planShipList, planMap, planWeek, lotWeek,
-         weekKeyOf, weekNumOf, parseWeekInput, setPoWeek, poWeekMap, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel } from '../v2/master/mrp.js';
+         weekKeyOf, weekNumOf, parseWeekInput, setPoWeek, poWeekMap, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel } from '../v2/master/mrp.js';
 import { makeFollow, closeFollow, skipShort, cancelShort, shortAll, shortPending, OVER_MIN,
          skipOver, cancelOver, overAll, overPending, fromOverRow,
          shortSettled, overSettled, stoppedShorts, sliceKeep } from '../v2/master/follow.js';
@@ -517,9 +517,10 @@ console.log('\n=== ยอดคงคลังราย PO (เจ้าขอ�
     const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
     ok('จอ: ตัวกรองบรรทัดวัตถุดิบกับช่องค้นหาใช้ l.live (ไม่ใช่ยอดรวม) จะได้ไม่ซ่อนใบที่ติดลบ',
        // ตัวกรองบรรทัดย้ายเข้า bpLinesOf ใน app.js (ค้นรหัสแล้วโชว์แค่บรรทัดนั้น · 28 พ.ย. 2026) — ยังต้องใช้ x.live เหมือนเดิม
+       // 1 ธ.ค. 2026: ย้ายต่อเข้า pnLineShown (ติ๊กยอดศูนย์) — ตัวนั้นยังเช็ก l.live ก่อนเสมอ (เทสหัวข้อ "ติ๊กแสดงรายการที่ยอดเป็นศูนย์ด้วย")
        html.includes('v-for="l in bpLinesOf(r)"')
-       && readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').includes('r.lines.filter(x => bpFull[r.pn] || x.live)')
-       && readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').includes('r.lines.some(l => l.live && l.code.includes(q))'));
+       && readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').includes('r.lines.filter(x => bpFull[r.pn] || pnLineShown(x, { zero: balZero.value }))')
+       && readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').includes('r.lines.some(l => shown(l) && l.code.includes(q))'));
   }
   {
     /* รหัสนอกสูตรที่เคลื่อนไหวหลายใบ ต้องรวมครบทุกใบ (ผู้ตรวจ #184 รอบ 1)
@@ -862,7 +863,7 @@ console.log('\n=== ยอดคงคลังราย P/N — ค้นรห�
   // watch ที่กางให้ต้องดูแค่ balQ — ถ้าเอา bpFocus มาเป็นตัวที่ watch จะลาก bpAll มาคิดทุกครั้งที่บันทึก (ผู้ตรวจ #208 รอบ 3 · G2)
   const app = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('app.js: watch ที่กาง P/N ตามคำค้นดูแค่ balQ ไม่ลาก bpFocus / bpAll ทุกครั้งที่บันทึก',
-     app.includes('watch(balQ, () => {') && !/watch\(\s*\(\)\s*=>[^,]*bpFocus/.test(app));
+     app.includes('watch([balQ, balZero, bpClosed], () => {') && !/watch\(\s*\(\)\s*=>[^,]*bpFocus/.test(app));
 }
 console.log('\n=== หน้ายอดคงคลังรายรหัส: เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026) ===');
 {
@@ -1174,5 +1175,43 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
      && /card\.value\.filter\(r => cardPoRun\.value\.has\(String\(r\.id\)\)\)/.test(appN));
 }
 
+console.log('\n=== ยอดคงคลังราย P/N — ติ๊กแสดงรายการที่ยอดเป็นศูนย์ด้วย (เจ้าของขอ 1 ธ.ค. 2026) ===');
+{
+  const L = (code, live, byPo) => ({ code, live, byPo });
+  const left = L('1000000001', true, [{ po: 'P1', recv: 10, issued: 4, sendback: 0, frac: 0, bal: 6 }]);
+  const used = L('1000000002', false, [{ po: 'P1', recv: 10, issued: 10, sendback: 0, frac: 0, bal: 0 }]);
+  const back = L('1000000003', false, [{ po: 'P1', recv: 5, issued: 0, sendback: 5, frac: 0, bal: 0 }]);
+  const bomOnly = L('1000000004', false, [{ po: 'P1', recv: 0, issued: 0, sendback: 0, frac: 0, bal: 0 }]);
+  ok('ปกติ: ยังมีของขึ้น · ใช้หมดแล้วไม่ขึ้น', pnLineShown(left) && !pnLineShown(used));
+  ok('ติ๊กยอดศูนย์: ใช้หมด / ส่งคืนหมด ขึ้น', pnLineShown(used, { zero: true }) && pnLineShown(back, { zero: true }));
+  ok('ติ๊กยอดศูนย์: บรรทัดตาม BOM ที่ไม่เคยเคลื่อนไหว ไม่ขึ้น (ของปุ่มแสดงทุกรายการตาม BOM)', !pnLineShown(bomOnly, { zero: true }));
+  ok('บรรทัดที่ไม่มี byPo ไม่พัง', !pnLineShown({ code: 'X', live: false }, { zero: true }));
+  const rows = [{ pn: 'PN1', lines: [left, used, bomOnly] }];
+  ok('ค้นรหัสที่ใช้หมดแล้ว: ปกติไม่เจอ · ติ๊กยอดศูนย์แล้วเจอและกางให้',
+     stockPnFocus(rows, '1000000002').hits.size === 0
+     && stockPnFocus(rows, '1000000002', { zero: true }).exact.map(x => x.pn).join() === 'PN1');
+  ok('ติ๊กยอดศูนย์แล้วก็ยังไม่เจอบรรทัด BOM ที่ไม่เคยเคลื่อนไหว', stockPnFocus(rows, '1000000004', { zero: true }).hits.size === 0);
+}
+console.log('\n=== ยอดคงคลังราย P/N — ตัวหารของ "แสดงเฉพาะรหัสที่ค้น X จาก Y" (ผู้ตรวจ #225 รอบ 1 ข้อ 1) ===');
+{
+  /* ตัวตั้งคือบรรทัดที่โชว์จริง (bpLinesOf → pnLineShown ตามติ๊กยอดศูนย์)
+   * ตัวหารเดิมเป็น r.nLeft ที่นับแค่บรรทัด live → ติ๊กยอดศูนย์แล้วได้ "2 จาก 1 รายการที่มีของ" */
+  const L = (code, live, byPo) => ({ code, live, byPo });
+  const left = L('1000000001', true, [{ po: 'P1', recv: 10, issued: 4, sendback: 0, frac: 0, bal: 6 }]);
+  const used = L('1000000002', false, [{ po: 'P1', recv: 10, issued: 10, sendback: 0, frac: 0, bal: 0 }]);
+  const row = { pn: 'PN1', lines: [left, used], nLeft: 1 };
+  ok('nLeft ใช้เป็นตัวหารไม่ได้เมื่อติ๊กยอดศูนย์ — บรรทัดที่โชว์มากกว่า nLeft',
+     row.lines.filter(l => pnLineShown(l, { zero: true })).length > row.nLeft);
+  const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const hint = (html.split('\n').find(s => s.includes('แสดงเฉพาะรหัสที่ค้น')) || '').trim();
+  ok('จอ: ตัวหารใช้ bpLineTotal(r) ไม่ใช่ r.nLeft', hint.includes('bpLineTotal(r)') && !hint.includes('nLeft'), hint);
+  // 2 ธ.ค. 2026: กดปุ่ม "แสดงทุกรายการตาม BOM" ค้างไว้ ตัวหารก็รวมบรรทัดที่ของหมดด้วย → ไม่ใช้คำ "ที่มีของ" (ผู้ตรวจ #225 รอบ 2 ข้อ 1)
+  ok('จอ: คำว่า "ที่มีของ" ขึ้นเฉพาะตอนไม่ได้ติ๊กยอดศูนย์ และไม่ได้กดแสดงทุกรายการตาม BOM (G1)',
+     /balZero \|\| bpFull\[r\.pn\] \? 'รายการ' : 'รายการที่มีของ'/.test(hint), hint);
+  const appT = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('app.js: bpLineTotal นับจากชุดเดียวกับ bpLinesOf (bpLineBase) และส่งออกให้เทมเพลต',
+     appT.includes('const bpLineTotal = r => bpLineBase(r).length')
+     && appT.includes('const base = bpLineBase(r)') && /bpLinesOf, bpLineTotal/.test(appT));
+}
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
