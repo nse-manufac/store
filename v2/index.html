@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-01.1">
+<meta name="app-version" content="2026-12-01.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1724,7 +1724,7 @@ textarea{font:inherit}
                         </tbody>
                       </table>
                       <!-- ค้นด้วยรหัสอยู่ = โชว์แค่บรรทัดที่ตรง (stockPnFocus) · บอกว่าซ่อนไปกี่บรรทัด แทนปุ่มแสดงทุกรายการ -->
-                      <div v-if="bpFocus.hits.has(r.pn)" class="hint" style="margin-top:8px">แสดงเฉพาะรหัสที่ค้น {{ bpLinesOf(r).length }} จาก {{ r.nLeft }} รายการที่มีของ</div>
+                      <div v-if="bpFocus.hits.has(r.pn)" class="hint" style="margin-top:8px">แสดงเฉพาะรหัสที่ค้น {{ bpLinesOf(r).length }} จาก {{ bpLineTotal(r) }} {{ balZero ? 'รายการ' : 'รายการที่มีของ' }}</div>
                       <button v-else class="btn" style="margin-top:8px;padding:2px 9px" @click="flip(bpFull, r.pn)">
                         {{ bpFull[r.pn] ? 'แสดงเฉพาะที่ยังมีของ' : 'แสดงทุกรายการตาม BOM (' + r.lines.length + ')' }}</button>
                     </div></td></tr>

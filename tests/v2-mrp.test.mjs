@@ -1192,5 +1192,25 @@ console.log('\n=== ยอดคงคลังราย P/N — ติ๊กแ�
      && stockPnFocus(rows, '1000000002', { zero: true }).exact.map(x => x.pn).join() === 'PN1');
   ok('ติ๊กยอดศูนย์แล้วก็ยังไม่เจอบรรทัด BOM ที่ไม่เคยเคลื่อนไหว', stockPnFocus(rows, '1000000004', { zero: true }).hits.size === 0);
 }
+console.log('\n=== ยอดคงคลังราย P/N — ตัวหารของ "แสดงเฉพาะรหัสที่ค้น X จาก Y" (ผู้ตรวจ #225 รอบ 1 ข้อ 1) ===');
+{
+  /* ตัวตั้งคือบรรทัดที่โชว์จริง (bpLinesOf → pnLineShown ตามติ๊กยอดศูนย์)
+   * ตัวหารเดิมเป็น r.nLeft ที่นับแค่บรรทัด live → ติ๊กยอดศูนย์แล้วได้ "2 จาก 1 รายการที่มีของ" */
+  const L = (code, live, byPo) => ({ code, live, byPo });
+  const left = L('1000000001', true, [{ po: 'P1', recv: 10, issued: 4, sendback: 0, frac: 0, bal: 6 }]);
+  const used = L('1000000002', false, [{ po: 'P1', recv: 10, issued: 10, sendback: 0, frac: 0, bal: 0 }]);
+  const row = { pn: 'PN1', lines: [left, used], nLeft: 1 };
+  ok('nLeft ใช้เป็นตัวหารไม่ได้เมื่อติ๊กยอดศูนย์ — บรรทัดที่โชว์มากกว่า nLeft',
+     row.lines.filter(l => pnLineShown(l, { zero: true })).length > row.nLeft);
+  const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const hint = (html.split('\n').find(s => s.includes('แสดงเฉพาะรหัสที่ค้น')) || '').trim();
+  ok('จอ: ตัวหารใช้ bpLineTotal(r) ไม่ใช่ r.nLeft', hint.includes('bpLineTotal(r)') && !hint.includes('nLeft'), hint);
+  ok('จอ: คำว่า "ที่มีของ" ขึ้นเฉพาะตอนไม่ได้ติ๊กยอดศูนย์ (G1)',
+     /balZero \? 'รายการ' : 'รายการที่มีของ'/.test(hint), hint);
+  const appT = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  ok('app.js: bpLineTotal นับจากชุดเดียวกับ bpLinesOf (bpLineBase) และส่งออกให้เทมเพลต',
+     appT.includes('const bpLineTotal = r => bpLineBase(r).length')
+     && appT.includes('const base = bpLineBase(r)') && /bpLinesOf, bpLineTotal/.test(appT));
+}
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

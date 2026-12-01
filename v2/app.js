@@ -1902,8 +1902,12 @@ createApp({
      * กางให้เฉพาะตอนพิมพ์รหัสเต็มตัว · คนกดพับเองแล้วไม่กางกลับจนกว่าคำค้นจะเปลี่ยน (watch ยิงตอนคำค้นเปลี่ยนเท่านั้น)
      * คำค้นเปลี่ยน / ล้างช่อง = พับแถวที่คำค้นเก่ากางไว้ให้ก่อน (bpAuto) ไม่งั้นล้างช่องแล้วจอค้างกางเต็มหน้า */
     const bpFocus = computed(() => stockPnFocus(bpShown.value, balQ.value, { zero: balZero.value }));
+    /* บรรทัดที่ "จะโชว์ถ้าไม่ได้ค้น" — ตัวหารของข้อความ "แสดงเฉพาะรหัสที่ค้น X จาก Y"
+     * ต้องเป็นชุดเดียวกับตัวตั้ง ห้ามใช้ r.nLeft (นับแค่ live) เพราะติ๊กยอดศูนย์แล้วตัวตั้งจะมากกว่าตัวหาร (ผู้ตรวจ #225 รอบ 1 ข้อ 1) */
+    const bpLineBase = r => r.lines.filter(x => bpFull[r.pn] || pnLineShown(x, { zero: balZero.value }));
+    const bpLineTotal = r => bpLineBase(r).length;
     const bpLinesOf = r => {
-      const base = r.lines.filter(x => bpFull[r.pn] || pnLineShown(x, { zero: balZero.value })), hit = bpFocus.value.hits.get(r.pn);
+      const base = bpLineBase(r), hit = bpFocus.value.hits.get(r.pn);
       return hit ? base.filter(l => hit.has(l.code)) : base;
     };
     let bpAuto = [];
@@ -4560,7 +4564,7 @@ createApp({
              outH, outLines, outHint, addOutLine, fillOutLine, expandOut, pickOutPo, clearIn, clearOut,
              outBalOf, outAfterOf, outIssuedOf, outLeftOf, outSuggestOf, useSuggested,
              outReady, outOver, saveOut, addFromOutLine, addUnknownMat,
-             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
+             balQ, balZero, balShown, balSum, balView, bpClosed, bpOpen, bpCode, bpLine, bpFull, bpKey, flip, bpShown, bpDraw, bpMoves, bpFocus, bpLinesOf, bpLineTotal, bpFrac, bpFq, bpFqRow, bpFqFloor, bpFracOpen, bpFracClean, bpIss, bpIssOpen, bpIssRow, bpIssChk, bpIssSave, ciIss, ciIssOpen, ciIssPos, ciIssGroups, ciFold, ciIssTotal, ciIssSplit, ciIssShort, ciIssRow, ciIssChk, ciIssSave, bpFix, bpFixOpen, bpFixRow, bpFixList, bpFixRows, bpFixSrc, bpFixChk, bpFixWhy, bpFixSave, fracTolAt, oddRows,
              cardCode, cardMat, cardBal, card, cardLots, cardVoided, traceOf, trace,
              openCard, closeCard,
              expBusy, expMsg, store, saveStore, fold, toggleFold, openTrace, cardPlan, exportOneCard, exportAllCards, localDate, localTime, badge, onBadge,
