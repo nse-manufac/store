@@ -902,6 +902,22 @@ export function stopMarkOf(f) {
   if (s === SKIP_MARK || s.startsWith(SKIP_MARK + MARK_SEP)) return 'skip';
   return '';
 }
+/**
+ * เปิดกล่องคืนของกลับได้ไหม (ปุ่ม "กลับไปกล่องคืนของ" หน้ายอดคงคลัง · #227) — '' = ได้ · ไม่งั้นคืนข้อความแดงที่บอกทางออก
+ * ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืนครบ / ยกเลิก / ไม่ติดตาม ไปแล้ว หรือหัวจอสลับนิติบุคคล (ผู้ตรวจ #227 ข้อสังเกต 1 · 2 · 5)
+ */
+export function returnBackProblem(row, entity) {
+  if (!row) return 'ไม่เจอเรื่องนี้แล้ว';
+  if (txt(row.entity) !== txt(entity))
+    return `เรื่องนี้เป็นของ ${txt(row.entity) || '(ไม่ระบุ)'} — เปลี่ยนนิติบุคคลที่หัวจอกลับเป็น ${txt(row.entity) || '(ไม่ระบุ)'} ก่อน`;
+  const seg = k => FOLLOW_SEG.over.find(x => x.k === k).label;
+  const mark = stopMarkOf(row);
+  if (mark) return `เรื่องนี้ถูก${mark === 'skip' ? 'ตั้งไม่ติดตาม' : 'ยกเลิก'}ไปแล้ว — ดูได้ที่ปุ่มกรอง "${seg(mark)}"`;
+  if (row.voided) return 'เรื่องนี้ถูกยกเลิกไปแล้ว';
+  const st = statusOf(row);
+  if (st !== 'open' && st !== 'partial') return `เรื่องนี้คืนครบแล้ว — ดูได้ที่ปุ่มกรอง "${seg('done')}"`;
+  return '';
+}
 const stopReason = (mark, why) => txt(why) ? mark + MARK_SEP + txt(why) : mark;
 /* ต้องพิมพ์เหตุผลจริงทุกครั้ง (เจ้าของสั่ง 25 พ.ย. 2026) — เคยเติมคำให้ก่อน แล้วพนักงานกดตกลงเลยไม่แก้
  * เจ้าของเลือกข้อ 2: มีตัวหนังสือไทยหรืออังกฤษอย่างน้อย 1 ตัว + ยาวอย่างน้อย 5 ตัวอักษรไม่นับช่องว่าง

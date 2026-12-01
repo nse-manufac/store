@@ -40,7 +40,7 @@ import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPo
          planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem, moveTagOf, requesterOf, overIssueIds } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
-         FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
+         FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
          overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
@@ -3195,9 +3195,10 @@ createApp({
       if (!b) return;
       balQ.value = b.q; balZero.value = b.zero; bpClosed.value = b.closed; balView.value = b.view;
       tab.value = b.tab;
-      // อ่านเรื่องจากรายการปัจจุบัน — ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืนไปแล้ว (ตัวเลขในกล่องต้องเป็นของล่าสุด)
+      // อ่านเรื่องจากรายการปัจจุบัน — ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืน / ยกเลิกไปแล้ว (ตัวเลขในกล่องต้องเป็นของล่าสุด) · กฎอยู่ที่ returnBackProblem
       const row = shorts.value.find(s => s.id === b.rt.row.id);
-      if (!row || !remainOf(row)) { flash('เรื่องนี้ไม่ค้างคืนแล้ว', true); return; }
+      const why = returnBackProblem(row, entity.value);
+      if (why) { flash(why, true); return; }
       Object.assign(rt, b.rt, { row, busy: false });
     }
     watch(tab, k => { if (k !== 'bal') rtBack.value = null; });
