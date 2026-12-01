@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-02.2">
+<meta name="app-version" content="2026-12-02.3">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3893,8 +3893,16 @@ textarea{font:inherit}
             <b>รายการนี้เป็นคู่ทดแทน short</b> — คู่กับ{{ voidPairs[0].kind === 'receive' ? 'รับเข้า' : 'ส่งคืน' }}
             <b class="mono">{{ voidPairs[0].qty }}</b> ของ PO <b class="mono">{{ voidPairs[0].doc_ref }}</b><br>
             <span class="hint">ยกเลิกแล้วระบบจะยกเลิก<b>อีกใบที่คู่กันไปด้วย</b> คงคลังจึงไม่ขยับ
-              — ถ้ายกเลิกใบเดียว ของ {{ voidPairs[0].qty }} หน่วยจะงอกหรือหายจากคลังโดยไม่มีอะไรฟ้อง
-              · ถ้าต้องการเปิดเรื่อง over / short กลับมาด้วย ให้กดปุ่ม <b>เอากลับ</b> ที่หน้า over หรือ short แทน</span>
+              — ถ้ายกเลิกใบเดียว ของ {{ voidPairs[0].qty }} หน่วยจะงอกหรือหายจากคลังโดยไม่มีอะไรฟ้อง</span>
+          </div>
+          <!-- เรื่อง over / short ที่ผูกรายการนี้ไว้ถอยตาม (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026) · หลักฐาน = ตั้งไว้ · ยอดก่อน → หลัง · ยังค้าง -->
+          <div class="msg warn" v-if="voidStories.length" style="margin:12px 0 0">
+            <b>เรื่องที่ผูกกับรายการนี้จะกลับมาค้าง</b>
+            <div v-for="x in voidStories" :key="x.after.id" class="hint" style="margin-top:4px">
+              {{ x.after.kind }} · PO <b class="mono">{{ x.after.po }}</b> · <span class="mono">{{ x.after.code }}</span> —
+              ตั้งไว้ <span class="mono">{{ mrpNum(x.after.qty) }}</span> ·
+              {{ x.after.kind === 'over' ? 'คืนแล้ว' : 'มาแล้ว' }} <b class="mono">{{ mrpNum(x.before.done_qty) }} → {{ mrpNum(x.after.done_qty) }}</b> ·
+              ยังค้าง <b class="mono">{{ mrpNum(remainOf(x.after)) }}</b> {{ x.after.unit }}</div>
           </div>
           <div class="msg warn" v-if="voidAfterAdjust" style="margin:12px 0 0">
             <b>รายการนี้อยู่ก่อนการปรับยอดวันที่ {{ localDate(voidAfterAdjust.at) }}</b><br>

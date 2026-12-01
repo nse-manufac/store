@@ -41,7 +41,7 @@ import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPo
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
-         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, shortOfPo, shortWhyOf,
+         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
@@ -1803,6 +1803,14 @@ createApp({
      * เพี้ยนไปเท่ายอดนั้นเงียบ ๆ จึงต้องยกเลิกทั้งคู่เสมอ แบบเดียวกับล้างเศษ (ผู้ตรวจ #199 รอบ 3 ข้อ 1)
      * แยก computed จาก voidTwins เพราะข้อความในกล่องคนละเรื่องกัน (ล้างเศษโชว์ส่วนต่าง · คู่นี้โชว์ PO ปลายทาง) */
     const voidPairs = computed(() => voidBox.row ? pairTwins(entries.value, entries.value.find(e => e.id === voidBox.row.id)) : []);
+    /* เรื่อง over / short ที่ผูกใบที่จะยกเลิกไว้ — ถอยยอดตาม (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026 · ตรรกะ storiesOfVoid)
+     * โชว์ยอดก่อน → หลัง ในกล่องก่อนกด · คิดจากใบที่กด + ใบที่ยกเลิกตาม ชุดเดียวกับที่ doVoid ยกเลิกจริง */
+    const voidStories = computed(() => {
+      const src = voidBox.row && entries.value.find(e => e.id === voidBox.row.id);
+      if (!src) return [];
+      return storiesOfVoid([src, ...voidTwins.value, ...voidPairs.value], shorts.value)
+        .map(after => ({ after, before: shorts.value.find(f => f.id === after.id) }));
+    });
     /* ยกเลิกรายการพร้อมของที่ผูกคู่กัน (ล้างเศษ · คู่ทดแทน short) — Log กับปุ่ม "จ่ายเกิน" หน้ายอดคงคลังใช้ตัวเดียวกัน
      * แยกเมื่อไหร่ ทางหนึ่งจะยกเลิกครึ่งเดียวแล้วคงคลังเพี้ยนเงียบ ๆ */
     function voidBundle(src, by, reason) {
@@ -1818,8 +1826,12 @@ createApp({
         await db.put('entries', all);
         for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
         db.announce('entries');
+        // เรื่องที่ผูกใบเหล่านี้ไว้ถอยตาม — ไม่งั้นยังขึ้น คืนแล้ว / มาแล้ว ทั้งที่สมุดถอยไปแล้ว
+        const st = storiesOfVoid(all, shorts.value, { by });
+        for (const s of st) await fsPut(s);
         flash('ยกเลิกรายการแล้ว' + (tw.length ? ` พร้อมล้างเศษที่คู่กัน ${tw.length} รายการ` : '')
               + (pr.length ? ` พร้อมใบที่คู่กัน ${pr.length} รายการ — คงคลังไม่ขยับ` : '')
+              + (st.length ? ` · เรื่อง over / short กลับมาค้าง ${st.length} เรื่อง` : '')
               + ' — ยังอยู่ในสมุดให้ตรวจย้อนหลังได้');
         voidBox.row = null;
       } catch (err) { flash(err.message, true); }
@@ -4603,6 +4615,6 @@ createApp({
              scrapPos, poUnknown, checked,
              cardPo, cardBack, cardPoRun, cardNegIds, cardShown, ciNegOpen, cardBackGo,
              moveTagOf, requesterOf,
-             voidBox, askVoid, doVoid, voidAfterAdjust, voidTwins, voidPairs, reasonLabel, noteCell, isFracAdj };
+             voidBox, askVoid, doVoid, voidAfterAdjust, voidTwins, voidPairs, voidStories, reasonLabel, noteCell, isFracAdj };
   }
 }).mount('#app');
