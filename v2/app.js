@@ -37,7 +37,7 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem, moveTagOf, requesterOf, overIssueIds } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, codeIssueCheck, codeFixCheck, fifoSplit, isPoolItem, moveTagOf, requesterOf, overIssueIds } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
@@ -1893,15 +1893,17 @@ createApp({
     });
     const bpShown = computed(() => {
       const q = balQ.value.trim().toUpperCase();
-      return bpAll.value.filter(r => !r.empty && (!q || r.pn.toUpperCase().includes(q)
-        || r.pos.some(p => p.po.toUpperCase().includes(q)) || r.lines.some(l => l.live && l.code.includes(q))));
+      // ติ๊กยอดศูนย์ = P/N ที่ของหมดแล้วก็ขึ้น · ค้นเจอรหัสที่เหลือ 0 ด้วย (เจ้าของขอ 1 ธ.ค. 2026) · กฎบรรทัดอยู่ที่ pnLineShown
+      const zero = balZero.value, shown = l => pnLineShown(l, { zero });
+      return bpAll.value.filter(r => (zero ? r.lines.some(shown) : !r.empty) && (!q || r.pn.toUpperCase().includes(q)
+        || r.pos.some(p => p.po.toUpperCase().includes(q)) || r.lines.some(l => shown(l) && l.code.includes(q))));
     });
     /* ค้นด้วยรหัส = กาง P/N ที่มีรหัสนั้น แล้วโชว์แค่บรรทัดนั้น (เจ้าของขอ 28 พ.ย. 2026) · กฎอยู่ที่ stockPnFocus
      * กางให้เฉพาะตอนพิมพ์รหัสเต็มตัว · คนกดพับเองแล้วไม่กางกลับจนกว่าคำค้นจะเปลี่ยน (watch ยิงตอนคำค้นเปลี่ยนเท่านั้น)
      * คำค้นเปลี่ยน / ล้างช่อง = พับแถวที่คำค้นเก่ากางไว้ให้ก่อน (bpAuto) ไม่งั้นล้างช่องแล้วจอค้างกางเต็มหน้า */
-    const bpFocus = computed(() => stockPnFocus(bpShown.value, balQ.value));
+    const bpFocus = computed(() => stockPnFocus(bpShown.value, balQ.value, { zero: balZero.value }));
     const bpLinesOf = r => {
-      const base = r.lines.filter(x => bpFull[r.pn] || x.live), hit = bpFocus.value.hits.get(r.pn);
+      const base = r.lines.filter(x => bpFull[r.pn] || pnLineShown(x, { zero: balZero.value })), hit = bpFocus.value.hits.get(r.pn);
       return hit ? base.filter(l => hit.has(l.code)) : base;
     };
     let bpAuto = [];
@@ -1910,7 +1912,8 @@ createApp({
     // ⚠️ ดูแค่ balQ ห้ามเอา bpFocus มาเป็นตัวที่ watch — watch รันทุกครั้งที่ของที่มันอ่านเปลี่ยน ไม่ว่าอยู่แท็บไหน
     //    bpFocus ลาก bpAll (poStocks + stockPnRows + mrpAll) มาคิดใหม่ทุกครั้งที่บันทึก → หน้ารับเข้า/จ่ายออกช้าลง ~4 เท่า (ผู้ตรวจ #208 รอบ 3 · G2)
     //    callback ของ watch ไม่นับเป็นของที่ watch ดู จึงอ่าน bpFocus ข้างในได้ (คิดเฉพาะตอนคำค้นเปลี่ยน)
-    watch(balQ, () => {
+    // + balZero: พิมพ์รหัสแล้วไม่เจอ → ติ๊กยอดศูนย์ทีหลัง ก็กางให้ (1 ธ.ค. 2026) · ref ถูก ๆ ทั้งคู่ ไม่ลาก bpAll
+    watch([balQ, balZero], () => {
       for (const x of bpAuto) { bpOpen[x.pn] = false; bpCode[bpKey(x.pn, x.code)] = false; }
       bpAuto = bpFocus.value.exact;
       for (const x of bpAuto) { bpOpen[x.pn] = true; bpCode[bpKey(x.pn, x.code)] = true; }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-30.3">
+<meta name="app-version" content="2026-12-01.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1607,7 +1607,8 @@ textarea{font:inherit}
               <input v-model.trim="balQ" class="noprint" style="width:260px;margin-left:12px" aria-label="ค้นหา"
                      :placeholder="balView==='pn' ? 'ค้นหา P/N · PO · รหัส' : 'ค้นหารหัสหรือชื่อ'">
               <div class="grow"></div>
-              <label v-if="balView==='code'" class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="balZero" style="width:16px;height:16px">
+              <!-- ติ๊กเดียวใช้ทั้งสองมุมมอง (เจ้าของขอ 1 ธ.ค. 2026 ให้ราย P/N โชว์ยอดศูนย์ได้ด้วย) · ราย P/N กฎอยู่ที่ pnLineShown -->
+              <label class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="balZero" style="width:16px;height:16px">
                 แสดงรายการที่ยอดเป็นศูนย์ด้วย</label>
               <span v-if="balView==='code'" class="hint">เฉพาะเคมี · TERMINAL · SOLDER · TUBE · TAPE · แสดง {{ balShown.rows.length }} จาก {{ balShown.total }} รายการ</span>
               <template v-else>
@@ -1730,7 +1731,7 @@ textarea{font:inherit}
                   </template>
                 </tbody>
               </table>
-              <p v-if="!bpShown.length" class="empty">ไม่มี P/N ที่ยังมีของใน PO ที่ยังไม่ปิด</p>
+              <p v-if="!bpShown.length" class="empty">{{ balZero ? 'ไม่มี P/N ที่เคลื่อนไหวใน PO ที่ยังไม่ปิด' : 'ไม่มี P/N ที่ยังมีของใน PO ที่ยังไม่ปิด' }}</p>
             </div>
             <div v-else class="scroll">
               <table>
