@@ -3172,6 +3172,33 @@ createApp({
     /** ยอดที่ยังค้าง — ผ่าน remainOf ห้ามลบ qty − done_qty ดิบ ๆ ในเทมเพลต (A2) */
     const rtRemain = computed(() => (rt.row ? remainOf(rt.row) : 0));
     const rtBook = computed(() => (rt.row && entity.value ? foBookOf(rt.row.code) : 0));
+    /* กดกล่อง "คงคลังตอนนี้" → หน้ายอดคงคลัง ค้นรหัสนั้นให้ (เจ้าของขอ 2 ธ.ค. 2026 — เดิมต้องไปพิมพ์ค้นเอง)
+     * ตัวเลขในกล่องนับทุก PO → ติ๊ก "รวม PO ที่ปิดแล้ว" + "ยอดศูนย์" ให้ ไม่งั้นรหัสที่คงคลัง 0 หาไม่เจอ
+     * rtBack = กล่องคืน (ที่กรอกค้างไว้) + ตัวกรองหน้าคงคลังเดิม ไว้ให้ปุ่ม "กลับไปกล่องคืนของ" */
+    const rtBack = ref(null);
+    function rtGoStock() {
+      const row = rt.row;
+      if (!row) return;
+      rtBack.value = { tab: tab.value, rt: { ...rt, pick: { ...rt.pick } },
+                       q: balQ.value, zero: balZero.value, closed: bpClosed.value, view: balView.value };
+      rt.row = null;
+      closeCard();
+      tab.value = 'bal';
+      balView.value = isPoolCode(row.code) ? 'code' : 'pn';
+      balZero.value = true; bpClosed.value = true; balQ.value = String(row.code);
+    }
+    function rtBackGo() {
+      const b = rtBack.value;
+      rtBack.value = null;
+      if (!b) return;
+      balQ.value = b.q; balZero.value = b.zero; bpClosed.value = b.closed; balView.value = b.view;
+      tab.value = b.tab;
+      // อ่านเรื่องจากรายการปัจจุบัน — ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืนไปแล้ว (ตัวเลขในกล่องต้องเป็นของล่าสุด)
+      const row = shorts.value.find(s => s.id === b.rt.row.id);
+      if (!row || !remainOf(row)) { flash('เรื่องนี้ไม่ค้างคืนแล้ว', true); return; }
+      Object.assign(rt, b.rt, { row, busy: false });
+    }
+    watch(tab, k => { if (k !== 'bal') rtBack.value = null; });
     /** เรื่อง short ที่ยังค้างของรหัสเดียวกัน นิติบุคคลเดียวกับเรื่อง over (A3) · ตั้งเรื่องก่อนขึ้นก่อน */
     const rtShorts = computed(() => {
       const o = rt.row;
@@ -4592,7 +4619,7 @@ createApp({
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
       cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixChk, cdFixWhy, cdFixSave,
-      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
+      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
              mkDelta, mkAfter, mkReady, onMkCode, onMkPo, saveMisc, fbm, fbmHead, fbmRows, fbmPlan, onFbmPo, fbmSave,

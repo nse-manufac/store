@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-02.1">
+<meta name="app-version" content="2026-12-02.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -203,8 +203,10 @@ button.tag.why-tag{border:0;cursor:pointer;font-family:inherit;text-decoration:u
 table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56px}
 /* หน้าต่าง คืนของ (เจ้าของสั่ง 27 พ.ย. 2026) — กล่องหลักฐานบนสุด + ปุ่มเลือกแบบตัวใหญ่ */
 .rt-ev{display:flex;gap:10px;margin:14px 0 4px}
-.rt-ev > div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafbfd}
+.rt-ev > div,.rt-ev > .rt-go{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafbfd}
 .rt-ev b{display:block;font-size:22px}
+.rt-ev > .rt-go{text-align:left;font:inherit;color:inherit;cursor:pointer}
+.rt-ev > .rt-go:hover{border-color:var(--brand);background:var(--soft)}
 .rt-ev .key{background:var(--warnbg);border-color:#f0d799}
 .rt-seg{margin:14px 0}
 .rt-seg button{flex-direction:column;height:64px;gap:2px}
@@ -1598,6 +1600,7 @@ textarea{font:inherit}
           <div class="card">
             <div class="row" style="margin-bottom:8px">
               <h2 style="margin:0">ยอดคงคลัง</h2>
+              <button v-if="rtBack" class="btn primary noprint" style="margin-left:12px" @click="rtBackGo" data-rtback>← กลับไปกล่องคืนของ</button>
               <!-- ราย P/N = ค่าเริ่มต้น (เจ้าของสั่ง 18 พ.ย. 2026 — ที่นี่รับของเป็นของแต่ละ PO) · รายรหัสยังอยู่ (Bin Card ใช้) -->
               <div class="mrp-seg" style="margin-left:12px">
                 <button :aria-pressed="balView==='pn'" @click="balView='pn'">ราย P/N</button>
@@ -4235,7 +4238,8 @@ textarea{font:inherit}
             <div><span class="hint">ยอดที่ตั้งเรื่อง</span><b class="mono">{{ mrpNum(rt.row.qty) }}</b></div>
             <div><span class="hint">ยอดที่คืนแล้ว</span><b class="mono">{{ mrpNum(Number(rt.row.done_qty) || 0) }}</b></div>
             <div class="key"><span class="hint">ยอดที่ยังค้าง (คืนได้ไม่เกินนี้)</span><b class="mono">{{ mrpNum(rtRemain) }} <span class="hint">{{ rt.row.unit }}</span></b></div>
-            <div><span class="hint">คงคลังตอนนี้ (ทุก PO)</span><b class="mono">{{ mrpNum(rtBook) }}</b></div>
+            <!-- กดได้ → หน้ายอดคงคลังค้นรหัสนี้ให้ (เจ้าของขอ 2 ธ.ค. 2026) · rtGoStock -->
+            <button type="button" class="rt-go" data-rtgo @click="rtGoStock"><span class="hint">คงคลังตอนนี้ (ทุก PO) ›</span><b class="mono">{{ mrpNum(rtBook) }}</b></button>
           </div>
           <div class="mrp-seg fol-seg rt-seg" role="group" aria-label="แบบการคืน">
             <button type="button" :aria-pressed="rt.mode === 1" @click="rt.mode = 1">1 · คืน Delta<small>ส่งของกลับไปให้ Delta</small></button>
