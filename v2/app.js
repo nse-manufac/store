@@ -1916,8 +1916,9 @@ createApp({
     // ⚠️ ดูแค่ balQ ห้ามเอา bpFocus มาเป็นตัวที่ watch — watch รันทุกครั้งที่ของที่มันอ่านเปลี่ยน ไม่ว่าอยู่แท็บไหน
     //    bpFocus ลาก bpAll (poStocks + stockPnRows + mrpAll) มาคิดใหม่ทุกครั้งที่บันทึก → หน้ารับเข้า/จ่ายออกช้าลง ~4 เท่า (ผู้ตรวจ #208 รอบ 3 · G2)
     //    callback ของ watch ไม่นับเป็นของที่ watch ดู จึงอ่าน bpFocus ข้างในได้ (คิดเฉพาะตอนคำค้นเปลี่ยน)
-    // + balZero: พิมพ์รหัสแล้วไม่เจอ → ติ๊กยอดศูนย์ทีหลัง ก็กางให้ (1 ธ.ค. 2026) · ref ถูก ๆ ทั้งคู่ ไม่ลาก bpAll
-    watch([balQ, balZero], () => {
+    // + balZero · bpClosed: พิมพ์รหัสแล้วไม่เจอ → ติ๊กยอดศูนย์ / รวม PO ที่ปิดแล้วทีหลัง ก็กางให้ ไม่ว่าติ๊กอันไหนก่อน (1–2 ธ.ค. 2026)
+    //   ref ถูก ๆ ทั้งสามตัว ไม่ลาก bpAll
+    watch([balQ, balZero, bpClosed], () => {
       for (const x of bpAuto) { bpOpen[x.pn] = false; bpCode[bpKey(x.pn, x.code)] = false; }
       bpAuto = bpFocus.value.exact;
       for (const x of bpAuto) { bpOpen[x.pn] = true; bpCode[bpKey(x.pn, x.code)] = true; }

@@ -863,7 +863,7 @@ console.log('\n=== ยอดคงคลังราย P/N — ค้นรห�
   // watch ที่กางให้ต้องดูแค่ balQ — ถ้าเอา bpFocus มาเป็นตัวที่ watch จะลาก bpAll มาคิดทุกครั้งที่บันทึก (ผู้ตรวจ #208 รอบ 3 · G2)
   const app = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('app.js: watch ที่กาง P/N ตามคำค้นดูแค่ balQ ไม่ลาก bpFocus / bpAll ทุกครั้งที่บันทึก',
-     app.includes('watch([balQ, balZero], () => {') && !/watch\(\s*\(\)\s*=>[^,]*bpFocus/.test(app));
+     app.includes('watch([balQ, balZero, bpClosed], () => {') && !/watch\(\s*\(\)\s*=>[^,]*bpFocus/.test(app));
 }
 console.log('\n=== หน้ายอดคงคลังรายรหัส: เคมี + TERMINAL + SOLDER (เจ้าของสั่ง 28 พ.ย. 2026) ===');
 {
@@ -1205,8 +1205,9 @@ console.log('\n=== ยอดคงคลังราย P/N — ตัวหา�
   const html = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   const hint = (html.split('\n').find(s => s.includes('แสดงเฉพาะรหัสที่ค้น')) || '').trim();
   ok('จอ: ตัวหารใช้ bpLineTotal(r) ไม่ใช่ r.nLeft', hint.includes('bpLineTotal(r)') && !hint.includes('nLeft'), hint);
-  ok('จอ: คำว่า "ที่มีของ" ขึ้นเฉพาะตอนไม่ได้ติ๊กยอดศูนย์ (G1)',
-     /balZero \? 'รายการ' : 'รายการที่มีของ'/.test(hint), hint);
+  // 2 ธ.ค. 2026: กดปุ่ม "แสดงทุกรายการตาม BOM" ค้างไว้ ตัวหารก็รวมบรรทัดที่ของหมดด้วย → ไม่ใช้คำ "ที่มีของ" (ผู้ตรวจ #225 รอบ 2 ข้อ 1)
+  ok('จอ: คำว่า "ที่มีของ" ขึ้นเฉพาะตอนไม่ได้ติ๊กยอดศูนย์ และไม่ได้กดแสดงทุกรายการตาม BOM (G1)',
+     /balZero \|\| bpFull\[r\.pn\] \? 'รายการ' : 'รายการที่มีของ'/.test(hint), hint);
   const appT = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   ok('app.js: bpLineTotal นับจากชุดเดียวกับ bpLinesOf (bpLineBase) และส่งออกให้เทมเพลต',
      appT.includes('const bpLineTotal = r => bpLineBase(r).length')
