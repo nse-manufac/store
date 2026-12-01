@@ -65,7 +65,9 @@ const GROUPS = [
   { k: 'day',  label: 'งานประจำวัน', tabs: [
     { k: 'home',  label: 'หน้าแรก' },
     { k: 'in',    label: 'รับเข้า' },
-    { k: 'out',   label: 'จ่ายออก' },
+    // หน้าจ่ายออกวิธีเก่า: ซ่อนแท็บไว้ก่อน (เจ้าของสั่ง 2 ธ.ค. 2026) — จ่ายผ่านหน้ายอดคงคลังแทน
+    // ⚠️ หนี้: โค้ดหน้านี้ (saveOut · overIssue · outOver) ยังอยู่ครบ ปิดใช้งานจริงทีหลัง แล้วแก้ถ้อยคำ A4 ใน INVARIANTS ด้วย
+    { k: 'out',   label: 'จ่ายออก', hidden: true },
     { k: 'bal',   label: 'ยอดคงคลัง' },
     { k: 'mrp',   label: 'MRP' },
     { k: 'misc',  label: 'ของเสีย · คืน · ปรับยอด' },
@@ -3962,7 +3964,7 @@ createApp({
         detail: homePoToday.value.length
           ? `คีย์แล้ว ${homePoKeyed.value} จาก ${homePoToday.value.length} PO ของวันนี้`
           : `วันนี้คีย์รับเข้าไป ${homeIn.value} รายการ` },
-      { k: 'out', label: 'คีย์จ่ายออก', tab: 'out',
+      { k: 'out', label: 'คีย์จ่ายออก', tab: 'bal',   // หน้าจ่ายออกวิธีเก่าซ่อนแล้ว (2 ธ.ค. 2026) — จ่ายจากหน้ายอดคงคลัง
         done: homeOut.value > 0,
         detail: `วันนี้จ่ายออกไป ${homeOut.value} รายการ` },
       { k: 'wk', label: 'รับเข้ารวมรายรอบ', tab: 'wk',

@@ -309,7 +309,7 @@ textarea{font:inherit}
     </header>
 
     <div class="subtabs">
-      <button v-for="t in (GROUPS.find(g => g.k===openGroup) || {}).tabs" :key="t.k"
+      <button v-for="t in ((GROUPS.find(g => g.k===openGroup) || {}).tabs || []).filter(t => !t.hidden)" :key="t.k"
               :class="{on: tab===t.k}" @click="tab=t.k">
         {{ t.label }}<span v-if="t.k==='mat' && needReview" class="tag warn"
                            style="margin-left:5px">{{ needReview }}</span>

@@ -1175,6 +1175,19 @@ console.log('\n=== ยอดติดลบในกล่องจ่ายห�
      && /card\.value\.filter\(r => cardPoRun\.value\.has\(String\(r\.id\)\)\)/.test(appN));
 }
 
+console.log('\n=== ซ่อนหน้าจ่ายออกวิธีเก่า (เจ้าของสั่ง 2 ธ.ค. 2026 · หนี้: ปิดใช้งานจริงทีหลัง) ===');
+{
+  const appH = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlH = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('แท็บจ่ายออก (out) ติด hidden · แถบแท็บกรอง hidden ออก',
+     /\{ k: 'out',\s+label: 'จ่ายออก', hidden: true \}/.test(appH)
+     && /<button v-for="t in \(\(GROUPS\.find\(g => g\.k===openGroup\) \|\| \{\}\)\.tabs \|\| \[\]\)\.filter\(t => !t\.hidden\)"/.test(htmlH));
+  ok('ไม่มีปุ่ม / ลิงก์ไหนพาไปแท็บ out แล้ว (หน้าแรก "คีย์จ่ายออก" ไปหน้ายอดคงคลัง)',
+     /\{ k: 'out', label: 'คีย์จ่ายออก', tab: 'bal',/.test(appH)
+     && !/tab:\s*'out'/.test(appH) && !/tab\.value = 'out'/.test(appH) && !/tab\s*=\s*'out'/.test(htmlH));
+  ok('ตัวหน้าเดิมยังอยู่ (หนี้ — ยังไม่ปิดใช้งานจริง)', /<template v-else-if="tab==='out'">/.test(htmlH) && /async function saveOut\(/.test(appH));
+}
+
 console.log('\n=== ยอดคงคลังราย P/N — ติ๊กแสดงรายการที่ยอดเป็นศูนย์ด้วย (เจ้าของขอ 1 ธ.ค. 2026) ===');
 {
   const L = (code, live, byPo) => ({ code, live, byPo });
