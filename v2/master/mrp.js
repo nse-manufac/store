@@ -580,6 +580,17 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
 }
 
 /**
+ * บรรทัดวัตถุดิบใต้ P/N ขึ้นจอไหม (ยอดคงคลังราย P/N)
+ *   ปกติ = เฉพาะที่ยังมีของ (live) · zero = ติ๊ก "แสดงรายการที่ยอดเป็นศูนย์ด้วย" (เจ้าของขอ 1 ธ.ค. 2026)
+ *   ยอดศูนย์ = เคยเคลื่อนไหวใน PO ที่นับแล้ว (รับ · จ่าย · ส่งคืน · ล้างเศษ) จนเหลือ 0
+ *   บรรทัดตาม BOM ที่ยังไม่เคยเคลื่อนไหวเลยไม่นับ — ยังเป็นของปุ่ม "แสดงทุกรายการตาม BOM" เหมือนเดิม
+ */
+export function pnLineShown(l, { zero = false } = {}) {
+  if (l.live) return true;
+  return !!zero && (l.byPo || []).some(p => p.recv || p.issued || p.sendback || p.frac);
+}
+
+/**
  * ค้นรหัสในหน้ายอดคงคลังราย P/N (เจ้าของขอ 28 พ.ย. 2026)
  * เดิมค้นรหัสแล้วเหลือแถว P/N ที่พับไว้ ต้องกางเองแล้วไล่หาว่ารหัสนั้นอยู่บรรทัดไหน
  *
@@ -588,11 +599,11 @@ export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', kee
  * exact = รหัสที่พิมพ์มาเต็มตัว — แอปกาง P/N กับยอดราย PO ของรหัสนั้นให้เลย
  *         พิมพ์ไม่ครบไม่กางให้ เพราะเลขสองสามตัวตรงเกือบทุก P/N แล้วจอจะกางทั้งหน้า
  */
-export function stockPnFocus(rows, q) {
+export function stockPnFocus(rows, q, { zero = false } = {}) {
   const t = txt(q).toUpperCase(), hits = new Map(), exact = [];
   if (!t) return { hits, exact };
   for (const r of rows || []) {
-    const s = new Set((r.lines || []).filter(l => l.live && txt(l.code).toUpperCase().includes(t)).map(l => l.code));
+    const s = new Set((r.lines || []).filter(l => pnLineShown(l, { zero }) && txt(l.code).toUpperCase().includes(t)).map(l => l.code));
     if (!s.size) continue;
     hits.set(r.pn, s);
     for (const c of s) if (txt(c).toUpperCase() === t) exact.push({ pn: r.pn, code: c });
