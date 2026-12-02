@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-02.4">
+<meta name="app-version" content="2026-12-03.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1701,7 +1701,7 @@ textarea{font:inherit}
                                     <tr v-if="bpLine[bpKey(p.po, l.code)]"><td></td><td colspan="9" style="padding:4px 0 10px">
                                       <table class="mrp mrp-bom" style="margin-top:0">
                                         <thead><tr><th>วันที่</th><th>เวลา</th><th>รายการ</th><th class="r">จำนวน</th><th class="r">คงเหลือ</th>
-                                          <th>ล็อต</th><th>ผู้ทำรายการ</th></tr></thead>
+                                          <th>ล็อต</th><th>ผู้ทำรายการ</th><th class="noprint"></th></tr></thead>
                                         <tbody><tr v-for="m in bpMoves[bpKey(p.po, l.code)] || []" :key="m.e.id">
                                           <!-- ส่งคืน Delta เป็นสีเหลือง ให้เข้าชุดกับตัวเหลืองใต้ยอดจ่ายออก (เจ้าของสั่ง 22 พ.ย. 2026) -->
                                           <td class="mono">{{ m.day }}</td><td class="mono hint">{{ m.time }}</td>
@@ -1709,9 +1709,13 @@ textarea{font:inherit}
                                           <td class="mono r" :style="m.e.kind === 'sendback' ? 'color:var(--warn);font-weight:600' : m.qty<0 ? 'color:var(--bad)' : ''">{{ m.qty > 0 ? '+' : '' }}{{ mrpNum(m.qty) }}</td>
                                           <td class="mono r"><b>{{ mrpNum(m.run) }}</b></td>
                                           <td class="mono hint">{{ m.e.lot || '' }}</td><td>{{ m.e.person || '' }}</td>
+                                          <!-- ปุ่มยกเลิกตัวเดียวกับหน้า Log (askVoid → doVoid · voidBundle + เรื่อง short / over ถอยตาม) ไม่ต้องสลับหน้า (เจ้าของสั่ง 3 ธ.ค. 2026)
+                                               เฉพาะชนิดที่หน้า Log มีปุ่ม (รับเข้า · จ่ายออก · ส่งคืน Delta) — ล้างเศษไม่มีปุ่ม (ระบบทำเอง ยกเลิกตามใบจ่ายที่คู่กัน) -->
+                                          <td class="noprint"><button v-if="m.e.kind === 'receive' || m.e.kind === 'issue' || m.e.kind === 'sendback'" class="btn void-soft"
+                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button></td>
                                         </tr>
                                         <!-- ค้างเศษ = ปุ่มล้างอยู่ท้ายรายการเคลื่อนไหวของใบนั้น (เจ้าของเคาะ 23 พ.ย. 2026) -->
-                                        <tr v-if="bpFrac(p, l.code)" class="noprint"><td colspan="7" class="hint">
+                                        <tr v-if="bpFrac(p, l.code)" class="noprint"><td colspan="8" class="hint">
                                           คงเหลือ {{ mrpNum(p.bal) }} {{ unitOf(l.code) }} ต่ำกว่าเกณฑ์ {{ fracTolAt(l.code) }} = เศษจากสูตร ไม่ใช่ของจริง
                                           <button class="btn" style="margin-left:8px;padding:2px 9px" @click.stop="bpFracOpen(p.po, l.code, r.pn)">ล้างเศษ</button>
                                           <span style="margin-left:6px">(บันทึกปรับยอด "ล้างเศษ" แยกเป็นรายการ ยอดที่จ่ายไปไม่เปลี่ยน)</span></td></tr>

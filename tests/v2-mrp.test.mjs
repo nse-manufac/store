@@ -1226,5 +1226,19 @@ console.log('\n=== ยอดคงคลังราย P/N — ตัวหา�
      appT.includes('const bpLineTotal = r => bpLineBase(r).length')
      && appT.includes('const base = bpLineBase(r)') && /bpLinesOf, bpLineTotal/.test(appT));
 }
+console.log('\n=== ปุ่มยกเลิกในรายการเคลื่อนไหวราย PO หน้าราย P/N (เจ้าของสั่ง 3 ธ.ค. 2026) ===');
+{
+  const htmlV = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const t = htmlV.slice(htmlV.indexOf('<tbody><tr v-for="m in bpMoves[bpKey(p.po, l.code)] || []"'), htmlV.indexOf('<!-- ค้างเศษ = ปุ่มล้างอยู่ท้ายรายการเคลื่อนไหวของใบนั้น'));
+  ok('แถวรับเข้า / จ่ายออก / ส่งคืน Delta มีปุ่มยกเลิก → askVoid ตัวเดียวกับหน้า Log (พก kindLabel ให้กล่องยืนยัน) · ล้างเศษไม่มีปุ่ม',
+     /<button v-if="m\.e\.kind === 'receive' \|\| m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"[\s\S]{0,80}:data-bpvoid="m\.e\.id" @click\.stop="askVoid\(\{ \.\.\.m\.e, kindLabel: m\.label \}\)">ยกเลิก<\/button>/.test(t));
+  const head = htmlV.match(/<th>ล็อต<\/th><th>ผู้ทำรายการ<\/th><th class="noprint"><\/th><\/tr><\/thead>/);
+  ok('หัวตารางเพิ่มช่องปุ่ม (คอลัมน์ไม่เลื่อน) · แถวล้างเศษ colspan 8 ตาม', !!head && /<tr v-if="bpFrac\(p, l\.code\)" class="noprint"><td colspan="8"/.test(htmlV));
+  ok('กล่องยืนยันยกเลิกอยู่นอกแท็บ (ใช้จากหน้ายอดคงคลังได้)', (() => {
+    const i = htmlV.indexOf('<div class="modal" v-if="voidBox.row"'), j = htmlV.lastIndexOf('<template v-else-if="tab===', i);
+    return i > 0 && htmlV.slice(j, i).includes('</template>');
+  })());
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
