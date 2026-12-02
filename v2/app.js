@@ -3181,8 +3181,10 @@ createApp({
     function rtGoStock() {
       const row = rt.row;
       if (!row) return;
+      // + ปุ่ม "กลับไป MRP" กับแถวที่ปักหมุด — watch(tab) ล้างสองตัวนี้ตอนออกจากแท็บ short / over (ผู้ตรวจ #227 รอบ 2 ข้อ 4)
       rtBack.value = { tab: tab.value, rt: { ...rt, pick: { ...rt.pick } },
-                       q: balQ.value, zero: balZero.value, closed: bpClosed.value, view: balView.value };
+                       q: balQ.value, zero: balZero.value, closed: bpClosed.value, view: balView.value,
+                       mrp: mrpBack.value, pin: followPin.value };
       rt.row = null;
       closeCard();
       tab.value = 'bal';
@@ -3195,6 +3197,7 @@ createApp({
       if (!b) return;
       balQ.value = b.q; balZero.value = b.zero; bpClosed.value = b.closed; balView.value = b.view;
       tab.value = b.tab;
+      mrpBack.value = b.mrp; followPin.value = b.pin;   // ตั้งหลังย้ายแท็บ — watch(tab) เห็นแท็บ over แล้วไม่ล้าง
       // อ่านเรื่องจากรายการปัจจุบัน — ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืน / ยกเลิกไปแล้ว (ตัวเลขในกล่องต้องเป็นของล่าสุด) · กฎอยู่ที่ returnBackProblem
       const row = shorts.value.find(s => s.id === b.rt.row.id);
       const why = returnBackProblem(row, entity.value);

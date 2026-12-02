@@ -3062,9 +3062,12 @@ console.log('\n=== คืนของ → หน้ายอดคงคลั�
   ok('หน้ายอดคงคลัง: ปุ่มกลับไปกล่องคืนของ ขึ้นเมื่อมาจากกล่อง',
      /<button v-if="rtBack" [^>]*@click="rtBackGo" data-rtback>← กลับไปกล่องคืนของ<\/button>/.test(htmlR));
   ok('rtGoStock: จำกล่อง + ตัวกรองเดิม ก่อนย้ายแท็บ · ไปราย P/N ค้นรหัส ติ๊กยอดศูนย์ + PO ที่ปิดแล้ว',
-     /function rtGoStock\(\) \{[\s\S]{0,120}rtBack\.value = \{ tab: tab\.value, rt: \{ \.\.\.rt, pick: \{ \.\.\.rt\.pick \} \},[\s\S]{0,140}rt\.row = null;[\s\S]{0,60}tab\.value = 'bal';\s*balView\.value = 'pn';[^\n]*\n\s*balZero\.value = true; bpClosed\.value = true; balQ\.value = String\(row\.code\);/.test(appR));
+     /function rtGoStock\(\) \{[\s\S]{0,300}rtBack\.value = \{ tab: tab\.value, rt: \{ \.\.\.rt, pick: \{ \.\.\.rt\.pick \} \},[\s\S]{0,220}rt\.row = null;[\s\S]{0,60}tab\.value = 'bal';\s*balView\.value = 'pn';[^\n]*\n\s*balZero\.value = true; bpClosed\.value = true; balQ\.value = String\(row\.code\);/.test(appR));
   ok('rtBackGo: คืนตัวกรอง · อ่านเรื่องล่าสุดตาม id · ผ่าน returnBackProblem ก่อนเปิดกล่อง',
-     /function rtBackGo\(\) \{[\s\S]{0,160}balQ\.value = b\.q; balZero\.value = b\.zero; bpClosed\.value = b\.closed; balView\.value = b\.view;\s*tab\.value = b\.tab;[\s\S]{0,250}const row = shorts\.value\.find\(s => s\.id === b\.rt\.row\.id\);\s*const why = returnBackProblem\(row, entity\.value\);\s*if \(why\) \{ flash\(why, true\); return; \}\s*Object\.assign\(rt, b\.rt, \{ row, busy: false \}\);/.test(appR));
+     /function rtBackGo\(\) \{[\s\S]{0,160}balQ\.value = b\.q; balZero\.value = b\.zero; bpClosed\.value = b\.closed; balView\.value = b\.view;\s*tab\.value = b\.tab;[\s\S]{0,400}const row = shorts\.value\.find\(s => s\.id === b\.rt\.row\.id\);\s*const why = returnBackProblem\(row, entity\.value\);\s*if \(why\) \{ flash\(why, true\); return; \}\s*Object\.assign\(rt, b\.rt, \{ row, busy: false \}\);/.test(appR));
+  ok('ไป-กลับคงคลัง: จำปุ่มกลับไป MRP + แถวที่ปักหมุด แล้วคืนหลังย้ายแท็บกลับ (ผู้ตรวจ #227 รอบ 2 ข้อ 4)',
+     /view: balView\.value,\s*mrp: mrpBack\.value, pin: followPin\.value \};/.test(appR)
+     && /tab\.value = b\.tab;\s*mrpBack\.value = b\.mrp; followPin\.value = b\.pin;/.test(appR));
   ok('ออกจากหน้ายอดคงคลังแล้วปุ่มกลับหาย', appR.includes("watch(tab, k => { if (k !== 'bal') rtBack.value = null; });"));
 }
 
