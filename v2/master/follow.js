@@ -1782,14 +1782,47 @@ function undoPairs(hit, entries, follows, { side, by, at }) {
     const own = [...recs.values()].find(f => idsOf(f[field]).includes(pid))
       || (follows || []).find(f => f && f.kind === kind && !f.voided && idsOf(f[field]).includes(pid));
     if (!own) continue;
-    const q = round5(Number(own.qty) || 0);
-    const done_qty = round5(Math.max(0, (Number(own.done_qty) || 0) - (Number(mate.qty) || 0)));
-    const done = q > 0 ? done_qty >= q : false;
-    recs.set(own.id, { ...own, done_qty, done, done_at: done ? own.done_at : '', done_by: done ? own.done_by : '',
-      [field]: idsOf(own[field]).filter(x => x !== pid).join(' '), updated_at: now,
-      note: joinNote(own.note, `${REOPEN_MARK}${localDate(now)} โดย ${txt(by) || 'ไม่ระบุชื่อ'} (ยกเลิกคู่ทดแทน ${mate.qty})`) });
+    recs.set(own.id, backOff(own, field, pid, mate.qty, { by, now, why: `ยกเลิกคู่ทดแทน ${mate.qty}` }));
   }
   return { voids, recs: [...recs.values()] };
+}
+
+/* ถอยยอดที่ปิดไว้ของเรื่องหนึ่งเรื่อง เมื่อรายการที่ผูกไว้ในช่อง field ถูกยกเลิก
+ * ลดแค่ยอดของรายการนั้น ไม่เปิดทั้งเรื่อง (คืนหลายรอบแล้วยกเลิกรอบเดียว = เหลือรอบที่ยังอยู่)
+ * ร่องรอยต่อท้าย note แบบเดียวกับ "เอากลับ" — ใช้ร่วมกันระหว่าง undoPairs กับ storiesOfVoid */
+function backOff(own, field, id, qty, { by, now, why }) {
+  const q = round5(Number(own.qty) || 0);
+  const done_qty = round5(Math.max(0, (Number(own.done_qty) || 0) - (Number(qty) || 0)));
+  const done = q > 0 ? done_qty >= q : false;
+  return { ...own, done_qty, done, done_at: done ? own.done_at : '', done_by: done ? own.done_by : '',
+    [field]: idsOf(own[field]).filter(x => x !== id).join(' '), updated_at: now,
+    note: joinNote(own.note, `${REOPEN_MARK}${localDate(now)} โดย ${txt(by) || 'ไม่ระบุชื่อ'} (${why})`) };
+}
+
+/**
+ * ยกเลิกรายการด้วยปุ่ม "ยกเลิก" (แท็บ Log / การ์ด) → เรื่อง over / short ที่ผูกรายการนั้นไว้ถอยตาม
+ * (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026 — เจอจริง: ยกเลิกส่งคืนที่ Log แล้วเรื่อง over ยังขึ้น "คืนแล้ว"
+ *  พร้อมกับขึ้นที่ "ต้องตั้งเรื่อง" อีกที่ ดูเหมือน over ซ้ำ)
+ *   over  ผูกส่งคืนไว้ที่ return_entry_id (คืนของ แบบ 1 · ฝั่งส่งคืนของแบบ 2 / 3)
+ *   short ผูกรับเข้าไว้ที่ receive_entry_id (กด "มาแล้ว" · ฝั่งรับเข้าของแบบ 2 / 3)
+ * voided = ทุกใบที่กำลังยกเลิก (ใบที่กด + ใบที่ยกเลิกตาม เช่นคู่ทดแทน) · อ่านแค่ id · qty · entity
+ * ⚠️ นิติบุคคลของเรื่องต้องตรงกับของรายการ (A3) · เรื่องที่ยกเลิกไปแล้วไม่แตะ
+ * คืนเรื่องที่ต้องบันทึก (สำเนาใหม่ ไม่แก้ follows เดิม) · ไม่มีเรื่องผูก = []
+ */
+export function storiesOfVoid(voided, follows, { by = '', at = '' } = {}) {
+  const now = txt(at) || new Date().toISOString();
+  const recs = new Map();
+  for (const e of voided || []) {
+    if (!e || !txt(e.id)) continue;
+    const id = txt(e.id);
+    for (const [kind, field] of [['over', 'return_entry_id'], ['short', 'receive_entry_id']]) {
+      const hit = f => f && f.kind === kind && !f.voided && txt(f.entity) === txt(e.entity) && idsOf(f[field]).includes(id);
+      const own = [...recs.values()].find(hit) || (follows || []).find(hit);
+      if (!own) continue;
+      recs.set(own.id, backOff(own, field, id, e.qty, { by, now, why: `ยกเลิกรายการที่ผูกไว้ ${e.qty}` }));
+    }
+  }
+  return [...recs.values()];
 }
 
 /**

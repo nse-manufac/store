@@ -25,7 +25,7 @@ import { FOLLOW_KINDS, SHORT_TYPES, SOURCES, makeFollow, migrateFollow, migrateA
          entityTag, buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc,
          shortAll, shortPending, shortCheckOf, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cardShortOver, codeShortOver, shortOverTotal, startKey, startOnce, openPairFor, arriveShort, reopenShort,
-         negAfterVoids, buyUnit, dupFollows, doubleReturns, reopenOver, arriveBuy, reopenBuy }
+         negAfterVoids, buyUnit, dupFollows, doubleReturns, reopenOver, arriveBuy, reopenBuy, storiesOfVoid }
   from '../v2/master/follow.js';
 import { receivedOfDoc, balanceOf } from '../v2/core/balance.js';
 import { normCode } from '../v2/master/materials.js';
@@ -3037,6 +3037,48 @@ console.log('\n=== SPL. แยกปุ่ม ยกเลิกแล้ว / �
      && appSp.includes('...stopCounts(foStopped.value)'));
 }
 
+console.log('\n=== LVS. ยกเลิกรายการที่ Log แล้วเรื่อง over / short ถอยตาม (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026) ===');
+{
+  const E = 'TUE-H', at = '2026-12-02T03:00:00.000Z';
+  const ov = { ...makeFollow({ kind: 'over', entity: E, code: 'A1', po: 'TM526AH197', part_no: 'PN-A', qty: 20 }), id: 'OVL' };
+  // แบบ 1 คืน Delta ครบ แล้วยกเลิกส่งคืนที่ Log → กลับไปรอคืนเต็มยอด (เคสจริง TM526AH197)
+  const r1 = returnOver(ov, { qty: 20, person: 'ก', at });
+  const back1 = storiesOfVoid([r1.entry], [r1.rec], { by: 'ข', at });
+  ok('แบบ 1: ยกเลิกส่งคืนที่ Log → เรื่อง over กลับไปค้างเต็มยอด · ตัดเลขที่ที่ผูกออก · จดร่องรอยว่าใครถอย',
+     back1.length === 1 && statusOf(back1[0]) === 'open' && remainOf(back1[0]) === 20 && back1[0].return_entry_id === ''
+     && !back1[0].done_at && back1[0].note.includes('ยกเลิกรายการที่ผูกไว้ 20') && back1[0].note.includes('โดย ข'),
+     JSON.stringify(back1[0]));
+  ok('ไม่แก้เรื่องเดิมในมือ (คืนสำเนาใหม่)', r1.rec.done_qty === 20 && r1.rec.return_entry_id === r1.entry.id);
+  // คืนสองรอบ ยกเลิกรอบเดียว → เหลือคืนแล้วเท่ารอบที่ยังอยู่
+  const a = returnOver(ov, { qty: 8, person: 'ก', at }), b = returnOver(a.rec, { qty: 12, person: 'ก', at });
+  const back2 = storiesOfVoid([a.entry], [b.rec], { by: 'ข', at })[0];
+  ok('คืนสองรอบ (8 + 12) ยกเลิกรอบแรก → คืนแล้ว 12 · ค้าง 8 · เลขที่ของรอบหลังยังผูกอยู่',
+     back2.done_qty === 12 && statusOf(back2) === 'partial' && remainOf(back2) === 8 && back2.return_entry_id === b.entry.id,
+     JSON.stringify(back2));
+  // short กด "มาแล้ว" แล้วยกเลิกรับเข้าที่ Log
+  const sh = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9272H001', part_no: 'PN-B', qty: 10 }), id: 'SHL' };
+  const ar = arriveShort(sh, { qty: 10, person: 'ก', date: '2026-12-01', at: '2026-12-01T03:00:00.000Z', now: at });
+  const back3 = storiesOfVoid([ar.entry], [ar.rec], { by: 'ข', at })[0];
+  ok('short "มาแล้ว": ยกเลิกรับเข้าที่ Log → เรื่อง short กลับไปรอของ', statusOf(back3) === 'open' && remainOf(back3) === 10 && back3.receive_entry_id === '');
+  // แบบ 2: ยกเลิกใบส่งคืน → คู่รับเข้าถูกยกเลิกตาม (pairTwins) → ทั้ง over และ short ถอย
+  const off = offsetShorts(ov, [{ row: sh, qty: 4 }], { person: 'ก', at });
+  const back4 = storiesOfVoid(off.entries, [off.overRec, ...off.shortRecs], { by: 'ข', at });
+  ok('แบบ 2: ยกเลิกคู่ทดแทน (ส่งคืน + รับเข้า) → over ค้างกลับ 20 · short ค้างกลับ 10',
+     back4.length === 2 && remainOf(back4.find(f => f.kind === 'over')) === 20 && remainOf(back4.find(f => f.kind === 'short')) === 10,
+     JSON.stringify(back4.map(f => [f.kind, f.done_qty])));
+  ok('A3: เรื่องของนิติบุคคลอื่นที่เลขที่ตรงกันไม่ถูกแตะ', storiesOfVoid([{ ...r1.entry, entity: 'OTHER' }], [r1.rec]).length === 0);
+  ok('เรื่องที่ยกเลิกไปแล้ว · รายการที่ไม่ได้ผูกกับเรื่องไหน · ว่าง = ไม่แตะ',
+     storiesOfVoid([r1.entry], [{ ...r1.rec, voided: true }]).length === 0
+     && storiesOfVoid([{ id: 'zzz', entity: E, qty: 1 }], [r1.rec]).length === 0 && storiesOfVoid(null, null).length === 0);
+  const vr = reopenOver(r1.rec, [r1.entry], { by: 'ข', at });
+  ok('เอากลับที่หน้า over ยังทำงานเหมือนเดิม (ใช้ตัวถอยตัวเดียวกัน)', statusOf(vr.rec) === 'open' && vr.voids.length === 1);
+  ok('จอ: กล่องยกเลิกคิดเรื่องที่จะถอยจากใบที่กด + ใบที่ยกเลิกตาม · ตอนกดบันทึกเรื่องผ่าน fsPut',
+     /const voidStories = computed\(\(\) => \{/.test(appOver) && appOver.includes('storiesOfVoid([src, ...voidTwins.value, ...voidPairs.value], shorts.value)')
+     && /const st = storiesOfVoid\(all, shorts\.value, \{ by \}\);\s*for \(const s of st\) await fsPut\(s\);/.test(appOver));
+  ok('จอ: กล่องยกเลิกโชว์ยอดก่อน → หลัง ของแต่ละเรื่อง · ไม่บอกให้ไปกด "เอากลับ" แทนแล้ว',
+     htmlOver.includes('<div class="msg warn" v-if="voidStories.length"') && htmlOver.includes('{{ mrpNum(x.before.done_qty) }} → {{ mrpNum(x.after.done_qty) }}')
+     && !htmlOver.includes('ถ้าต้องการเปิดเรื่อง over / short กลับมาด้วย'));
+}
 
 console.log('\n=== คืนของ → หน้ายอดคงคลัง → ปุ่มกลับ (#227) ===');
 {
