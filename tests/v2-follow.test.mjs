@@ -14,7 +14,7 @@ import { writeBuyPo } from '../v2/export/bincard.js';
 import { offsetShorts, pairIdOf, PAIR_SUFFIX, pairTwins, splitPairs, pairedInQty, pcCapLeft, reopenShort as reopenShortP } from '../v2/master/follow.js';
 import { buyRequest, REQ_FIELDS, cancelBuy } from '../v2/master/follow.js';
 import { FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence } from '../v2/master/follow.js';
-import { splitNoteTrace } from '../v2/master/follow.js';
+import { splitNoteTrace, returnBackProblem } from '../v2/master/follow.js';
 import { rowToFollow, planMatFollow } from '../v2/master/matfollow.js';
 import { cancelShort, cancelShortWarn, skipShort, stoppedShorts, restartShort, stopMarkOf, CANCEL_MARK, SKIP_MARK, SKIP_WHY, stopWhyProblem, WHY_MIN } from '../v2/master/follow.js';
 import { FOLLOW_KINDS, SHORT_TYPES, SOURCES, makeFollow, migrateFollow, migrateAll,
@@ -3078,6 +3078,39 @@ console.log('\n=== LVS. ยกเลิกรายการที่ Log แล
   ok('จอ: กล่องยกเลิกโชว์ยอดก่อน → หลัง ของแต่ละเรื่อง · ไม่บอกให้ไปกด "เอากลับ" แทนแล้ว',
      htmlOver.includes('<div class="msg warn" v-if="voidStories.length"') && htmlOver.includes('{{ mrpNum(x.before.done_qty) }} → {{ mrpNum(x.after.done_qty) }}')
      && !htmlOver.includes('ถ้าต้องการเปิดเรื่อง over / short กลับมาด้วย'));
+}
+
+console.log('\n=== คืนของ → หน้ายอดคงคลัง → ปุ่มกลับ (#227) ===');
+{
+  const ov = makeFollow(base({ kind: 'over', part_no: '2870627900', qty: 5 }));
+  ok('returnBackProblem: เรื่องยังค้าง นิติบุคคลตรง = เปิดกลับได้', returnBackProblem(ov, E) === '');
+  ok('returnBackProblem: คืนไปบางส่วน = ยังเปิดได้', returnBackProblem({ ...ov, done_qty: 2 }, E) === '');
+  ok('returnBackProblem: ไม่เจอเรื่อง', returnBackProblem(undefined, E) === 'ไม่เจอเรื่องนี้แล้ว');
+  const done = returnBackProblem({ ...ov, done_qty: 5 }, E);
+  ok('returnBackProblem: คืนครบแล้ว → บอกปุ่มกรอง "คืนแล้ว"', done.includes('คืนครบแล้ว') && done.includes('"คืนแล้ว"'), done);
+  const cx = returnBackProblem(cancelOver(ov, { by: 'หัวหน้า', why: 'ยอดน้อยมาก' }), E);
+  ok('returnBackProblem: ยกเลิกเรื่อง (ยังค้าง > 0) → ไม่เปิด · บอกปุ่มกรอง "ยกเลิกแล้ว" (ผู้ตรวจ #227 ข้อ 1)',
+     cx.includes('ยกเลิก') && cx.includes('"ยกเลิกแล้ว"'), cx);
+  const sk = returnBackProblem({ ...ov, voided: true, void_reason: SKIP_MARK }, E);
+  ok('returnBackProblem: ไม่ติดตาม → ไม่เปิด · บอกปุ่มกรอง "ไม่ติดตามแล้ว"', sk.includes('"ไม่ติดตามแล้ว"'), sk);
+  const ent = returnBackProblem(ov, 'TUE-A');
+  ok('returnBackProblem: หัวจอสลับนิติบุคคลไปแล้ว → ไม่เปิด · บอกให้สลับกลับ (ผู้ตรวจ #227 ข้อ 2 · A3)',
+     ent.includes(E) && ent.includes('เปลี่ยนนิติบุคคล'), ent);
+
+  const appR = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlR = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok('กล่องคืนของ: "คงคลังตอนนี้" เป็นปุ่ม → rtGoStock',
+     /<button type="button" class="rt-go" data-rtgo @click="rtGoStock">/.test(htmlR));
+  ok('หน้ายอดคงคลัง: ปุ่มกลับไปกล่องคืนของ ขึ้นเมื่อมาจากกล่อง',
+     /<button v-if="rtBack" [^>]*@click="rtBackGo" data-rtback>← กลับไปกล่องคืนของ<\/button>/.test(htmlR));
+  ok('rtGoStock: จำกล่อง + ตัวกรองเดิม ก่อนย้ายแท็บ · ไปราย P/N ค้นรหัส ติ๊กยอดศูนย์ + PO ที่ปิดแล้ว',
+     /function rtGoStock\(\) \{[\s\S]{0,300}rtBack\.value = \{ tab: tab\.value, rt: \{ \.\.\.rt, pick: \{ \.\.\.rt\.pick \} \},[\s\S]{0,220}rt\.row = null;[\s\S]{0,60}tab\.value = 'bal';\s*balView\.value = 'pn';[^\n]*\n\s*balZero\.value = true; bpClosed\.value = true; balQ\.value = String\(row\.code\);/.test(appR));
+  ok('rtBackGo: คืนตัวกรอง · อ่านเรื่องล่าสุดตาม id · ผ่าน returnBackProblem ก่อนเปิดกล่อง',
+     /function rtBackGo\(\) \{[\s\S]{0,160}balQ\.value = b\.q; balZero\.value = b\.zero; bpClosed\.value = b\.closed; balView\.value = b\.view;\s*tab\.value = b\.tab;[\s\S]{0,400}const row = shorts\.value\.find\(s => s\.id === b\.rt\.row\.id\);\s*const why = returnBackProblem\(row, entity\.value\);\s*if \(why\) \{ flash\(why, true\); return; \}\s*Object\.assign\(rt, b\.rt, \{ row, busy: false \}\);/.test(appR));
+  ok('ไป-กลับคงคลัง: จำปุ่มกลับไป MRP + แถวที่ปักหมุด แล้วคืนหลังย้ายแท็บกลับ (ผู้ตรวจ #227 รอบ 2 ข้อ 4)',
+     /view: balView\.value,\s*mrp: mrpBack\.value, pin: followPin\.value \};/.test(appR)
+     && /tab\.value = b\.tab;\s*mrpBack\.value = b\.mrp; followPin\.value = b\.pin;/.test(appR));
+  ok('ออกจากหน้ายอดคงคลังแล้วปุ่มกลับหาย', appR.includes("watch(tab, k => { if (k !== 'bal') rtBack.value = null; });"));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
