@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-03.1">
+<meta name="app-version" content="2026-12-04.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1701,7 +1701,7 @@ textarea{font:inherit}
                                     <tr v-if="bpLine[bpKey(p.po, l.code)]"><td></td><td colspan="9" style="padding:4px 0 10px">
                                       <table class="mrp mrp-bom" style="margin-top:0">
                                         <thead><tr><th>วันที่</th><th>เวลา</th><th>รายการ</th><th class="r">จำนวน</th><th class="r">คงเหลือ</th>
-                                          <th>ล็อต</th><th>ผู้ทำรายการ</th></tr></thead>
+                                          <th>ล็อต</th><th>ผู้ทำรายการ</th><th class="noprint"></th></tr></thead>
                                         <tbody><tr v-for="m in bpMoves[bpKey(p.po, l.code)] || []" :key="m.e.id">
                                           <!-- ส่งคืน Delta เป็นสีเหลือง ให้เข้าชุดกับตัวเหลืองใต้ยอดจ่ายออก (เจ้าของสั่ง 22 พ.ย. 2026) -->
                                           <td class="mono">{{ m.day }}</td><td class="mono hint">{{ m.time }}</td>
@@ -1709,9 +1709,18 @@ textarea{font:inherit}
                                           <td class="mono r" :style="m.e.kind === 'sendback' ? 'color:var(--warn);font-weight:600' : m.qty<0 ? 'color:var(--bad)' : ''">{{ m.qty > 0 ? '+' : '' }}{{ mrpNum(m.qty) }}</td>
                                           <td class="mono r"><b>{{ mrpNum(m.run) }}</b></td>
                                           <td class="mono hint">{{ m.e.lot || '' }}</td><td>{{ m.e.person || '' }}</td>
+                                          <!-- ปุ่มยกเลิกตัวเดียวกับหน้า Log (askVoid → doVoid · voidBundle + เรื่อง short / over ถอยตาม) ไม่ต้องสลับหน้า (เจ้าของสั่ง 3 ธ.ค. 2026)
+                                               เฉพาะชนิดที่หน้า Log มีปุ่ม (รับเข้า · จ่ายออก · ส่งคืน Delta) — ล้างเศษไม่มีปุ่ม (ระบบทำเอง ยกเลิกตามใบจ่ายที่คู่กัน) -->
+                                          <!-- แก้ไข: รับเข้า = กล่องแก้ยอดรับเข้า (rvFix) · จ่ายออก = กล่องแก้จ่ายเดิม (bpFix) เลือกใบนี้ให้เลย (เจ้าของสั่ง 3 ธ.ค. 2026) -->
+                                          <td class="noprint" style="white-space:nowrap"><button v-if="m.e.kind === 'receive' || m.e.kind === 'issue' || m.e.kind === 'sendback'" class="btn void-soft"
+                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button><button
+                                              v-if="m.e.kind === 'receive'" class="btn edit-soft" style="padding:2px 10px;margin-left:6px" :data-rvfix="m.e.id"
+                                              @click.stop="rvFixOpen(r.pn, p.po, l.code, m.e.id)">แก้ไข</button><button
+                                              v-if="m.e.kind === 'issue'" class="btn edit-soft" style="padding:2px 10px;margin-left:6px" :data-bpfix-mv="m.e.id"
+                                              @click.stop="bpFixOpen(r.pn, p.po, l.code); bpFix.id = m.e.id">แก้ไข</button></td>
                                         </tr>
                                         <!-- ค้างเศษ = ปุ่มล้างอยู่ท้ายรายการเคลื่อนไหวของใบนั้น (เจ้าของเคาะ 23 พ.ย. 2026) -->
-                                        <tr v-if="bpFrac(p, l.code)" class="noprint"><td colspan="7" class="hint">
+                                        <tr v-if="bpFrac(p, l.code)" class="noprint"><td colspan="8" class="hint">
                                           คงเหลือ {{ mrpNum(p.bal) }} {{ unitOf(l.code) }} ต่ำกว่าเกณฑ์ {{ fracTolAt(l.code) }} = เศษจากสูตร ไม่ใช่ของจริง
                                           <button class="btn" style="margin-left:8px;padding:2px 9px" @click.stop="bpFracOpen(p.po, l.code, r.pn)">ล้างเศษ</button>
                                           <span style="margin-left:6px">(บันทึกปรับยอด "ล้างเศษ" แยกเป็นรายการ ยอดที่จ่ายไปไม่เปลี่ยน)</span></td></tr>
@@ -3873,6 +3882,52 @@ textarea{font:inherit}
       </div>
 
       <!-- ════════ ยกเลิกรายการ ════════ -->
+      <!-- แก้ยอดรายการรับเข้า (เจ้าของสั่ง 3 ธ.ค. 2026) — ยกเลิกใบเดิม (ยังอยู่ใน Log ขีดฆ่า · B1) แล้วบันทึกจำนวนที่ถูกแทน · กฎ recvFixCheck -->
+      <div class="modal" v-if="rvFix.open" @click.self="rvFix.open=false">
+        <div class="modal-box" style="max-width:620px">
+          <h2 style="margin:0 0 10px">แก้รายการรับเข้า</h2>
+          <template v-if="rvFixSrc && rvFixRow">
+            <table class="mrp" style="margin-top:0"><tbody>
+              <tr><td class="hint" style="width:130px">วันที่</td><td class="mono">{{ localDate(rvFixSrc.at) }}</td></tr>
+              <tr><td class="hint">PO · P/N</td><td class="mono">{{ rvFix.po }} · {{ rvFix.pn || '—' }}</td></tr>
+              <tr><td class="hint">รหัส</td><td class="mono">{{ rvFix.code }} <span class="hint">{{ unitOf(rvFix.code) }}</span></td></tr>
+              <tr><td class="hint">ผู้รับ · ล็อต</td><td>{{ rvFixSrc.person || '—' }} · <span class="mono">{{ rvFixSrc.lot || '—' }}</span></td></tr>
+              <tr><td class="hint">จำนวนที่คีย์ไว้</td><td class="mono"><b>{{ mrpNum(rvFixSrc.qty) }}</b></td></tr>
+            </tbody></table>
+            <div v-if="rvFixPair" class="msg bad" style="margin:12px 0 0">ใบนี้เป็นคู่ทดแทนของคืนของ (มีใบส่งคืนคู่กัน) — แก้ยอดฝั่งเดียวไม่ได้ · ยกเลิกทั้งคู่แล้วทำคืนของใหม่</div>
+            <template v-else>
+              <div class="row" style="margin-top:12px">
+                <label class="f" style="width:170px">จำนวนที่ถูกต้อง
+                  <input v-model.number="rvFix.qty" type="number" step="any" min="0" class="mono" data-rvfix-qty></label>
+              </div>
+              <div class="msg bad" v-if="rvFixChk && rvFixChk.same" style="margin:10px 0 0">เท่าเดิม — ไม่มีอะไรให้แก้</div>
+              <div class="msg bad" v-else-if="rvFixChk && rvFixChk.qty !== null && rvFixChk.qty < 0" style="margin:10px 0 0">จำนวนติดลบไม่ได้</div>
+              <div class="msg bad" v-else-if="rvFixChk && rvFixChk.low" style="margin:10px 0 0" data-rvfix-low>
+                รับน้อยกว่าที่จ่ายไปแล้ว — คงเหลือ PO จะเป็น {{ mrpNum(rvFixChk.balAfter) }} · แก้ใบจ่ายของ PO นี้ก่อน
+                <template v-if="rvFixChk.minQty < rvFixChk.old">(ตอนนี้ลดได้ต่ำสุด {{ mrpNum(rvFixChk.minQty) }})</template></div>
+              <div class="msg" v-else-if="rvFixChk && rvFixChk.ok" style="margin:10px 0 0" data-rvfix-after
+                   :class="rvFixChk.overNeed > 0 ? 'warn' : 'ok'">
+                รับรวม PO นี้ {{ mrpNum(rvFixRow.recv) }} → <b>{{ mrpNum(rvFixChk.recvAfter) }}</b>
+                <template v-if="rvFixChk.overNeed !== null"> · ตาม BOM {{ mrpNum(rvFixRow.need) }}
+                  <b v-if="rvFixChk.overNeed > 0"> · เกิน {{ mrpNum(rvFixChk.overNeed) }}</b><b v-else-if="rvFixChk.overNeed === 0"> · พอดี</b></template>
+                <br>คงเหลือ PO นี้ {{ mrpNum(rvFixRow.bal) }} → <b>{{ mrpNum(rvFixChk.balAfter) }}</b></div>
+              <p v-if="rvFixShorts.length" class="hint" style="margin:8px 0 0" data-rvfix-short>
+                ผูกเรื่อง short {{ rvFixShorts.length }} เรื่อง — ยอดที่มาของเรื่องขยับตาม</p>
+              <div class="row" style="margin-top:12px">
+                <label class="f grow">เหตุผลที่แก้<input v-model="rvFix.reason" data-rvfix-why></label>
+                <label class="f" style="width:180px">ชื่อผู้แก้<input v-model.trim="rvFix.by" data-rvfix-by></label>
+              </div>
+              <p class="hint" v-if="rvFix.reason && rvFixWhy" style="color:var(--bad);margin:6px 0 0">{{ rvFixWhy }}</p>
+            </template>
+          </template>
+          <p v-else class="hint">ไม่พบรายการนี้แล้ว (อาจถูกยกเลิกไปแล้ว)</p>
+          <div class="row" style="margin-top:14px;justify-content:flex-end">
+            <button class="btn" @click="rvFix.open=false">ไม่แก้แล้ว</button>
+            <button class="btn primary" @click="rvFixSave" data-rvfix-save
+                    :disabled="!rvFixChk || !rvFixChk.ok || rvFixPair || !rvFix.by || !!rvFixWhy || rvFix.busy">บันทึกการแก้</button>
+          </div>
+        </div>
+      </div>
       <div class="modal" v-if="voidBox.row" @click.self="voidBox.row=null">
         <div class="modal-box" style="width:min(520px,100%)">
           <h2>ยกเลิกรายการนี้</h2>
