@@ -878,3 +878,30 @@ export function overIssueIds(moves) {
   }
   return out.reverse();
 }
+
+/**
+ * แก้ยอดรายการรับเข้าที่คีย์ผิด (เจ้าของสั่ง 3 ธ.ค. 2026 — เช่น ตาม BOM 382 แต่คีย์รับ 3820)
+ *   ต่อไปรับเข้าด้วยมือจะปิด เหลือแต่ไฟล์ Delta → คีย์ผิดต้องแก้เลขได้ ไม่ใช่ยกเลิกแล้วคีย์ใหม่
+ *   วิธีแก้ = ยกเลิกรายการเดิม (ยังอยู่ในสมุด · B1) แล้วบันทึกจำนวนที่ถูกแทน · ไม่เปลี่ยนสูตรยอด
+ *   p = แถว byPo ({ recv, sendback, issued, bal, need? }) · oldQty = จำนวนเดิม · newQty = จำนวนที่ถูก
+ * กฎ:
+ *   - ลดได้ตราบที่คงเหลือ PO ไม่ติดลบ — รับน้อยกว่าที่จ่ายไปแล้ว = ต้องแก้ใบจ่ายก่อน (low)
+ *     minQty = จำนวนต่ำสุดที่ลดได้ · PO ติดลบอยู่แล้ว = ลดไม่ได้เลย
+ *   - เพิ่มได้ ไม่บล็อก (ของมาเกินจริงได้) · overNeed = รับรวมหลังแก้ − ตาม BOM ให้เห็นว่าเกินเท่าไหร่
+ *   - 0 = รายการนี้ไม่ควรมีเลย (ยกเลิกอย่างเดียว) ถ้ายอดยังพอ
+ * คืน { qty, old, recvAfter, balAfter, overNeed, minQty, same, low, ok }
+ */
+export function recvFixCheck(p, oldQty, newQty) {
+  const old = round5(Number(oldQty) || 0);
+  const recv = round5(Number(p && p.recv) || 0), bal = round5(Number(p && p.bal) || 0);
+  const need = p && p.need != null && isFinite(Number(p.need)) ? round5(Number(p.need)) : null;
+  const blank = newQty === '' || newQty == null || !isFinite(Number(newQty));
+  const q = blank ? null : round5(Number(newQty));
+  const recvAfter = q === null ? null : round5(recv - old + q);
+  const balAfter = q === null ? null : round5(bal - old + q);
+  const overNeed = recvAfter === null || need === null ? null : round5(recvAfter - need);
+  const minQty = bal < 0 ? old : round5(Math.max(0, old - bal));
+  const same = q !== null && q === old;
+  const low = q !== null && q < old && balAfter < 0;
+  return { qty: q, old, recvAfter, balAfter, overNeed, minQty, same, low, ok: q !== null && q >= 0 && !same && !low };
+}

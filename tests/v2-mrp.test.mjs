@@ -1226,5 +1226,79 @@ console.log('\n=== ยอดคงคลังราย P/N — ตัวหา�
      appT.includes('const bpLineTotal = r => bpLineBase(r).length')
      && appT.includes('const base = bpLineBase(r)') && /bpLinesOf, bpLineTotal/.test(appT));
 }
+console.log('\n=== ปุ่มยกเลิกในรายการเคลื่อนไหวราย PO หน้าราย P/N (เจ้าของสั่ง 3 ธ.ค. 2026) ===');
+{
+  const htmlV = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const t = htmlV.slice(htmlV.indexOf('<tbody><tr v-for="m in bpMoves[bpKey(p.po, l.code)] || []"'), htmlV.indexOf('<!-- ค้างเศษ = ปุ่มล้างอยู่ท้ายรายการเคลื่อนไหวของใบนั้น'));
+  ok('แถวรับเข้า / จ่ายออก / ส่งคืน Delta มีปุ่มยกเลิก → askVoid ตัวเดียวกับหน้า Log (พก kindLabel ให้กล่องยืนยัน) · ล้างเศษไม่มีปุ่ม',
+     /<button v-if="m\.e\.kind === 'receive' \|\| m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"[\s\S]{0,80}:data-bpvoid="m\.e\.id" @click\.stop="askVoid\(\{ \.\.\.m\.e, kindLabel: m\.label \}\)">ยกเลิก<\/button>/.test(t));
+  const head = htmlV.match(/<th>ล็อต<\/th><th>ผู้ทำรายการ<\/th><th class="noprint"><\/th><\/tr><\/thead>/);
+  ok('หัวตารางเพิ่มช่องปุ่ม (คอลัมน์ไม่เลื่อน) · แถวล้างเศษ colspan 8 ตาม', !!head && /<tr v-if="bpFrac\(p, l\.code\)" class="noprint"><td colspan="8"/.test(htmlV));
+  ok('กล่องยืนยันยกเลิกอยู่นอกแท็บ (ใช้จากหน้ายอดคงคลังได้)', (() => {
+    const i = htmlV.indexOf('<div class="modal" v-if="voidBox.row"'), j = htmlV.lastIndexOf('<template v-else-if="tab===', i);
+    return i > 0 && htmlV.slice(j, i).includes('</template>');
+  })());
+}
+
+console.log('\n=== แก้ยอดรายการรับเข้า (เจ้าของสั่ง 3 ธ.ค. 2026 — รับเข้าด้วยมือจะปิด คีย์ผิดต้องแก้เลขได้) ===');
+{
+  const { recvFixCheck } = await import('../v2/master/mrp.js');
+  const { storiesOfRecvFix } = await import('../v2/master/follow.js');
+  // ตาม BOM 382 คีย์รับ 3820 ยังไม่จ่าย → แก้เป็น 382 ได้
+  const a = recvFixCheck({ recv: 3820, issued: 0, sendback: 0, bal: 3820, need: 382 }, 3820, 382);
+  ok('recvFixCheck: คีย์รับ 3820 แทน 382 ยังไม่จ่าย → แก้ได้ · รับรวม 382 พอดี BOM · คงเหลือ 382',
+     a.ok && a.recvAfter === 382 && a.overNeed === 0 && a.balAfter === 382 && !a.low);
+  // จ่ายไปแล้ว 3820 → ลดรับไม่ได้จนกว่าจะแก้ใบจ่าย
+  const b = recvFixCheck({ recv: 4202, issued: 4202, sendback: 0, bal: 0, need: 382 }, 3820, 0);
+  ok('recvFixCheck: ลดจนคงเหลือ PO ติดลบ = บล็อก (low) · ลดได้ต่ำสุด = เดิม − คงเหลือ', !b.ok && b.low && b.balAfter === -3820 && b.minQty === 3820);
+  const c = recvFixCheck({ recv: 500, issued: 300, sendback: 0, bal: 200, need: null }, 500, 300);
+  ok('recvFixCheck: ลดพอดีเท่าที่จ่าย = ได้ (คงเหลือ 0) · ไม่รู้ BOM = overNeed null', c.ok && c.balAfter === 0 && c.overNeed === null && c.minQty === 300);
+  const d = recvFixCheck({ recv: 382, issued: 0, sendback: 0, bal: 382, need: 382 }, 382, 400);
+  ok('recvFixCheck: เพิ่มเกิน BOM ได้ ไม่บล็อก · บอกเกินเท่าไหร่', d.ok && d.overNeed === 18);
+  const e = recvFixCheck({ recv: 10, issued: 15, sendback: 0, bal: -5, need: 10 }, 10, 9);
+  ok('recvFixCheck: PO ติดลบอยู่แล้ว = ลดไม่ได้เลย (minQty = เดิม) · เพิ่มได้',
+     !e.ok && e.low && e.minQty === 10 && recvFixCheck({ recv: 10, issued: 15, sendback: 0, bal: -5 }, 10, 15).ok);
+  ok('recvFixCheck: เท่าเดิม / ติดลบ / ว่าง ไม่ผ่าน · 0 ผ่านถ้ายอดพอ',
+     !recvFixCheck({ recv: 5, bal: 5 }, 5, 5).ok && recvFixCheck({ recv: 5, bal: 5 }, 5, 5).same
+     && !recvFixCheck({ recv: 5, bal: 5 }, 5, -1).ok && !recvFixCheck({ recv: 5, bal: 5 }, 5, '').ok
+     && recvFixCheck({ recv: 5, bal: 5 }, 5, 0).ok);
+  ok('recvFixCheck: ทศนิยม round5', recvFixCheck({ recv: 0.3, bal: 0.3 }, 0.1, 0.2).recvAfter === 0.4);
+
+  const sh = [
+    { id: 'S1', kind: 'short', entity: 'E1', qty: 100, done_qty: 100, done: true, done_at: '2026-11-01T00:00:00Z', done_by: 'A', receive_entry_id: 'R1 R9', note: '' },
+    { id: 'S2', kind: 'short', entity: 'E2', qty: 50, done_qty: 50, done: true, receive_entry_id: 'R1', note: '' },
+    { id: 'S3', kind: 'short', entity: 'E1', qty: 50, done_qty: 50, done: true, receive_entry_id: 'R1', voided: true, note: '' },
+  ];
+  const oldE = { id: 'R1', entity: 'E1', qty: 60 };
+  const up = storiesOfRecvFix(oldE, { id: 'R2', qty: 40 }, sh, { by: 'B', at: '2026-12-03T03:00:00Z' });
+  ok('storiesOfRecvFix: ย้ายผูกใบแทน · ยอดที่มา −20 → ยังไม่ครบ (ล้างวันปิด) · นิติบุคคลอื่น / เรื่องที่ยกเลิกไม่แตะ · ร่องรอยต่อท้าย',
+     up.length === 1 && up[0].id === 'S1' && up[0].receive_entry_id === 'R2 R9' && up[0].done_qty === 80 && !up[0].done
+     && up[0].done_at === '' && /แก้ยอดรับเข้าที่ผูกไว้ 60 → 40/.test(up[0].note));
+  const up2 = storiesOfRecvFix({ id: 'R1', entity: 'E1', qty: 60 }, { id: 'R2', qty: 70 }, sh, { by: 'B' });
+  ok('storiesOfRecvFix: เพิ่มยอด → ยังครบ คงวันปิดเดิม', up2[0].done && up2[0].done_qty === 110 && up2[0].done_at === '2026-11-01T00:00:00Z');
+  const gone = storiesOfRecvFix(oldE, null, sh, { by: 'B' });
+  ok('storiesOfRecvFix: แก้เป็น 0 (ไม่มีใบแทน) = ถอยแบบยกเลิก (storiesOfVoid)', gone.length === 1 && gone[0].receive_entry_id === 'R9' && gone[0].done_qty === 40);
+  ok('storiesOfRecvFix: ไม่มีเรื่องผูก = []', storiesOfRecvFix({ id: 'RX', entity: 'E1', qty: 1 }, { id: 'RY', qty: 2 }, sh).length === 0);
+
+  const appR = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlR = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const save = appR.slice(appR.indexOf('async function rvFixSave()'), appR.indexOf('const bpMoves = computed('));
+  ok('rvFixSave: busy กันกดซ้ำ · ด่านครบ (ok · ไม่ใช่คู่ทดแทน · มีชื่อ · เหตุผลผ่าน) · ยกเลิกผ่าน voidBundle · ใบแทนพก วันที่ / PO / ล็อต / หมดอายุ / ผู้รับ เดิม',
+     /if \(rvFix\.busy \|\| !c \|\| !c\.ok \|\| !src \|\| rvFixPair\.value \|\| !by \|\| rvFixWhy\.value\) return;\s*rvFix\.busy = true;/.test(save)
+     && /voidBundle\(src, by,/.test(save) && /kind: 'receive'/.test(save)
+     && /lot: src\.lot/.test(save) && /at: src\.at, person: src\.person/.test(save) && /expiry_date: src\.expiry_date/.test(save)
+     && /finally \{ rvFix\.busy = false; \}/.test(save));
+  ok('rvFixSave: เรื่อง short ย้ายผูกใบแทน (storiesOfRecvFix) · ล้างเศษใหม่ (fixSweepAt + fracSweep)',
+     /const st = storiesOfRecvFix\(src, add, shorts\.value, \{ by \}\);/.test(save) && /for \(const s of st\) await fsPut\(s\);/.test(save)
+     && /fracSweep\(entries\.value, entity\.value, po, \[src\.material_code\]/.test(save));
+  ok('rvFixSrc กรองนิติบุคคล + รับเข้าที่ยังนับอยู่ (A3)', /e\.id === rvFix\.id && e\.entity === entity\.value\s*&& e\.kind === 'receive' && alive\(e\)/.test(appR));
+  ok('รายการเคลื่อนไหวราย PO: แถวรับเข้ามีปุ่มแก้ไข → rvFixOpen · แถวจ่ายออกมีปุ่มแก้ไข → กล่องแก้จ่ายเลือกใบนั้นให้',
+     /v-if="m\.e\.kind === 'receive'" class="btn edit-soft"[^>]*:data-rvfix="m\.e\.id"\s*@click\.stop="rvFixOpen\(r\.pn, p\.po, l\.code, m\.e\.id\)">แก้ไข</.test(htmlR)
+     && /v-if="m\.e\.kind === 'issue'" class="btn edit-soft"[^>]*:data-bpfix-mv="m\.e\.id"\s*@click\.stop="bpFixOpen\(r\.pn, p\.po, l\.code\); bpFix\.id = m\.e\.id">แก้ไข</.test(htmlR));
+  ok('กล่องแก้รับเข้า: ปุ่มบันทึกปิดเมื่อไม่ผ่าน / คู่ทดแทน / ไม่มีชื่อ / เหตุผลไม่ผ่าน / กำลังบันทึก · บอกรับน้อยกว่าที่จ่ายเมื่อบล็อก',
+     /:disabled="!rvFixChk \|\| !rvFixChk\.ok \|\| rvFixPair \|\| !rvFix\.by \|\| !!rvFixWhy \|\| rvFix\.busy">บันทึกการแก้</.test(htmlR)
+     && /v-else-if="rvFixChk && rvFixChk\.low"[^>]*data-rvfix-low>\s*รับน้อยกว่าที่จ่ายไปแล้ว/.test(htmlR));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

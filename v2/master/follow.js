@@ -2285,3 +2285,28 @@ export function overCutMatch(cuts = [], { pending = [], follows = [], entity = '
 
   return { rows, lines: mine.length, unreadable, unregistered, dates: all, date: pick };
 }
+
+/**
+ * แก้ยอดรายการรับเข้า (ยกเลิกใบเดิม + ใบแทน) → เรื่อง short ที่ผูกใบเดิมไว้ (receive_entry_id · กด "มาแล้ว")
+ * ย้ายไปผูกใบแทน และยอดที่มาขยับตามส่วนต่าง (เจ้าของสั่ง 3 ธ.ค. 2026)
+ *   ถ้าใช้ storiesOfVoid ตรง ๆ เรื่องจะกลับมาค้างทั้งที่ของมาแล้ว แค่คีย์จำนวนผิด
+ *   oldE = ใบเดิม · newE = ใบแทน (null เมื่อแก้เป็น 0 = ยกเลิกอย่างเดียว → ถอยแบบ storiesOfVoid)
+ *   done_qty = เดิม − ยอดเดิม + ยอดใหม่ (ไม่ต่ำกว่า 0) · done ตามยอดเรื่อง · ร่องรอยต่อท้าย note
+ * ⚠️ นิติบุคคลของเรื่องต้องตรงกับของรายการ (A3) · เรื่องที่ยกเลิกไปแล้วไม่แตะ · ไม่มีเรื่องผูก = []
+ */
+export function storiesOfRecvFix(oldE, newE, follows, { by = '', at = '' } = {}) {
+  if (!oldE || !txt(oldE.id)) return [];
+  if (!newE) return storiesOfVoid([oldE], follows, { by, at });
+  const now = txt(at) || new Date().toISOString(), id = txt(oldE.id);
+  const oldQ = round5(Number(oldE.qty) || 0), newQ = round5(Number(newE.qty) || 0);
+  return (follows || []).filter(f => f && f.kind === 'short' && !f.voided && txt(f.entity) === txt(oldE.entity)
+                                     && idsOf(f.receive_entry_id).includes(id))
+    .map(own => {
+      const q = round5(Number(own.qty) || 0);
+      const done_qty = round5(Math.max(0, (Number(own.done_qty) || 0) - oldQ + newQ));
+      const done = q > 0 ? done_qty >= q : !!own.done;
+      return { ...own, done_qty, done, done_at: done ? own.done_at : '', done_by: done ? own.done_by : '',
+        receive_entry_id: idsOf(own.receive_entry_id).map(x => (x === id ? txt(newE.id) : x)).join(' '), updated_at: now,
+        note: joinNote(own.note, `แก้ยอดรับเข้าที่ผูกไว้ ${oldQ} → ${newQ} · ${localDate(now)} โดย ${txt(by) || 'ไม่ระบุชื่อ'}`) };
+    });
+}
