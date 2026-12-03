@@ -601,7 +601,7 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
     if (!head || !pn) { row.why = 'ยังไม่รู้ P/N ของใบนี้'; out.push(row); continue; }
     if (!order)       { row.why = 'ยังไม่รู้จำนวนสั่งของใบนี้'; out.push(row); continue; }
 
-    const usage = usageOf(pn, code);
+    const usage = usageOf(pn, code, head.since, c => recvOf.has(pairKey(po, c)));
     if (usage == null || !isFinite(Number(usage))) {
       row.why = 'ไม่มีรหัสนี้ในสูตรของ ' + pn;
       out.push(row); continue;
@@ -652,7 +652,7 @@ export function shortWhyOf(po, { headerOf, bomRowsOf } = {}) {
   if (!head) return 'ยังไม่รู้จัก PO ใบนี้ — ยังไม่ได้นำเข้าไฟล์ PO ของวันนั้น';
   if (!txt(head.pn)) return 'ยังไม่รู้ P/N ของใบนี้';
   if (!(Number(head.order) || 0)) return 'ยังไม่รู้จำนวนสั่งของใบนี้';
-  const rows = (bomRowsOf(head.pn) || []).filter(b => (Number(b && b.usage) || 0) > 0);
+  const rows = (bomRowsOf(head.pn, head.since) || []).filter(b => (Number(b && b.usage) || 0) > 0);
   if (!rows.length) return 'ไม่มีสูตรของ ' + txt(head.pn);
   return '';
 }
@@ -679,18 +679,20 @@ export function shortOfPo(entries, entity, po, { headerOf, bomRowsOf } = {}) {
 
   /* ⚠️ หักยอดที่ส่งคืนไปแล้วด้วย เงื่อนไขการนับต้องตรงกับ overAll
    * ไม่หัก ใบที่คืนของไปแล้วจะกลายเป็น "รับไม่ครบ" ทั้งที่เป็นของที่เราคืนเอง */
-  const got = new Map();
+  const got = new Map(), recv = new Set();
   for (const e of entries || []) {
     if (!e || e.entity !== entity || e.voided) continue;
     if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
     if (txt(e.doc_ref) !== key) continue;
     const c = txt(e.material_code).toUpperCase();
     const sign = e.kind === 'receive' ? 1 : -1;
+    if (e.kind === 'receive') recv.add(c);
     got.set(c, round5((got.get(c) || 0) + sign * (Number(e.qty) || 0)));
   }
 
   const out = [];
-  for (const b of bomRowsOf(head.pn) || []) {
+  // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
+  for (const b of bomRowsOf(head.pn, head.since, c => recv.has(c)) || []) {
     const need = round5((Number(b && b.usage) || 0) * order);
     if (need <= 0) continue;
     /* ⚠️ ตัดไม่ให้ติดลบ — ยอดคืนที่มากกว่ายอดรับเกิดได้ถ้าใบรับเข้าถูกยกเลิกทีหลัง
@@ -719,7 +721,8 @@ export const SHORT_MIN = 0;
  *
  * เจ้าของเคาะ 28 ก.ย. 2026:
  *   - **คิดเฉพาะ PO ที่มีการรับเข้าในระบบแล้ว** — PO เก่าก่อนเริ่มใช้ระบบจะไม่กลายเป็นขาดทั้งใบ
- *     แต่รหัสใน BOM ที่ยังไม่ได้รับเลยของ PO นั้น นับว่าขาดด้วย
+ *     แต่รหัสใน BOM ที่ยังไม่ได้รับเลยของ PO นั้น นับว่าขาดด้วย — **เฉพาะรหัสที่อยู่ทุกรุ่นของสูตร**
+ *     รหัสที่เพิ่ม/ถอดระหว่างรุ่น ยังไม่ได้รับ = ไม่อยู่ในสูตรของใบนั้น ไม่ขึ้นขาด (เจ้าของสั่ง 29 พ.ย. 2026 · bom.js bomIndex)
  *   - **ไม่ตั้งเรื่องเอง** — ของมาเป็นรอบ รับรอบแรกแล้วยอดต่ำกว่า BOM เป็นเรื่องปกติ
  *     ระบบแค่ขึ้นการ์ดให้ดู คนกดตั้งเรื่องเองเมื่อแน่ใจว่าใบนั้นไม่มีของมาเพิ่ม (fromShortRow)
  *
@@ -740,14 +743,14 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
     throw new Error('ต้องส่ง headerOf และ bomRowsOf เข้ามา');
   }
   // เดินสมุดรอบเดียว — ห้ามเรียก shortOfPo ทีละใบ (เดินทั้งเล่มซ้ำทุก PO ทุกครั้งที่จอรีเฟรช)
-  const got = new Map(), pos = new Set();
+  const got = new Map(), pos = new Set(), recv = new Set();
   for (const e of entries || []) {
     if (!e || e.entity !== entity || e.voided) continue;
     if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
     const po = txt(e.doc_ref);
     if (!po) continue;
-    if (e.kind === 'receive') pos.add(po);
     const k = pairKey(po, e.material_code);
+    if (e.kind === 'receive') { pos.add(po); recv.add(k); }
     got.set(k, round5((got.get(k) || 0) + (e.kind === 'receive' ? 1 : -1) * (Number(e.qty) || 0)));
   }
 
@@ -760,7 +763,8 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
     }
     const head = headerOf(po);
     const order = Number(head.order) || 0;
-    for (const b of bomRowsOf(head.pn) || []) {
+    // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง (bom.js bomIndex · เจ้าของสั่ง 29 พ.ย. 2026)
+    for (const b of bomRowsOf(head.pn, head.since, c => recv.has(pairKey(po, c))) || []) {
       const need = round5((Number(b && b.usage) || 0) * order);
       if (need <= 0) continue;
       const code = txt(b.code).toUpperCase();
@@ -896,6 +900,22 @@ export function stopMarkOf(f) {
   const s = txt(f.void_reason);
   if (s === CANCEL_MARK || s.startsWith(CANCEL_MARK + MARK_SEP)) return 'cancel';
   if (s === SKIP_MARK || s.startsWith(SKIP_MARK + MARK_SEP)) return 'skip';
+  return '';
+}
+/**
+ * เปิดกล่องคืนของกลับได้ไหม (ปุ่ม "กลับไปกล่องคืนของ" หน้ายอดคงคลัง · #227) — '' = ได้ · ไม่งั้นคืนข้อความแดงที่บอกทางออก
+ * ระหว่างไปดูคงคลัง เครื่องอื่นอาจคืนครบ / ยกเลิก / ไม่ติดตาม ไปแล้ว หรือหัวจอสลับนิติบุคคล (ผู้ตรวจ #227 ข้อสังเกต 1 · 2 · 5)
+ */
+export function returnBackProblem(row, entity) {
+  if (!row) return 'ไม่เจอเรื่องนี้แล้ว';
+  if (txt(row.entity) !== txt(entity))
+    return `เรื่องนี้เป็นของ ${txt(row.entity) || '(ไม่ระบุ)'} — เปลี่ยนนิติบุคคลที่หัวจอกลับเป็น ${txt(row.entity) || '(ไม่ระบุ)'} ก่อน`;
+  const seg = k => FOLLOW_SEG.over.find(x => x.k === k).label;
+  const mark = stopMarkOf(row);
+  if (mark) return `เรื่องนี้ถูก${mark === 'skip' ? 'ตั้งไม่ติดตาม' : 'ยกเลิก'}ไปแล้ว — ดูได้ที่ปุ่มกรอง "${seg(mark)}"`;
+  if (row.voided) return 'เรื่องนี้ถูกยกเลิกไปแล้ว';
+  const st = statusOf(row);
+  if (st !== 'open' && st !== 'partial') return `เรื่องนี้คืนครบแล้ว — ดูได้ที่ปุ่มกรอง "${seg('done')}"`;
   return '';
 }
 const stopReason = (mark, why) => txt(why) ? mark + MARK_SEP + txt(why) : mark;
@@ -1156,6 +1176,118 @@ export function shortChecker(calcRows) {
 }
 export const shortCheckOf = (follow, calcRows) => shortChecker(calcRows)(follow);
 
+/**
+ * ทำไม "ค้าง" ในเรื่องถึงไม่ตรงกับ "ระบบคิดได้" — คืนบรรทัดหลักฐานให้จอโชว์ใต้ป้าย "ต่าง" (เจ้าของขอ 25 พ.ย. 2026)
+ * เดิมต้องเปิดชีตไล่เทียบ BOM / PO / รับเข้าเองทีละตัว ใช้เวลาเป็นวัน
+ *
+ * เกณฑ์ "ต่าง" ตรงกับ shortChecker — เทียบยอดที่ยังค้าง (qty − done_qty) กับที่คิดได้ตอนนี้
+ * เทียบยอดที่แช่แข็งไว้ตอนตั้งเรื่อง (order_qty · bom_qty · recv_qty) กับที่คิดได้ตอนนี้ แยกเป็นตัวต่อตัว:
+ *   ตามสูตรเปลี่ยน (ต่อชิ้น / จำนวนสั่ง) · ยอดรับเข้าไม่เท่ากับที่กด "มาแล้ว" · ยอดในเรื่องไม่ได้มาจากสูตรตอนตั้ง
+ * ⚠️ รับเข้าหลังตั้งเรื่องหักยอดที่กด "มาแล้ว" ในเรื่องนี้ก่อน — มาบางส่วนแล้วกดมาแล้วตามปกติ ไม่ใช่เหตุที่ต่าง
+ * ⚠️ เรื่องที่ไฟล์ MAT'L FOLLOWING ของ Delta ทับยอดแช่แข็งไปแล้ว ห้ามประกาศเหตุจากสามช่องนั้น — ดูคอมเมนต์ที่ deltaShaped
+ * แล้วบอกเรื่องอื่นของคู่ PO + รหัสเดียวกันที่ยังไม่ยกเลิก (เช่นเรื่องที่ปิดไปแล้ว แต่มีคนเอาเรื่องเก่ากลับมา)
+ *
+ * calcRows = shortAll(..., { all: true }) · follows = เรื่องทั้งหมด · bomRowOf(pn, code, po) = บรรทัดสูตรรุ่นที่ PO นี้ใช้ (ไม่ส่ง = ไม่บอกที่มาสูตร)
+ *   ⚠️ ต้องเป็นรุ่นเดียวกับที่ shortAll ใช้คิดยอด (รุ่นตามวันที่ PO) — ไม่ใช่รุ่นล่าสุด ไม่งั้นบอกชื่อใบเบิกผิดใบ (ผู้ตรวจ #209 รอบ 16–17)
+ * คืน follow => [ข้อความ] · [] = ไม่มีอะไรต้องอธิบาย (ตรงกัน หรือคิดไม่ได้)
+ */
+export function shortDiffExplainer(calcRows, follows, bomRowOf) {
+  const calcOf = new Map(), byPair = new Map();
+  for (const r of calcRows || []) if (!r.why) calcOf.set(pairKey(r.po, r.code), r);
+  for (const f of follows || []) {
+    if (!f || f.kind !== 'short' || f.voided) continue;
+    const k = pairKey(f.po, f.code);
+    if (!byPair.has(k)) byPair.set(k, []);
+    byPair.get(k).push(f);
+  }
+  const n = x => String(round5(Number(x) || 0));
+  const sign = d => (d > 0 ? '+' : '') + n(d);
+  const has = x => x != null && x !== '' && isFinite(Number(x));
+  const SRC = { delta: 'ใบที่ Delta แจ้ง', file: 'ไฟล์ PO', manual: 'ที่ตั้งเอง' };
+  return follow => {
+    const k = pairKey(follow && follow.po, follow && follow.code);
+    const now = calcOf.get(k), q = Number(follow && follow.qty) || 0;
+    if (!now || !(q > 0)) return [];
+    const remain = remainOf(follow), done = round5(Number(follow.done_qty) || 0);
+    if (Math.abs(remain - now.short) < 5e-4) return [];
+    const out = [];
+    const fo = Number(follow.order_qty), fb = Number(follow.bom_qty), fr = Number(follow.recv_qty) || 0;
+    /* ⚠️ แถวที่นำเข้าไฟล์ MAT'L FOLLOWING ของ Delta ทับแล้ว — ห้ามอ่าน order_qty / recv_qty เป็นค่าตอนตั้งเรื่อง
+     *    planMatFollow (matfollow.js) ทับสองช่องนี้ลงบนเรื่องที่มีอยู่แล้ว โดยไม่แตะ bom_qty และไม่เปลี่ยน source
+     *    ความหมายเปลี่ยนไปคนละเรื่อง: order_qty จาก "จำนวนสั่ง (ชิ้น)" → "ยอดในคอลัมน์ P/O"
+     *    · recv_qty จาก "รับเข้าคลังตอนตั้งเรื่อง" → "ACTUAL (ส่งจริง) ที่ Delta แจ้ง"
+     *    อ่านตรง ๆ แล้วกุเหตุที่ไม่เคยเกิด — "จำนวนสั่ง 2.6 → 200" · "มีการยกเลิกใบรับเข้า" ทั้งที่คลังไม่ขยับ
+     *    (ผู้ตรวจ #209 รอบ 2 · กับดักเดียวกับที่ overSetEvidence / overStopEvidence เตือนไว้ในไฟล์นี้)
+     * สัญญาณที่ใช้คือ **หมายเหตุประจำที่ fromShortRow ติดไว้หายไป** อย่างเดียว
+     *   ไฟล์ทับช่องหมายเหตุทุกครั้งที่ทับตัวเลข (fields.note ใน planMatFollow) และ planMatFollow เป็นทางเดียว
+     *   ที่ทับสามช่องแช่แข็ง + ช่องหมายเหตุของเรื่องที่มีอยู่แล้ว (ไล่ทุกที่ที่เขียนสามช่องนี้และ note แล้ว
+     *   ไม่มีช่องแก้หมายเหตุบนจอ · reopenFollow / restartShort ยก base เดิมมา · migrateFollow ไม่แตะ)
+     *   และ bom_qty เขียนจาก 4 ที่เท่านั้น (fromShortRow · fromOverRow · restartShort · restartOver)
+     *   แถวที่เข้ากิ่ง canBom จึงเป็นแถว auto กับลูกของมันเท่านั้น
+     * ⚠️ ห้ามเอารูปยอด (order_qty − recv_qty ≈ qty) มาเป็นสัญญาณร่วม — เคยทำแล้วพลาดสองทาง (ผู้ตรวจ #209 รอบ 4 ข้อ 1)
+     *    restartShort ยกยอดแช่แข็งกับ base มาครบ แต่ตั้ง qty = ยอดที่ยังค้าง รูปยอดจึงหลุดทันทีที่กด "มาแล้ว" ไว้ก่อนยกเลิก
+     *    แล้วเรื่องที่ "กลับมาติดตาม" ตกมากิ่งล่างแล้วกุเหตุชุดเดิมกลับมาทั้งดุ้น (ปุ่มที่ cancelShortWarn แนะให้พนักงานกดเอง)
+     *    หมายเหตุประจำเป็นธงที่ติดทนข้ามการยกเลิก / กลับมาติดตาม ต่างจากรูปยอดที่เพี้ยนทันทีที่ qty เปลี่ยน
+     * cut (Cut Return ที่ไฟล์เขียนลงหมายเหตุ) ใช้แค่พิมพ์ในข้อความ ไม่ใช้ตัดสินแล้ว — rowToFollow ตั้ง qty = VAR − cut
+     *    ⚠️ ห้าม import readNote จาก matfollow.js — matfollow.js import ไฟล์นี้อยู่แล้ว จะ import วนกัน (ใช้ regex เดียวกันในไฟล์นี้)
+     */
+    const canBom = has(follow.bom_qty) && fo > 0;
+    const base = splitNoteTrace(follow.note).base;
+    const cutM = /cut\s*return\s*:?\s*(-?[\d,.]+)/i.exec(base);
+    const cutN = cutM ? Number(String(cutM[1]).replace(/,/g, '')) : null;
+    const cut = cutN != null && isFinite(cutN) ? cutN : null;
+    const deltaShaped = canBom && base !== SYS_SHORT_NOTE;
+    if (deltaShaped) {
+      out.push(`ยอดในเรื่อง ${n(q)} มาจากไฟล์ MAT'L FOLLOWING ของ Delta (สั่ง ${n(fo)} · ส่งจริง ${n(fr)}${cut != null ? ` · หัก Cut Return ${n(cut)}` : ''}) ไม่ใช่ยอดตอนตั้งเรื่อง`
+        + (done > 0 ? ` (มาแล้ว ${n(done)} ยังค้าง ${n(remain)})` : '')
+        + ` · ตอนนี้ตามสูตร ${n(now.need)} − รับแล้ว ${n(now.have)} = ${n(now.short)}`);
+    } else if (canBom) {
+      const dNeed = round5(now.need - fb);
+      if (Math.abs(dNeed) >= 5e-4) {
+        const parts = [];
+        if (Math.abs(fo - now.order) >= 5e-4) parts.push(`จำนวนสั่ง ${n(fo)} → ${n(now.order)}`);
+        const u0 = fb / fo, u1 = now.order ? now.need / now.order : 0;
+        /* ⚠️ เทียบเลขที่พิมพ์ออกจอ ไม่ใช่ float ดิบ — bom_qty กับ need ผ่าน round5 มาแล้ว หารคืนด้วยจำนวนสั่งที่ต่างกัน
+         *    เศษปัดไม่หักล้างกัน (ต่อชิ้น 1/12 · สั่ง 1000 → 1200) เคยขึ้น "ต่อชิ้น 0.08333 → 0.08333" ทั้งที่สูตรไม่เปลี่ยน (ผู้ตรวจ #209 รอบ 9–13) */
+        const perPiece = n(u0) !== n(u1);
+        if (perPiece) parts.push(`ต่อชิ้น ${n(u0)} → ${n(u1)}`);
+        const b = typeof bomRowOf === 'function' ? bomRowOf(now.pn, now.code, now.po) : null;
+        // ที่มาของสูตรบอกเมื่อต่อชิ้นเปลี่ยนจริง (หรือบอกเหตุอื่นไม่ได้) — เปลี่ยนแค่จำนวนสั่งแล้วชี้ไปใบเบิก = พาไปไล่ผิดไฟล์
+        const from = (perPiece || !parts.length) && b && (b.source || b.imported_at)
+          ? ` · สูตรที่ PO นี้ใช้มาจาก ${txt(b.source) || '—'}${b.imported_at ? ' โหลด ' + localDate(b.imported_at) : ''}` : '';
+        out.push(`ตามสูตรเปลี่ยนหลังตั้งเรื่อง ${n(fb)} → ${n(now.need)} (${sign(dNeed)})`
+          + (parts.length ? ': ' + parts.join(' · ') : '') + from);
+      }
+      const dHave = round5(now.have - fr), x = round5(dHave - done);
+      if (Math.abs(x) >= 5e-4) {
+        const recv = `${n(fr)} → ${n(now.have)}`;
+        out.push(x > 0
+          ? `รับเข้าตาม PO นี้หลังตั้งเรื่อง ${n(dHave)} (${recv}) แต่${done > 0 ? `กด "มาแล้ว" ในเรื่องนี้แค่ ${n(done)}` : 'ไม่ได้กด "มาแล้ว" ในเรื่องนี้'} — รับเข้าเกินที่กดไว้ ${n(x)}`
+          : done > 0
+            ? `กด "มาแล้ว" ในเรื่องนี้ ${n(done)} แต่รับเข้าตาม PO นี้หลังตั้งเรื่องแค่ ${n(dHave)} (${recv}) — ส่วนต่าง ${n(-x)} อาจกดมาแล้วโดยไม่ได้รับเข้าคลัง หรือรับเข้าด้วย PO อื่น`
+            : `ยอดรับเข้าตาม PO นี้ลดลงหลังตั้งเรื่อง ${recv} — มีการยกเลิกใบรับเข้า หรือส่งคืน Delta`);
+      }
+      const atSet = round5(Math.max(0, fb - fr));
+      if (Math.abs(q - atSet) >= 5e-4) {
+        out.push(`ยอดในเรื่อง ${n(q)} ไม่ได้มาจากสูตรตอนตั้ง (ตามสูตร ${n(fb)} − รับแล้ว ${n(fr)} = ${n(atSet)})`);
+      }
+    } else {
+      const src = SRC[txt(follow.source)] || 'ที่ตั้งไว้';
+      out.push(`ยอดในเรื่อง ${n(q)} มาจาก${src} ไม่ได้คิดจากสูตร`
+        + (done > 0 ? ` (มาแล้ว ${n(done)} ยังค้าง ${n(remain)})` : '')
+        + ` · ตอนนี้ตามสูตร ${n(now.need)} − รับแล้ว ${n(now.have)} = ${n(now.short)}`);
+    }
+    for (const o of byPair.get(k) || []) {
+      if (o.id === follow.id || o.entity !== follow.entity) continue;
+      const st = statusOf(o);
+      out.push(st === 'done'
+        ? `คู่นี้มีอีกเรื่องที่ปิดแล้ว — ตั้ง ${txt(o.date) || '—'} ยอด ${n(o.qty)} · มาครบ ${o.done_at ? localDate(o.done_at) : '—'} ยอด ${has(o.done_qty) ? n(o.done_qty) : '—'}`
+        : `คู่นี้มีอีกเรื่องที่ยังเปิดอยู่ — ตั้ง ${txt(o.date) || '—'} ยอด ${n(o.qty)}`);
+    }
+    return out;
+  };
+}
+
 /* หมายเหตุประจำที่ fromShortRow ติดให้ทุกแถวที่ระบบตั้ง — เหมือนกันเป๊ะทุกใบ
  * ⚠️ ประกาศไว้ที่เดียว เพราะ enriched (บรรทัด ~705) ต้องไม่นับข้อความนี้ว่าเป็น "ข้อมูลเพิ่ม" */
 const SYS_SHORT_NOTE = 'รับไม่ครบตามสูตร (ระบบคำนวณจากการรับเข้า)';
@@ -1344,10 +1476,12 @@ export function cardShortOver(rows, { headerOf, usageOf } = {}) {
     const head = headerOf(po);
     const order = head ? Number(head.order) || 0 : 0;
     if (!head || !txt(head.pn) || !order) return null;
-    const usage = usageOf(txt(head.pn), code);
+    const usage = usageOf(txt(head.pn), code, head.since, c => recvPo.has(pairKey(po, c)));
     if (usage == null || !isFinite(Number(usage))) return null;
     return round5(Number(usage) * order);
   };
+  // PO ที่เคยรับรหัสนี้ (rows = รหัสเดียว) — รหัสที่ไม่ได้อยู่ทุกรุ่นตัดสินจากของที่รับจริง (bom.js bomIndex)
+  const recvPo = new Set((rows || []).filter(r => r && !r.voided && r.kind === 'receive').map(r => pairKey(r.doc_ref, r.material_code)));
   const got = new Map();
   return (rows || []).map(r => {
     if (!r || r.voided) return NONE;
@@ -1648,14 +1782,47 @@ function undoPairs(hit, entries, follows, { side, by, at }) {
     const own = [...recs.values()].find(f => idsOf(f[field]).includes(pid))
       || (follows || []).find(f => f && f.kind === kind && !f.voided && idsOf(f[field]).includes(pid));
     if (!own) continue;
-    const q = round5(Number(own.qty) || 0);
-    const done_qty = round5(Math.max(0, (Number(own.done_qty) || 0) - (Number(mate.qty) || 0)));
-    const done = q > 0 ? done_qty >= q : false;
-    recs.set(own.id, { ...own, done_qty, done, done_at: done ? own.done_at : '', done_by: done ? own.done_by : '',
-      [field]: idsOf(own[field]).filter(x => x !== pid).join(' '), updated_at: now,
-      note: joinNote(own.note, `${REOPEN_MARK}${localDate(now)} โดย ${txt(by) || 'ไม่ระบุชื่อ'} (ยกเลิกคู่ทดแทน ${mate.qty})`) });
+    recs.set(own.id, backOff(own, field, pid, mate.qty, { by, now, why: `ยกเลิกคู่ทดแทน ${mate.qty}` }));
   }
   return { voids, recs: [...recs.values()] };
+}
+
+/* ถอยยอดที่ปิดไว้ของเรื่องหนึ่งเรื่อง เมื่อรายการที่ผูกไว้ในช่อง field ถูกยกเลิก
+ * ลดแค่ยอดของรายการนั้น ไม่เปิดทั้งเรื่อง (คืนหลายรอบแล้วยกเลิกรอบเดียว = เหลือรอบที่ยังอยู่)
+ * ร่องรอยต่อท้าย note แบบเดียวกับ "เอากลับ" — ใช้ร่วมกันระหว่าง undoPairs กับ storiesOfVoid */
+function backOff(own, field, id, qty, { by, now, why }) {
+  const q = round5(Number(own.qty) || 0);
+  const done_qty = round5(Math.max(0, (Number(own.done_qty) || 0) - (Number(qty) || 0)));
+  const done = q > 0 ? done_qty >= q : false;
+  return { ...own, done_qty, done, done_at: done ? own.done_at : '', done_by: done ? own.done_by : '',
+    [field]: idsOf(own[field]).filter(x => x !== id).join(' '), updated_at: now,
+    note: joinNote(own.note, `${REOPEN_MARK}${localDate(now)} โดย ${txt(by) || 'ไม่ระบุชื่อ'} (${why})`) };
+}
+
+/**
+ * ยกเลิกรายการด้วยปุ่ม "ยกเลิก" (แท็บ Log / การ์ด) → เรื่อง over / short ที่ผูกรายการนั้นไว้ถอยตาม
+ * (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026 — เจอจริง: ยกเลิกส่งคืนที่ Log แล้วเรื่อง over ยังขึ้น "คืนแล้ว"
+ *  พร้อมกับขึ้นที่ "ต้องตั้งเรื่อง" อีกที่ ดูเหมือน over ซ้ำ)
+ *   over  ผูกส่งคืนไว้ที่ return_entry_id (คืนของ แบบ 1 · ฝั่งส่งคืนของแบบ 2 / 3)
+ *   short ผูกรับเข้าไว้ที่ receive_entry_id (กด "มาแล้ว" · ฝั่งรับเข้าของแบบ 2 / 3)
+ * voided = ทุกใบที่กำลังยกเลิก (ใบที่กด + ใบที่ยกเลิกตาม เช่นคู่ทดแทน) · อ่านแค่ id · qty · entity
+ * ⚠️ นิติบุคคลของเรื่องต้องตรงกับของรายการ (A3) · เรื่องที่ยกเลิกไปแล้วไม่แตะ
+ * คืนเรื่องที่ต้องบันทึก (สำเนาใหม่ ไม่แก้ follows เดิม) · ไม่มีเรื่องผูก = []
+ */
+export function storiesOfVoid(voided, follows, { by = '', at = '' } = {}) {
+  const now = txt(at) || new Date().toISOString();
+  const recs = new Map();
+  for (const e of voided || []) {
+    if (!e || !txt(e.id)) continue;
+    const id = txt(e.id);
+    for (const [kind, field] of [['over', 'return_entry_id'], ['short', 'receive_entry_id']]) {
+      const hit = f => f && f.kind === kind && !f.voided && txt(f.entity) === txt(e.entity) && idsOf(f[field]).includes(id);
+      const own = [...recs.values()].find(hit) || (follows || []).find(hit);
+      if (!own) continue;
+      recs.set(own.id, backOff(own, field, id, e.qty, { by, now, why: `ยกเลิกรายการที่ผูกไว้ ${e.qty}` }));
+    }
+  }
+  return [...recs.values()];
 }
 
 /**

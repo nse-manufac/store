@@ -680,7 +680,7 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
   ok('จอ: กล่องยกเลิกรายการ ถ้าการปรับยอดที่อยู่หลังเป็นล้างเศษ ไม่เขียน "ที่เคยนับได้" (ผู้ตรวจ #185)',
      /v-if="isFracAdj\(voidAfterAdjust\)">รายการนั้นคือ <b>ล้างเศษ PO/.test(htmlV)
      && /e\.at > r\.at\s*&& !voidTwins\.value\.some\(t => t\.id === e\.id\)\)/.test(app) && /<span class="hint" v-else>ส่วนต่างของการปรับยอด/.test(htmlV)
-     && /voidTwins, voidPairs, reasonLabel, noteCell, isFracAdj \};/.test(app));
+     && /voidTwins, voidPairs, voidStories, reasonLabel, noteCell, isFracAdj \};/.test(app));
   ok('จอ: ยกเลิกจ่ายออกแล้วยกเลิกล้างเศษที่คู่กันในรอบเดียวกัน · กล่องยืนยันบอกก่อน (เจ้าของเคาะ 23 พ.ย.)',
      /const tw = fracTwins\(entries\.value, src\)\.map\(t => voidEntry\(t,/.test(app)
      && /return \{ v, tw, pr, all: \[v, \.\.\.tw, \.\.\.pr\] \};/.test(app)
@@ -688,7 +688,8 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
      && /<p class="hint" v-if="voidTwins\.length"/.test(htmlV));
   // ปุ่มแก้จ่ายเกิน BOM หน้ายอดคงคลัง (28 พ.ย. 2026) ยกเลิกผ่าน voidBundle ตัวเดียวกับ Log — ล้างเศษคู่ไม่ค้าง
   ok('จอ: แก้จ่ายเกินจากหน้ายอดคงคลังยกเลิกผ่าน voidBundle เดียวกับ Log (ล้างเศษ / คู่ทดแทนไปด้วย)',
-     /async function bpFixSave\(\)[\s\S]*?const \{ tw, all \} = voidBundle\(src, by,/.test(app)
+     /async function replaceIssue\(src, qty, by, reason\) \{[\s\S]*?const \{ tw, all \} = voidBundle\(src, by,/.test(app)
+     && /async function bpFixSave\(\)[\s\S]*?await replaceIssue\(src, c\.qty, by, bpFix\.reason\.trim\(\)\)/.test(app)
      && /await db\.put\('entries', \[\.\.\.all, \.\.\.add\]\);\s*for \(const x of all\) entries\.value\.splice/.test(app));
   ok('จอ: บันทึกจ่ายออกแล้วล้างเศษของ PO นั้น (try ของตัวเอง) · ช่องเลือกเหตุผลกรองของ auto ออก · "นับได้" ไม่ขึ้นกับล้างเศษ',
      /fracSweep\(entries\.value, entity\.value, outH\.po, posted\.map\(e => e\.material_code\), fracTolAt,/.test(so)

@@ -33,6 +33,7 @@
  * เหมือน po-kit.js จะได้เทสด้วย node ล้วนได้
  */
 import { isInHouse } from './sap-bom.js';
+import { versionTarget, compareToVersion } from './bom.js';
 
 /**
  * หน่วยบนใบเบิก
@@ -418,17 +419,15 @@ export function summarizeIncome(docs, latest, conflicts, outliers) {
  * แผนว่าจะเกิดอะไรขึ้นถ้ากดนำเข้า
  * ตัวเลข replacing สำคัญกว่า incoming — คนกลัวของที่หายไป ไม่ใช่ของที่เพิ่มมา
  */
-export function incomePlan(latest, existingRows) {
-  const cur = new Map();
-  for (const r of existingRows || []) {
-    if (r.deleted) continue;
-    cur.set(r.pn, (cur.get(r.pn) || 0) + 1);
-  }
+export function incomePlan(latest, existingRows, { today = '' } = {}) {
+  // ลงเป็นรุ่นตามวันที่ของใบเบิก (BOM หลายรุ่น · bom.js writeVersion) · replacing = บรรทัดของรุ่นวันเดียวกันที่จะถูกแทน
   return latest.map(d => ({
     pn: d.pn, sheet: d.sheet, date: d.date, po: d.po, company: d.company,
     incoming: d.lines.length,
-    replacing: cur.get(d.pn) || 0,
-    isNew: !cur.has(d.pn),
+    ...(({ replacing, isNew, to }) => ({ replacing, isNew, to }))(versionTarget(existingRows || [], d.pn, d.date || today)),
+    // same = เหมือนรุ่นที่ใช้อยู่ ณ วันที่ในใบ (bom.js compareToVersion) → จอไม่ติ๊กให้ ไม่สร้างรุ่นใหม่ทุกสัปดาห์ (เจ้าของสั่ง 30 พ.ย. 2026)
+    ...(({ same, added, changed, removed }) => ({ same, diff: { added, changed, removed } }))(
+      compareToVersion(existingRows || [], d.pn, d.date || today, d.lines)),
     rejected: d.rejected.length,
     sumOff: d.sumOff.length
   })).sort((a, b) => a.pn.localeCompare(b.pn));

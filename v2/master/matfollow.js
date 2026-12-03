@@ -176,8 +176,14 @@ export function dedupeMatRows(parsed = []) {
            dropped: (parsed || []).length - keep.size };
 }
 
-export function planMatFollow(input, existing = [], { now = '', by = '' } = {}) {
-  const { rows: parsed, dropped } = dedupeMatRows(input);
+export function planMatFollow(input, existing = [], { now = '', by = '', skip = null } = {}) {
+  /* `skip` = รหัสที่ไม่ติดตาม short / over (รายการหน้ารายรหัส — เจ้าของสั่ง 28 พ.ย. 2026)
+   * ⚠️ ต้องถอดออก **สองทาง** คือแถวที่มาจากไฟล์ และรายการ "ยังเปิดอยู่ แต่ไม่มีในไฟล์รอบนี้"
+   *    ถอดแค่ทางแรก แล้วเรื่องเก่าของรหัสพวกนี้จะโผล่ในกล่องเหลืองว่า Delta ไม่แจ้งมาแล้วทุกรอบ
+   *    ทั้งที่เราถอดแถวออกเอง และคนคีย์ตามไปดูเรื่องนั้นไม่ได้เพราะถูกซ่อนไปแล้ว
+   *    จอเดียวกันจะขัดกันเอง แล้วคนคีย์เลิกเชื่อการ์ดดูก่อนยืนยัน (ผู้ตรวจ #215 ข้อ 1) */
+  const hide = typeof skip === 'function' ? c => !!skip(c) : () => false;
+  const { rows: parsed, dropped } = dedupeMatRows((input || []).filter(r => !hide(r && r.code)));
   const live = (existing || []).filter(r => r && !r.voided && (r.kind === 'short' || r.kind === 'over'));
   const byKey = new Map();
   for (const r of live) {
@@ -262,7 +268,8 @@ export function planMatFollow(input, existing = [], { now = '', by = '' } = {}) 
    *    ถ้าไม่จำกัดขอบเขต รอบที่ส่งมาแค่ฝั่งเดียว จะประกาศว่าอีกฝั่ง "หายจากไฟล์" ทั้งกอง
    */
   const ents = new Set(parsed.map(p => txt(p.entity)).filter(Boolean));
-  const gone = live.filter(r => ents.has(txt(r.entity)) && !seen.has(matKey(r)) && statusOf(r) !== 'done')
+  const gone = live.filter(r => ents.has(txt(r.entity)) && !seen.has(matKey(r)) && statusOf(r) !== 'done'
+                                && !hide(r.code))
                    .map(r => ({ cur: r, remain: remainOf(r), source: txt(r.source) || 'manual' }));
 
   return { create, update, same, gone, failed, dropped, stopped, entities: [...ents].sort() };

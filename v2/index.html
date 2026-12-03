@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-11-28.17">
+<meta name="app-version" content="2026-12-03.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -76,6 +76,10 @@ input:focus,select:focus{outline:2px solid var(--brand);outline-offset:-1px}
 .btn.danger{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
 .btn.danger:hover{filter:brightness(1.12)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.void-soft{color:var(--bad);background:var(--badbg);border-color:var(--bad)}
+.btn.edit-soft{color:var(--brand);background:var(--soft);border-color:var(--brand)}
+.btn.void-soft:hover,.btn.edit-soft:hover{filter:brightness(.94)}
+tr.neg-start>td{background:var(--badbg)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{background:#eef2f7;text-align:left;padding:7px 8px;border-bottom:2px solid var(--line);
   font-size:11px;color:var(--muted);white-space:nowrap;position:sticky;top:0}
@@ -188,6 +192,9 @@ tbody.shut tr.fol-po > td:first-child{box-shadow:inset 4px 0 0 #c5ced8}
 .fol-head .hint{font-size:15px}
 .fol-n{margin-left:auto}
 .fol-key{font-weight:600;font-size:17px}
+button.tag.why-tag{border:0;cursor:pointer;font-family:inherit;text-decoration:underline dotted}
+.why-pop{position:fixed;z-index:60;width:min(420px,calc(100vw - 32px));max-height:60vh;overflow:auto;text-align:left;white-space:normal;font-size:14px;font-weight:400;line-height:1.6;font-family:"Segoe UI","Sarabun","Noto Sans Thai",system-ui,sans-serif;font-variant-numeric:normal;color:var(--ink);background:#fff;border:1px solid #f0d799;border-left:4px solid var(--warn);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 12px}
+.why-pop b{color:var(--warn)}
 .fol-act{white-space:normal}
 .fol-act .btn{font-size:15px;padding:6px 16px}
 .fol-got{display:inline-block;min-width:120px;text-align:right;margin-right:16px}
@@ -196,8 +203,10 @@ tbody.shut tr.fol-po > td:first-child{box-shadow:inset 4px 0 0 #c5ced8}
 table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56px}
 /* หน้าต่าง คืนของ (เจ้าของสั่ง 27 พ.ย. 2026) — กล่องหลักฐานบนสุด + ปุ่มเลือกแบบตัวใหญ่ */
 .rt-ev{display:flex;gap:10px;margin:14px 0 4px}
-.rt-ev > div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafbfd}
+.rt-ev > div,.rt-ev > .rt-go{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafbfd}
 .rt-ev b{display:block;font-size:22px}
+.rt-ev > .rt-go{text-align:left;font:inherit;color:inherit;cursor:pointer}
+.rt-ev > .rt-go:hover{border-color:var(--brand);background:var(--soft)}
 .rt-ev .key{background:var(--warnbg);border-color:#f0d799}
 .rt-seg{margin:14px 0}
 .rt-seg button{flex-direction:column;height:64px;gap:2px}
@@ -221,6 +230,12 @@ table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56
 .big{font-size:28px;font-weight:700;color:var(--brand);line-height:1.15;
   font-variant-numeric:tabular-nums}
 .big.bad{color:var(--bad)} .big.warn{color:var(--warn)}
+/* bubble รหัสที่ไม่มีในทะเบียน — ชี้เมาส์ / Tab มาถึงตัวเลขแล้วขึ้น ไม่ต้องกด (เจ้าของขอ 29 พ.ย. 2026) */
+.unk-wrap{position:relative;cursor:help;outline:none;padding-bottom:6px} /* ช่องว่างอยู่ในตัว wrap → เลื่อนเมาส์ลงไปกดปุ่มแล้ว bubble ไม่หาย */
+.unk-pop{display:none;position:absolute;left:0;top:100%;cursor:auto;z-index:30;min-width:300px;max-height:60vh;overflow:auto;
+  background:#fff;border:1px solid #f0d799;border-left:4px solid var(--warn);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 12px;font-size:14px}
+.unk-wrap:hover .unk-pop,.unk-wrap:focus-within .unk-pop{display:block}
+.unk-pop table{margin-top:6px} .unk-pop td,.unk-pop th{padding:3px 8px;white-space:nowrap}
 textarea{font:inherit}
 .printonly{display:none}
 .fold-btn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -294,7 +309,7 @@ textarea{font:inherit}
     </header>
 
     <div class="subtabs">
-      <button v-for="t in (GROUPS.find(g => g.k===openGroup) || {}).tabs" :key="t.k"
+      <button v-for="t in ((GROUPS.find(g => g.k===openGroup) || {}).tabs || []).filter(t => !t.hidden)" :key="t.k"
               :class="{on: tab===t.k}" @click="tab=t.k">
         {{ t.label }}<span v-if="t.k==='mat' && needReview" class="tag warn"
                            style="margin-left:5px">{{ needReview }}</span>
@@ -556,7 +571,7 @@ textarea{font:inherit}
             <div class="msg bad" v-if="bomManualHit.length" style="margin:10px 0 0">
               <b>P/N ที่ติ๊กไว้จะทับบรรทัดที่แก้มือไว้ {{ bomManualHit.length }} บรรทัด</b><br>
               <span class="hint mono">{{ bomManualHit.slice(0,6).map(r => r.pn + '/' + r.code).join(' · ') }}</span><br>
-              <span class="hint">การนำเข้าแทนที่ทั้ง P/N เสมอ ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
+              <span class="hint">ใบที่วันที่ตรงกับรุ่นเดิมจะแทนรุ่นนั้นทั้งรุ่น ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
             </div>
 
             <div class="msg warn" v-if="inc.sum.conflicts || inc.sum.outliers" style="margin:10px 0 0">
@@ -577,7 +592,7 @@ textarea{font:inherit}
               <table>
                 <thead><tr><th style="width:44px"></th><th style="width:120px">P/N</th>
                   <th style="width:70px">ชีต</th><th style="width:105px">วันที่ในใบ</th>
-                  <th style="width:75px">จะเข้า</th><th style="width:125px">ทับของเดิม</th>
+                  <th style="width:75px">จะเข้า</th><th style="width:150px">ลงเป็นรุ่น</th>
                   <th>ที่ต้องดู</th></tr></thead>
                 <tbody><template v-for="p in inc.plan" :key="p.pn">
                   <tr>
@@ -588,7 +603,12 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono">{{ p.incoming }}</td>
                     <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                        <span v-else class="tag warn">ทิ้งของเดิม {{ p.replacing }}</span></td>
+                        <span v-else-if="p.same" class="tag">เหมือนรุ่นเดิม</span>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="!p.isNew && !p.same">{{ [p.diff.added && 'เพิ่ม ' + p.diff.added, p.diff.changed && 'เปลี่ยนยอด ' + p.diff.changed,
+                          p.diff.removed && 'ตัดออก ' + p.diff.removed].filter(Boolean).join(' · ') }}</div>
+                        <div class="hint" v-if="p.to && !p.same">ใช้ถึงก่อน {{ p.to }}</div></td>
                     <td>
                       <span v-if="incFlagsOf(p.pn).length" class="tag bad">
                         {{ incFlagsOf(p.pn).length }} บรรทัดน่าสงสัย</span>
@@ -722,13 +742,15 @@ textarea{font:inherit}
               <table>
                 <thead><tr><th style="width:120px">P/N</th><th style="width:60px">REV</th>
                   <th style="width:110px">มีผลตั้งแต่</th><th style="width:90px">จะเข้า</th>
-                  <th style="width:120px">ทับของเดิม</th><th>หมายเหตุ</th></tr></thead>
+                  <th style="width:150px">ลงเป็นรุ่น</th><th>หมายเหตุ</th></tr></thead>
                 <tbody><tr v-for="p in bomPlan.perPn" :key="p.pn">
                   <td class="mono"><b>{{ p.pn }}</b></td><td class="mono">{{ p.rev }}</td>
                   <td class="mono">{{ p.valid_from }}</td>
                   <td class="mono">{{ p.incoming }}</td>
                   <td><span v-if="p.isNew" class="tag ok">P/N ใหม่</span>
-                      <span v-else class="tag warn">ทิ้งของเดิม {{ p.replacing }} บรรทัด</span></td>
+                        <span v-else-if="p.replacing" class="tag warn">แทนรุ่นวันเดียวกัน (เดิม {{ p.replacing }} บรรทัด)</span>
+                        <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
+                        <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                   <td class="hint">
                     <span v-if="p.blocked">หน่วยติด {{ p.blocked }} · </span>
                     <span v-if="p.unconfirmed">ยังไม่ยืนยัน {{ p.unconfirmed }} · </span>
@@ -744,7 +766,7 @@ textarea{font:inherit}
         <div class="card">
           <div class="row">
             <h2 style="margin:0">BOM ในเครื่อง</h2>
-            <span class="tag">{{ bomPns.length }} P/N · {{ bomLive.length.toLocaleString() }} บรรทัด</span>
+            <span class="tag">{{ bomPns.length }} P/N · {{ bomLatest.length.toLocaleString() }} บรรทัด (รุ่นล่าสุด)</span>
             <button class="btn" @click="openNewBom()" title="Delta ให้มาเป็นกระดาษ ไม่มีไฟล์">+ ตั้ง BOM จาก hard copy</button>
             <div class="grow"></div>
             <span v-if="bomUnconfirmed" class="tag warn">หน่วยยังไม่ยืนยัน {{ bomUnconfirmed }} บรรทัด</span>
@@ -763,7 +785,7 @@ textarea{font:inherit}
           <div class="msg bad" v-if="bomManualHit.length" style="margin:10px 0 0">
             <b>ไฟล์ที่ลากมาจะทับบรรทัดที่แก้มือไว้ {{ bomManualHit.length }} บรรทัด</b><br>
             <span class="hint mono">{{ bomManualHit.slice(0,6).map(r => r.pn + '/' + r.code).join(' · ') }}</span><br>
-            <span class="hint">การนำเข้าแทนที่ทั้ง P/N เสมอ ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
+            <span class="hint">ไฟล์ที่วันที่มีผลตรงกับรุ่นเดิมจะแทนรุ่นนั้นทั้งรุ่น ถ้ายังต้องการบรรทัดพวกนี้ ต้องคีย์ใหม่หลังนำเข้า</span>
           </div>
 
           <div class="msg warn" v-if="bomUnknownCodes.length" style="margin:10px 0 0">
@@ -786,7 +808,7 @@ textarea{font:inherit}
         <div class="card" v-if="nb.open">
           <div class="row">
             <h2 style="margin:0">ตั้ง BOM จาก hard copy</h2>
-            <span class="hint">คีย์ทั้งใบแล้วบันทึกทีเดียว · ถ้า P/N มีสูตรอยู่แล้ว จะแทนที่ทั้ง P/N</span>
+            <span class="hint">คีย์ทั้งใบแล้วบันทึกทีเดียว · ถ้า P/N มีสูตรอยู่แล้ว จะเก็บเป็นรุ่นใหม่ตามวันที่มีผล</span>
             <div class="grow"></div>
             <button class="btn" @click="nb.open=false">ปิด</button>
           </div>
@@ -796,7 +818,8 @@ textarea{font:inherit}
               <!-- พิมพ์ P/N ผิดตัวเดียวจะได้สูตรใบใหม่เงียบ ๆ แทนที่จะแทนที่ใบที่ตั้งใจ (ผู้ตรวจ #127 ข้อ ฉ) -->
               <span class="tag" :class="nbPlan && nbPlan.isNew ? 'warn' : 'ok'" style="margin-top:3px"
                     :style="{ visibility: nb.pn ? 'visible' : 'hidden' }">
-                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง' : 'มีสูตรอยู่แล้ว — จะแทนที่ทั้ง P/N' }}</span></label>
+                {{ nbPlan && nbPlan.isNew ? 'P/N ใหม่ — ยังไม่มีสูตรในเครื่อง'
+                   : nbPlan && nbPlan.replacing ? 'มีรุ่นวันที่นี้อยู่แล้ว — จะแทนรุ่นนั้น' : 'มีสูตรอยู่แล้ว — จะเพิ่มเป็นรุ่นใหม่' }}</span></label>
             <label class="f" style="width:90px">REV
               <input v-model.trim="nb.rev" class="mono"></label>
             <label class="f" style="width:150px">มีผลตั้งแต่
@@ -861,9 +884,13 @@ textarea{font:inherit}
               ยังไม่มีในทะเบียน (บันทึกได้ แต่ควรตั้งทะเบียนด้วย):
               <span class="mono">{{ nbPlan.warns.map(w => w.code).join(' · ') }}</span></div>
             <div class="msg" style="margin:10px 0 0" v-if="nbPlan.ok && !nbPlan.isNew">
-              <b>แทนที่สูตรเดิม {{ nbPlan.replacing }} บรรทัด</b> —
+              <b>{{ nbPlan.replacing ? 'แทนรุ่นวันที่ ' + nbPlan.from + ' (เดิม ' + nbPlan.replacing + ' บรรทัด)' : 'เพิ่มเป็นรุ่นใหม่' }}</b>
+              — ใช้กับ PO ที่เข้ามาครั้งแรกตั้งแต่ <b class="mono">{{ nbPlan.from }}</b>
+              {{ nbPlan.to ? 'ถึงก่อน ' + nbPlan.to : 'เป็นต้นไป' }}<br>
+              เทียบกับรุ่นตั้งแต่ <span class="mono">{{ nbPlan.basis || '(ไม่มีวันที่)' }}</span>:
               เพิ่ม {{ nbPlan.diff.added.length }} · เปลี่ยนยอด {{ nbPlan.diff.changed.length }} ·
               เท่าเดิม {{ nbPlan.diff.same }} · ตัดออก {{ nbPlan.diff.removed.length }}
+              <div class="mono hint" v-if="nbPlan.diff.added.length">เพิ่ม: {{ nbPlan.diff.added.join(' · ') }}</div>
               <div class="mono hint" v-if="nbPlan.diff.changed.length">
                 {{ nbPlan.diff.changed.map(c => c.code + ' ' + c.from + ' → ' + c.to).join(' · ') }}</div>
               <div class="mono hint" v-if="nbPlan.diff.removed.length">ตัดออก: {{ nbPlan.diff.removed.join(' · ') }}</div>
@@ -880,29 +907,42 @@ textarea{font:inherit}
         <div class="card" v-if="bomPn">
           <div class="row">
             <h2 style="margin:0">สูตรของ {{ bomPn }}</h2>
-            <span class="hint">{{ bomRowsOfPn.length }} บรรทัด</span>
+            <span class="hint">{{ bomRowsOfPn.length }} บรรทัด · {{ bomVers.length }} รุ่น</span>
             <div class="grow"></div>
             <label class="f" style="width:140px">ผู้แก้
               <input v-model.trim="bomBy" placeholder="ชื่อคนแก้"></label>
             <button class="btn" style="align-self:flex-end" @click="openNewBom(bomPn, true)"
-                    title="REV ใหม่จาก hard copy — แทนที่ทั้ง P/N">คีย์ทั้งใบใหม่</button>
+                    title="REV ใหม่จาก hard copy — เก็บเป็นรุ่นใหม่ตามวันที่มีผล">คีย์ทั้งใบใหม่</button>
             <button class="btn" style="align-self:flex-end" @click="startBomRow(null)">+ เพิ่มบรรทัด</button>
             <button class="btn" style="align-self:flex-end" @click="bomPn=''">ปิด</button>
           </div>
 
+          <!-- BOM หลายรุ่น — แต่ละรุ่นใช้กับ PO ช่วงไหน (วันแรกที่ PO เข้ามาในไฟล์ PO) · กดเพื่อดู/แก้รุ่นนั้น -->
+          <div class="row" style="margin-top:10px;gap:6px" v-if="bomVers.length">
+            <span class="hint">รุ่น:</span>
+            <button v-for="v in bomVers" :key="v.from" class="btn" style="padding:3px 10px"
+                    :class="{ primary: bomVerSel && v.from === bomVerSel.from }" :title="bomPosTip(v)" @click="bomVer = v.from; bomEdit = null">
+              ตั้งแต่ <span class="mono">{{ v.from || '(ไม่มีวันที่)' }}</span> · {{ v.rows.length }} บรรทัด · PO {{ bomPosOf(v).length }} ใบ
+              <span v-if="v === bomVerNow" class="tag ok" style="margin-left:4px">ใช้กับ PO ใหม่</span></button>
+          </div>
+          <!-- ช่วงวันที่อยู่บนปุ่มรุ่นแล้ว · ที่ต่างจากรุ่นก่อนอยู่เป็นป้ายในตาราง — กล่องนี้เหลือแค่ใครบันทึกเมื่อไหร่ (เจ้าของ 29 พ.ย. 2026) -->
+          <div class="hint" style="margin:6px 0 0" v-if="bomVerSel">วันที่บันทึก {{ bomVerSaved.at || '—' }} · ที่มา {{ bomVerSaved.source || '—' }}
+            <template v-if="bomVerSel.rev"> · REV {{ bomVerSel.rev }}</template></div>
           <div class="scroll" style="margin-top:10px;max-height:44vh">
             <table>
               <thead><tr><th style="width:125px">รหัส</th><th>ชื่อ</th>
                 <th style="width:110px">ต่อชิ้น</th><th style="width:70px">หน่วย</th>
                 <th style="width:95px">ที่มา</th><th style="width:115px"></th></tr></thead>
               <tbody><tr v-for="r in bomRowsOfPn" :key="r.id">
-                <td class="mono"><b>{{ r.code }}</b></td>
+                <td class="mono"><b>{{ r.code }}</b>
+                  <div v-if="bomDiffOf(r) && bomDiffOf(r).added"><span class="tag ok">เพิ่มในรุ่นนี้</span></div></td>
                 <td>{{ r.desc }}
                   <span v-if="r.uomConfirmed === false" class="tag warn">หน่วยยังไม่ยืนยัน</span></td>
-                <td class="mono">{{ r.usage }}</td>
+                <td class="mono">{{ r.usage }}
+                  <div class="hint" v-if="bomDiffOf(r) && !bomDiffOf(r).added">จาก {{ bomDiffOf(r).from }}</div></td>
                 <td class="mono">{{ r.unit }}</td>
                 <td><span class="tag" :class="String(r.source||'').startsWith('มือ') ? 'warn' : ''">
-                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : 'SAP' }}</span></td>
+                  {{ String(r.source||'').startsWith('มือ') ? 'แก้มือ' : String(r.source||'').startsWith('ใบเบิก') ? 'ใบเบิก' : 'SAP' }}</span></td>
                 <td class="row" style="gap:4px;flex-wrap:nowrap">
                   <button class="btn" style="padding:2px 9px" @click="startBomRow(r)">แก้</button>
                   <button class="btn" style="padding:2px 9px" @click="deleteBomRow(r)">ลบ</button>
@@ -911,6 +951,9 @@ textarea{font:inherit}
             </table>
             <p v-if="!bomRowsOfPn.length" class="empty">
               P/N นี้ยังไม่มีบรรทัดสูตร — กด "เพิ่มบรรทัด" เพื่อคีย์เอง</p>
+            <div class="msg warn" style="margin:8px 0 0" v-if="bomVerDiff.removed.length">
+              ตัดออกจากรุ่นก่อน (ตั้งแต่ <span class="mono">{{ bomVerDiff.prev.from || '—' }}</span>) {{ bomVerDiff.removed.length }} รหัส:
+              <span class="mono">{{ bomVerDiff.removed.map(r => r.code + ' ' + (r.desc || '') + ' (เดิม ' + r.usage + ')').join(' · ') }}</span></div>
           </div>
 
           <div v-if="bomEdit" style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
@@ -936,8 +979,8 @@ textarea{font:inherit}
                 <input v-model.trim="bomEdit.note" placeholder="เช่น Delta แจ้งทางโทรศัพท์ รอเอกสาร"></label>
             </div>
             <div class="msg warn" style="margin:10px 0 0">
-              บรรทัดที่แก้มือจะถูกติดธงไว้ — ถ้านำเข้าไฟล์ SAP ของ P/N นี้อีกครั้ง
-              ระบบจะแทนที่ทั้ง P/N และบรรทัดนี้จะหายไป (จะเตือนก่อน)
+              แก้/เพิ่มบรรทัดลงรุ่นตั้งแต่ <b class="mono">{{ bomEdit.from }}</b> · บรรทัดที่แก้มือจะถูกติดธงไว้ —
+              ถ้านำเข้าไฟล์ที่วันที่มีผลตรงกับรุ่นนี้ ระบบจะแทนรุ่นนี้ทั้งรุ่นและบรรทัดนี้จะหายไป (จะเตือนก่อน)
             </div>
             <div class="row" style="margin-top:10px">
               <div class="grow"></div>
@@ -951,12 +994,12 @@ textarea{font:inherit}
           <div class="scroll" style="margin-top:10px" v-if="bomPns.length">
             <table>
               <thead><tr><th style="width:120px">P/N</th><th style="width:60px">REV</th>
-                <th style="width:110px">มีผลตั้งแต่</th><th style="width:90px">บรรทัด</th>
+                <th style="width:130px">วันที่มีผล (รุ่นล่าสุด)</th><th style="width:80px">จำนวนรุ่น</th><th style="width:100px">จำนวนบรรทัด</th>
                 <th style="width:110px">แพ็กกิ้ง</th><th style="width:130px">หน่วยไม่ยืนยัน</th>
                 <th style="width:80px"></th></tr></thead>
               <tbody><tr v-for="p in bomPns" :key="p.pn">
                 <td class="mono"><b>{{ p.pn }}</b></td><td class="mono">{{ p.rev }}</td>
-                <td class="mono">{{ p.valid_from }}</td><td class="mono">{{ p.lines }}</td>
+                <td class="mono">{{ p.valid_from }}</td><td class="mono">{{ p.nVer }}</td><td class="mono">{{ p.lines }}</td>
                 <td><span v-if="p.pack" class="tag ok">{{ p.pack }}</span>
                     <span v-else class="tag warn">ไม่มี</span></td>
                 <td><span v-if="p.unconfirmed" class="tag warn">{{ p.unconfirmed }}</span></td>
@@ -1484,8 +1527,16 @@ textarea{font:inherit}
               <div><div class="hint">รหัสที่มีของอยู่</div><div class="big">{{ balSum.codes }}</div></div>
               <div><div class="hint">ยอดติดลบ</div>
                 <div class="big" :class="balSum.negative?'bad':''">{{ balSum.negative }}</div></div>
-              <div v-if="balSum.unknown"><div class="hint">มีของแต่ไม่มีในทะเบียน</div>
-                <div class="big warn">{{ balSum.unknown }}</div></div>
+              <!-- ชี้เมาส์ (หรือกด Tab มาถึง) = bubble บอกว่าเป็นรหัสไหน (เจ้าของขอ 29 พ.ย. 2026) · รหัสพวกนี้ไม่มีหมวด จึงไม่ขึ้นในตารางรายรหัส -->
+              <div v-if="balSum.unknown" class="unk-wrap" tabindex="0"><div class="hint">มีของแต่ไม่มีในทะเบียน</div>
+                <div class="big warn">{{ balSum.unknown }}</div>
+                <div class="unk-pop"><b>รหัสที่ยังไม่มีในทะเบียน</b>
+                  <table><thead><tr><th>รหัส</th><th>ชื่อใน BOM</th><th class="r">คงเหลือ</th><th>เคลื่อนไหวล่าสุด</th><th></th></tr></thead>
+                    <tbody><tr v-for="u in balSum.unknownRows" :key="u.code">
+                      <td class="mono"><b>{{ u.code }}</b></td><td>{{ u.bomDesc || '—' }}</td><td class="mono r">{{ u.qty }}</td>
+                      <td class="mono">{{ u.last ? localDate(u.last) : '—' }}</td>
+                      <!-- ไปหน้าทะเบียน เปิดฟอร์มเพิ่มรหัสพร้อมรหัส · ชื่อ · หน่วยจาก BOM (เจ้าของขอ 29 พ.ย. 2026) -->
+                      <td><button class="btn primary" style="padding:2px 10px" :data-unk="u.code" @click="addUnknownMat(u)">ตั้งทะเบียน</button></td></tr></tbody></table></div></div>
               <div v-if="oddRows.length"><div class="hint">รายการที่ควรไปดู</div>
                 <div class="big warn">{{ oddRows.length }}</div></div>
             </div>
@@ -1549,6 +1600,7 @@ textarea{font:inherit}
           <div class="card">
             <div class="row" style="margin-bottom:8px">
               <h2 style="margin:0">ยอดคงคลัง</h2>
+              <button v-if="rtBack" class="btn primary noprint" style="margin-left:12px" @click="rtBackGo" data-rtback>← กลับไปกล่องคืนของ</button>
               <!-- ราย P/N = ค่าเริ่มต้น (เจ้าของสั่ง 18 พ.ย. 2026 — ที่นี่รับของเป็นของแต่ละ PO) · รายรหัสยังอยู่ (Bin Card ใช้) -->
               <div class="mrp-seg" style="margin-left:12px">
                 <button :aria-pressed="balView==='pn'" @click="balView='pn'">ราย P/N</button>
@@ -1558,9 +1610,10 @@ textarea{font:inherit}
               <input v-model.trim="balQ" class="noprint" style="width:260px;margin-left:12px" aria-label="ค้นหา"
                      :placeholder="balView==='pn' ? 'ค้นหา P/N · PO · รหัส' : 'ค้นหารหัสหรือชื่อ'">
               <div class="grow"></div>
-              <label v-if="balView==='code'" class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="balZero" style="width:16px;height:16px">
+              <!-- ติ๊กเดียวใช้ทั้งสองมุมมอง (เจ้าของขอ 1 ธ.ค. 2026 ให้ราย P/N โชว์ยอดศูนย์ได้ด้วย) · ราย P/N กฎอยู่ที่ pnLineShown -->
+              <label class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="balZero" style="width:16px;height:16px">
                 แสดงรายการที่ยอดเป็นศูนย์ด้วย</label>
-              <span v-if="balView==='code'" class="hint">เฉพาะเคมี · TERMINAL · SOLDER · แสดง {{ balShown.rows.length }} จาก {{ balShown.total }} รายการ</span>
+              <span v-if="balView==='code'" class="hint">เฉพาะเคมี · TERMINAL · SOLDER · TUBE · TAPE · แสดง {{ balShown.rows.length }} จาก {{ balShown.total }} รายการ</span>
               <template v-else>
                 <label class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="bpClosed" style="width:16px;height:16px">
                   รวม PO ที่ปิดแล้ว</label>
@@ -1674,14 +1727,14 @@ textarea{font:inherit}
                         </tbody>
                       </table>
                       <!-- ค้นด้วยรหัสอยู่ = โชว์แค่บรรทัดที่ตรง (stockPnFocus) · บอกว่าซ่อนไปกี่บรรทัด แทนปุ่มแสดงทุกรายการ -->
-                      <div v-if="bpFocus.hits.has(r.pn)" class="hint" style="margin-top:8px">แสดงเฉพาะรหัสที่ค้น {{ bpLinesOf(r).length }} จาก {{ r.nLeft }} รายการที่มีของ</div>
+                      <div v-if="bpFocus.hits.has(r.pn)" class="hint" style="margin-top:8px">แสดงเฉพาะรหัสที่ค้น {{ bpLinesOf(r).length }} จาก {{ bpLineTotal(r) }} {{ balZero || bpFull[r.pn] ? 'รายการ' : 'รายการที่มีของ' }}</div>
                       <button v-else class="btn" style="margin-top:8px;padding:2px 9px" @click="flip(bpFull, r.pn)">
                         {{ bpFull[r.pn] ? 'แสดงเฉพาะที่ยังมีของ' : 'แสดงทุกรายการตาม BOM (' + r.lines.length + ')' }}</button>
                     </div></td></tr>
                   </template>
                 </tbody>
               </table>
-              <p v-if="!bpShown.length" class="empty">ไม่มี P/N ที่ยังมีของใน PO ที่ยังไม่ปิด</p>
+              <p v-if="!bpShown.length" class="empty">{{ (balZero ? 'ไม่มี P/N ที่เคลื่อนไหว' : 'ไม่มี P/N ที่ยังมีของ') + (bpClosed ? '' : 'ใน PO ที่ยังไม่ปิด') }}</p>
             </div>
             <div v-else class="scroll">
               <table>
@@ -1705,7 +1758,7 @@ textarea{font:inherit}
                 </tr></tbody>
               </table>
               <p v-if="!balShown.rows.length" class="empty">
-                ยังไม่มียอดคงเหลือของเคมี · TERMINAL · SOLDER — หน้านี้แสดงเฉพาะหมวด CHEMICAL กับรายการที่ชื่อมีคำว่า TERMINAL หรือ SOLDER · หมวดอื่นที่รับเข้าด้วย PO ดูที่ "ราย P/N" · ของที่ยกยอดมา ปรับยอด คืนของ หรือของเสีย ไม่ขึ้นที่ราย P/N ให้ดูที่ "รายการที่ควรไปดู" หรือออก Bin Card
+                ยังไม่มียอดคงเหลือของเคมี · TERMINAL · SOLDER · TUBE · TAPE — หน้านี้แสดงเฉพาะหมวด CHEMICAL · TUBE · TAPE กับรายการที่ชื่อมีคำว่า TERMINAL หรือ SOLDER · หมวดอื่นที่รับเข้าด้วย PO ดูที่ "ราย P/N" · ของที่ยกยอดมา ปรับยอด คืนของ หรือของเสีย ไม่ขึ้นที่ราย P/N ให้ดูที่ "รายการที่ควรไปดู" หรือออก Bin Card
               </p>
             </div>
           </div>
@@ -1715,6 +1768,7 @@ textarea{font:inherit}
         <template v-else>
           <div class="card noprint">
             <div class="row">
+              <button v-if="cardBack" class="btn primary" @click="cardBackGo" data-cardback>← กลับไปกล่องจ่าย</button>
               <button class="btn" @click="closeCard">← กลับไปรายการ</button>
               <div class="grow"></div>
               <button class="btn" @click="printSheet">พิมพ์</button>
@@ -1746,7 +1800,8 @@ textarea{font:inherit}
             </div>
           </div>
 
-          <div class="card" v-if="cardLots.length">
+          <!-- รหัสหน้ารายรหัส (cardPool) ซ่อนล็อต · ต้องใช้ · Short · Over · หมายเหตุ ในการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กลุ่มนี้จ่ายข้าม PO ไม่ตามล็อต -->
+          <div class="card" v-if="cardLots.length && !cardPool">
             <h2><button class="fold-btn" @click="toggleFold('lots')" :aria-expanded="!fold.lots"><span class="fold-i">{{ fold.lots ? '▸' : '▾' }}</span>ล็อตที่ยังมีของ <span class="hint">({{ cardLots.length }})</span></button></h2>
             <table :class="{ 'fold-shut': fold.lots }"><thead><tr><th style="width:180px">ล็อต</th><th style="width:110px">คงเหลือ</th>
               <th style="width:130px">รับเข้าครั้งแรก</th><th></th></tr></thead>
@@ -1824,42 +1879,72 @@ textarea{font:inherit}
 
           <div class="card">
             <div class="row" style="margin-bottom:8px">
-              <h2 style="margin:0"><button class="fold-btn" @click="toggleFold('moves')" :aria-expanded="!fold.moves"><span class="fold-i">{{ fold.moves ? '▸' : '▾' }}</span>ความเคลื่อนไหว <span class="hint">({{ card.length }})</span></button></h2>
-              <span class="hint">ใหม่สุดอยู่บน · ช่อง "คงเหลือ" คือยอดสะสมถึงบรรทัดนั้น</span>
+              <h2 style="margin:0"><button class="fold-btn" @click="toggleFold('moves')" :aria-expanded="!fold.moves"><span class="fold-i">{{ fold.moves ? '▸' : '▾' }}</span>ความเคลื่อนไหว <span class="hint">({{ cardShown.length }})</span></button></h2>
+              <template v-if="cardPo"><span class="tag bad" data-cardpo>เฉพาะ PO {{ cardPo }}</span>
+                <button class="btn" style="padding:2px 10px" @click="cardPo = ''">ดูทุก PO</button></template>
+              <span v-else class="hint">ใหม่สุดอยู่บน · ช่อง "คงเหลือ" คือยอดสะสมถึงบรรทัดนั้น</span>
             </div>
             <div class="scroll" :class="{ 'fold-shut': fold.moves }">
               <table>
-                <thead><tr><th style="width:100px">วันที่</th><th style="width:85px">ประเภท</th>
-                  <th style="width:90px">เข้า/ออก</th><th style="width:95px">คงเหลือ</th>
-                  <th style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
-                  <th style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
-                  <th style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
-                  <th style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
-                  <th style="width:110px">เอกสาร</th><th style="width:100px">ผู้ทำ</th>
-                  <th>หมายเหตุ</th><th style="width:70px" class="noprint"></th></tr></thead>
-                <tbody><tr v-for="r in card" :key="r.id">
+                <thead><tr><th style="width:100px">วันที่</th><th v-if="!cardPool" style="width:85px">ประเภท</th>
+                  <th v-if="!cardPool" style="width:90px">เข้า/ออก</th>
+                  <!-- รหัสหน้ารายรหัส: แยกเข้า / ออกเป็นสองช่องแบบการ์ดกระดาษ ไม่มีช่องประเภท (เจ้าของสั่ง 29 พ.ย. 2026)
+                       รายการที่ไม่ใช่รับ / จ่ายธรรมดามีป้ายสั้นติดตัวเลข (moveTagOf) -->
+                  <th v-if="cardPool" style="width:150px">ยอดเข้า</th><th v-if="cardPool" style="width:150px">ยอดออก</th>
+                  <th style="width:95px">{{ cardPo ? 'คงเหลือ PO นี้' : 'คงเหลือ' }}</th>
+                  <th v-if="!cardPool" style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
+                  <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
+                  <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
+                  <th v-if="!cardPool" style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
+                  <th style="width:110px">เอกสาร</th><th v-if="!cardPool" style="width:100px">ผู้ทำ</th>
+                  <!-- สองช่องนี้ขึ้นเฉพาะแถวจ่ายออก ไม่โชว์ผู้รับ (เจ้าของเลือก 29 พ.ย. 2026)
+                       ผู้เบิก = หมายเหตุ "ผู้เบิก: X" (requesterOf) · ถ้าไม่มี แถวนั้นมาจากหน้าจ่ายออกหลัก ซึ่ง person คือผู้เบิก จึงลงช่องนี้
+                       ผู้จ่าย = person เฉพาะแถวที่รู้แน่ว่า person เป็นผู้จ่าย คือแถวที่มี "ผู้เบิก:" คู่กัน (ผู้ตรวจ #220 รอบ 3 ข้อ 1) -->
+                  <th v-if="cardPool" style="width:110px">ผู้เบิก</th><th v-if="cardPool" style="width:110px">ผู้จ่าย</th>
+                  <th v-if="!cardPool">หมายเหตุ</th><th style="width:140px" class="noprint"></th></tr></thead>
+                <tbody><tr v-for="r in cardShown" :key="r.id" :data-negrow="cardNegIds.has(r.id) ? '' : null"
+                    :class="{ 'neg-start': cardNegIds.has(r.id) }">
                   <td class="mono hint">{{ localDate(r.at) }}</td>
-                  <td><span class="tag">{{ r.kindLabel }}</span></td>
-                  <td class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
+                  <td v-if="!cardPool"><span class="tag">{{ r.kindLabel }}</span></td>
+                  <td v-if="!cardPool" class="mono"><b :style="r.moved<0?'color:var(--bad)':'color:var(--ok)'">
                     {{ r.moved > 0 ? '+' + r.moved : r.moved }}</b></td>
-                  <td class="mono"><b>{{ r.balance }}</b></td>
-                  <td class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
-                  <td class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
-                  <td class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
+                  <!-- ป้ายติดตัวเลข: ส่งคืน Delta · ยกยอดมา · ล้างเศษ · ปรับยอด (+ เหตุผล · นับได้ X) — รับเข้า / จ่ายออกธรรมดาไม่มีป้าย
+                       แทนช่องประเภท + หมายเหตุที่ซ่อน (ผู้ตรวจ #220 · เจ้าของสั่ง 29 พ.ย. 2026) -->
+                  <td v-if="cardPool" class="mono"><template v-if="r.moved >= 0"><b style="color:var(--ok)">{{ r.moved }}</b>
+                      <span v-if="moveTagOf(r)" class="tag" style="margin-left:6px">{{ moveTagOf(r).tag }}</span>
+                      <div v-if="moveTagOf(r) && moveTagOf(r).sub" class="hint" style="font-size:12px">{{ moveTagOf(r).sub }}</div></template>
+                    <span v-else class="hint">—</span></td>
+                  <td v-if="cardPool" class="mono"><template v-if="r.moved < 0"><b style="color:var(--bad)">{{ -r.moved }}</b>
+                      <span v-if="moveTagOf(r)" class="tag" style="margin-left:6px">{{ moveTagOf(r).tag }}</span>
+                      <div v-if="moveTagOf(r) && moveTagOf(r).sub" class="hint" style="font-size:12px">{{ moveTagOf(r).sub }}</div></template>
+                    <span v-else class="hint">—</span></td>
+                  <td class="mono"><b v-if="cardPo" :style="cardPoRun.get(String(r.id)) < 0 ? 'color:var(--bad)' : ''">{{ cardPoRun.get(String(r.id)) }}</b><b v-else>{{ r.balance }}</b>
+                    <div v-if="cardNegIds.has(r.id)" class="tag bad" style="margin-top:2px">จ่ายเกินรับ</div></td>
+                  <td v-if="!cardPool" class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
+                  <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
+                  <td v-if="!cardPool" class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
                   <!-- ล็อตที่ใช้หมดแล้วจะไม่อยู่ในตารางข้างบน แต่เป็นล็อตที่ลูกค้าถามถึงบ่อยที่สุด
                        จึงต้องกดตามรอยจากประวัติได้ด้วย -->
-                  <td class="mono"><a v-if="r.lot" href="#" @click.prevent="openTrace(r.lot)"
+                  <td v-if="!cardPool" class="mono"><a v-if="r.lot" href="#" @click.prevent="openTrace(r.lot)"
                        style="color:var(--brand)">{{ r.lot }}</a><span v-else>—</span>
                     <span v-if="r.lot_inferred" class="tag warn">เดา</span></td>
                   <td class="mono">{{ r.part_no || '—' }}</td>
                   <td class="mono">{{ r.doc_ref || '—' }}</td>
-                  <td>{{ r.person || '—' }}</td>
-                  <td class="hint">{{ noteCell(r) }}</td>
-                  <td class="noprint"><button class="btn" style="padding:2px 8px"
-                    @click="askVoid(r)">ยกเลิก</button></td>
+                  <td v-if="!cardPool">{{ r.person || '—' }}</td>
+                  <td v-if="cardPool">{{ (r.kind === 'issue' && (requesterOf(r) || r.person)) || '—' }}</td>
+                  <td v-if="cardPool">{{ (r.kind === 'issue' && requesterOf(r) && r.person) || '—' }}</td>
+                  <td v-if="!cardPool" class="hint">{{ noteCell(r) }}</td>
+                  <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด
+                       ยกเลิกอยู่หน้าเสมอ ให้เรียงตรงกันทุกแถว · ยกเลิกแดงอ่อน · แก้ไขฟ้าอ่อน ให้แยกออกจากกันชัด (เจ้าของสั่ง 29 พ.ย. 2026) -->
+                  <td class="noprint" style="white-space:nowrap">
+                    <button class="btn void-soft" style="padding:2px 8px"
+                    @click="askVoid(r)">ยกเลิก</button><button v-if="cardPool && r.kind === 'issue'" class="btn edit-soft"
+                      style="padding:2px 10px;margin-left:6px"
+                      :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button></td>
                 </tr></tbody>
               </table>
-              <p v-if="!card.length" class="empty">รหัสนี้ยังไม่มีความเคลื่อนไหว</p>
+              <!-- โหมดเฉพาะ PO กรองแล้วไม่เหลือแถว (เช่นยกเลิกหมดระหว่างดู) ต้องบอก ไม่ปล่อยตารางว่างเงียบ (ผู้ตรวจ #224 ข้อสังเกต 3) -->
+              <p v-if="!cardShown.length" class="empty" data-cardempty>{{ cardPo && card.length ? 'PO ' + cardPo + ' ไม่มีรายการของรหัสนี้แล้ว' : 'รหัสนี้ยังไม่มีความเคลื่อนไหว' }}</p>
             </div>
           </div>
 
@@ -2612,8 +2697,14 @@ textarea{font:inherit}
                     <td class="mono r">{{ mrpNum(Number(r.s.done_qty) || 0) }} <span v-if="r.s.qty > 0" class="hint">{{ r.s.unit }}</span></td>
                     <td class="mono r fol-key">{{ r.s.qty > 0 ? mrpNum(r.remain) : '—' }} <span v-if="r.s.qty > 0" class="hint">{{ r.s.unit }}</span>
                       <!-- ยอดค้างไม่เท่ากับยอดขาดที่ระบบคิดจากการรับเข้าเทียบสูตร = ป้าย ต่าง อย่างเดียว · ตัวเลขอยู่ในกล่องข้อความตอนชี้เมาส์ (เจ้าของสั่ง 26 พ.ย. 2026) -->
-                      <div v-if="fsCheck(r.s).same === false" style="font-weight:400"><span class="tag warn" style="cursor:help"
-                           :title="'ยอดที่ยังค้าง ' + mrpNum(r.remain) + ' แต่ระบบคิดจากการรับเข้าเทียบสูตรได้ ' + mrpNum(fsCheck(r.s).calc) + ' — ไปดูว่าของที่มาแล้วถูกรับเข้าคลังครบหรือยัง'">ต่าง</span></div></td>
+                      <!-- กดป้าย "ต่าง" = bubble บอกเหตุพร้อมตัวเลข (เจ้าของขอ 25 พ.ย. 2026) — ตรรกะอยู่ที่ shortDiffExplainer (master/follow.js)
+                           บอกเหตุไม่ได้ = ป้ายเดิมที่ชี้เมาส์แล้วขึ้นกล่องข้อความ -->
+                      <div v-if="fsCheck(r.s).same === false" style="font-weight:400"><button v-if="fsWhy(r.s).length" type="button" class="tag warn why-tag"
+                           title="กดดูว่าทำไมต่าง" @click.stop="fsWhyFlip(r.s.id, $event)">ต่าง</button><span v-else class="tag warn" style="cursor:help"
+                           :title="'ยอดที่ยังค้าง ' + mrpNum(r.remain) + ' แต่ระบบคิดจากการรับเข้าเทียบสูตรได้ ' + mrpNum(fsCheck(r.s).calc) + ' — ไปดูว่าของที่มาแล้วถูกรับเข้าคลังครบหรือยัง'">ต่าง</span></div>
+                      <div v-if="fsWhyId === r.s.id" class="why-pop" :style="fsWhyPos" @click.stop><b>ทำไมต่าง</b>
+                        <div>ยอดที่ยังค้าง <b>{{ mrpNum(r.remain) }}</b> แต่ระบบคิดจากการรับเข้าเทียบสูตรได้ <b>{{ mrpNum(fsCheck(r.s).calc) }}</b></div>
+                        <div v-for="(w, i) in fsWhy(r.s)" :key="i">· {{ w }}</div></div></td>
                     <td class="fol-act">
                       <!-- ช่องจำนวนทุกแถว (เจ้าของสั่ง 10 ต.ค. 2026) · เว้นว่าง = มาครบ · เรื่องที่ไม่ระบุจำนวนต้องใส่ เพราะรับเข้าคลังทุกครั้ง (26 พ.ย. 2026) -->
                       <input v-model="fsGot[r.s.id]" type="number" step="any" class="mono fol-qty"
@@ -2675,7 +2766,8 @@ textarea{font:inherit}
               กด <b>เอากลับ</b> = ยกเลิกรายการรับเข้านั้นให้ด้วย<br>
               แถวที่ไม่ได้บอกจำนวน (ช่องขึ้นว่า "จำนวน") ต้องใส่จำนวนที่มาก่อนกด<br>
               ป้าย <b>ต่าง</b> ใต้ <b>ยอดที่ยังค้าง</b> = ยอดขาดที่<b>ระบบคิดได้</b>จากการรับเข้าเทียบสูตรตอนนี้ ไม่เท่ากับยอดที่ยังค้าง
-              — ชี้เมาส์ที่ป้ายเพื่อดูทั้งสองยอด แล้วไปดูว่าของที่มาแล้วถูกรับเข้าคลังครบหรือยัง · เท่ากันไม่ขึ้นป้าย</p>
+              — <b>กดที่ป้าย</b> เพื่อดูทั้งสองยอดพร้อมเหตุว่าทำไมต่าง (สูตรเปลี่ยนหลังตั้งเรื่อง · จำนวนสั่งเปลี่ยน · รับเข้าไม่ตรงกับที่กด "มาแล้ว" · ยอดมาจากไฟล์ Delta · คู่ PO+รหัสนี้มีอีกเรื่อง) ·
+              แถวที่บอกเหตุไม่ได้ ชี้เมาส์ที่ป้ายจะเห็นทั้งสองยอด แล้วไปดูว่าของที่มาแล้วถูกรับเข้าคลังครบหรือยัง · เท่ากันไม่ขึ้นป้าย</p>
             <p><b>ยกเลิกแล้ว</b> / <b>ไม่ติดตามแล้ว</b> = เรื่องที่กด "ยกเลิกเรื่อง" / "ไม่ติดตาม" แยกกันคนละปุ่ม · ไม่ลบทิ้ง ·
               ไม่ขึ้นในปุ่ม "ต้องตั้งเรื่อง" จนกว่ายอดขาดจะมากกว่า <b>ยอดค้าง</b> ตอนกด ·
               กดกลับมาติดตามหรือตั้งเรื่องใหม่แล้ว = ขึ้นตามปกติ · นำเข้าไฟล์ Delta ซ้ำด้วยยอดเท่าเดิมไม่สร้างใหม่</p>
@@ -3804,8 +3896,16 @@ textarea{font:inherit}
             <b>รายการนี้เป็นคู่ทดแทน short</b> — คู่กับ{{ voidPairs[0].kind === 'receive' ? 'รับเข้า' : 'ส่งคืน' }}
             <b class="mono">{{ voidPairs[0].qty }}</b> ของ PO <b class="mono">{{ voidPairs[0].doc_ref }}</b><br>
             <span class="hint">ยกเลิกแล้วระบบจะยกเลิก<b>อีกใบที่คู่กันไปด้วย</b> คงคลังจึงไม่ขยับ
-              — ถ้ายกเลิกใบเดียว ของ {{ voidPairs[0].qty }} หน่วยจะงอกหรือหายจากคลังโดยไม่มีอะไรฟ้อง
-              · ถ้าต้องการเปิดเรื่อง over / short กลับมาด้วย ให้กดปุ่ม <b>เอากลับ</b> ที่หน้า over หรือ short แทน</span>
+              — ถ้ายกเลิกใบเดียว ของ {{ voidPairs[0].qty }} หน่วยจะงอกหรือหายจากคลังโดยไม่มีอะไรฟ้อง</span>
+          </div>
+          <!-- เรื่อง over / short ที่ผูกรายการนี้ไว้ถอยตาม (เจ้าของเลือกแบบ ก · 2 ธ.ค. 2026) · หลักฐาน = ตั้งไว้ · ยอดก่อน → หลัง · ยังค้าง -->
+          <div class="msg warn" v-if="voidStories.length" style="margin:12px 0 0">
+            <b>เรื่องที่ผูกกับรายการนี้จะกลับมาค้าง</b>
+            <div v-for="x in voidStories" :key="x.after.id" class="hint" style="margin-top:4px">
+              {{ x.after.kind }} · PO <b class="mono">{{ x.after.po }}</b> · <span class="mono">{{ x.after.code }}</span> —
+              ตั้งไว้ <span class="mono">{{ mrpNum(x.after.qty) }}</span> ·
+              {{ x.after.kind === 'over' ? 'คืนแล้ว' : 'มาแล้ว' }} <b class="mono">{{ mrpNum(x.before.done_qty) }} → {{ mrpNum(x.after.done_qty) }}</b> ·
+              ยังค้าง <b class="mono">{{ mrpNum(remainOf(x.after)) }}</b> {{ x.after.unit }}</div>
           </div>
           <div class="msg warn" v-if="voidAfterAdjust" style="margin:12px 0 0">
             <b>รายการนี้อยู่ก่อนการปรับยอดวันที่ {{ localDate(voidAfterAdjust.at) }}</b><br>
@@ -3878,7 +3978,41 @@ textarea{font:inherit}
             <div class="grow"></div>
             <button class="btn" @click="bpIss.open=false">ไม่จ่ายแล้ว</button>
             <button class="btn primary" @click="bpIssSave"
-                    :disabled="!bpIssChk || !bpIssChk.ok || !bpIss.person || !bpIss.requester || !bpIss.date">บันทึกจ่ายออก</button>
+                    :disabled="!bpIssChk || !bpIssChk.ok || !bpIss.person || !bpIss.requester || !bpIss.date || bpIss.busy">บันทึกจ่ายออก</button>
+          </div>
+        </div>
+      </div>
+      <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — ไม่บล็อก ตามกฎกล่องจ่ายหน้ารายรหัส · ตัวเลขอยู่ที่ codeFixCheck -->
+      <div class="modal" v-if="cdFix.open && cdFixSrc" @click.self="cdFix.open=false">
+        <div class="modal-box" style="width:min(640px,100%)" role="dialog" aria-modal="true">
+          <h2>แก้รายการจ่าย</h2>
+          <table><tbody>
+            <tr><td class="hint" style="width:150px">วัตถุดิบ</td><td><span class="mono"><b>{{ cardCode }}</b></span> {{ cardMat ? cardMat.description : '' }}</td></tr>
+            <tr><td class="hint">วันที่จ่าย</td><td class="mono">{{ localDate(cdFixSrc.at) }}</td></tr>
+            <tr><td class="hint">PO · P/N</td><td class="mono">{{ cdFixSrc.doc_ref || 'ไม่ใส่ PO' }} · {{ cdFixSrc.part_no || 'ไม่รู้ P/N' }}</td></tr>
+            <tr><td class="hint">ผู้จ่าย</td><td>{{ cdFixSrc.person || '—' }} <span class="hint" v-if="cdFixSrc.note">· {{ cdFixSrc.note }}</span></td></tr>
+            <tr><td class="hint"><b>จ่ายไป</b></td><td class="mono"><b style="font-size:20px">{{ mrpNum(cdFixSrc.qty) }}</b> {{ cardMat ? cardMat.unit : '' }}</td></tr>
+          </tbody></table>
+          <div class="row" style="margin-top:12px">
+            <label class="f" style="width:190px">จำนวนที่ถูกต้อง
+              <input v-model.number="cdFix.qty" type="number" step="any" min="0" class="mono" data-cdfix-qty></label>
+            <span class="hint" style="align-self:flex-end;margin-bottom:8px">ใส่ 0 ถ้ารายการนี้ไม่ควรมีเลย (คีย์ซ้ำ)</span>
+          </div>
+          <div class="msg bad" v-if="cdFixChk && cdFixChk.same" style="margin:10px 0 0">เท่าเดิม — ไม่มีอะไรให้แก้ถ้ายอดนี้ถูกแล้ว</div>
+          <div class="msg bad" v-else-if="cdFixChk && cdFixChk.qty !== null && cdFixChk.qty < 0" style="margin:10px 0 0">จำนวนติดลบไม่ได้</div>
+          <div class="msg" v-else-if="cdFixChk && cdFixChk.ok" style="margin:10px 0 0" :class="cdFixChk.totalAfter < 0 ? 'warn' : 'ok'" data-cdfix-after>
+            คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b> {{ cardMat ? cardMat.unit : '' }}</div>
+          <div class="row" style="margin-top:12px">
+            <label class="f grow">เหตุผลที่แก้<input v-model="cdFix.reason" data-cdfix-why></label>
+            <label class="f" style="width:180px">ชื่อผู้แก้<input v-model.trim="cdFix.by" data-cdfix-by></label>
+          </div>
+          <p class="hint" v-if="cdFix.reason && cdFixWhy" style="color:var(--bad);margin:6px 0 0">{{ cdFixWhy }}</p>
+          <p class="hint" style="margin:8px 0 0">รายการเดิมจะถูกยกเลิก (ยังอยู่ใน Log แบบขีดฆ่า) แล้วบันทึกจำนวนใหม่แทน วันที่ · PO · ผู้จ่าย · หมายเหตุ เหมือนเดิม</p>
+          <div class="row" style="margin-top:12px">
+            <div class="grow"></div>
+            <button class="btn" @click="cdFix.open=false">ไม่แก้แล้ว</button>
+            <button class="btn primary" @click="cdFixSave" data-cdfix-save
+                    :disabled="!cdFixChk || !cdFixChk.ok || !cdFix.by || !!cdFixWhy || cdFix.busy">บันทึกการแก้</button>
           </div>
         </div>
       </div>
@@ -3968,7 +4102,7 @@ textarea{font:inherit}
             <div class="grow"></div>
             <button class="btn" @click="bpFix.open=false">ไม่แก้แล้ว</button>
             <button class="btn primary" @click="bpFixSave"
-                    :disabled="!bpFixChk || !bpFixChk.ok || !bpFix.by || !!bpFixWhy">บันทึกการแก้</button>
+                    :disabled="!bpFixChk || !bpFixChk.ok || !bpFix.by || !!bpFixWhy || bpFix.busy">บันทึกการแก้</button>
           </div>
         </div>
       </div>
@@ -3989,12 +4123,6 @@ textarea{font:inherit}
               <span class="mono" style="font-size:36px;font-weight:700;line-height:1.15"
                     :style="ciIssTotal < 0 ? 'color:var(--bad)' : ''" data-ciiss-total>{{ mrpNum(ciIssTotal) }}</span>
               <span class="hint" style="font-size:16px;margin-left:6px">{{ unitOf(ciIss.code) }}</span>
-              <!-- ของเกิน BOM ที่ต้องเก็บไว้คืน Delta — จ่ายไม่คุม BOM จึงหยิบของเกินไปใช้ได้ (เจ้าของสั่ง 28 พ.ย. 2026) · codeReturnHold -->
-              <div style="font-size:15px;margin-top:4px" data-ciiss-hold>ต้องเก็บไว้คืน Delta
-                <b class="mono" style="margin-left:4px" :style="ciIssHold.total > 0 ? 'color:var(--warn)' : ''">{{ mrpNum(ciIssHold.total) }}</b></div>
-              <div style="font-size:15px">จ่ายได้โดยไม่กินของคืน
-                <b class="mono" style="margin-left:4px">{{ mrpNum(Math.max(0, ciIssTotal - ciIssHold.total)) }}</b></div>
-              <div v-if="ciIssHold.unknown" class="hint" style="font-size:12px">มี {{ ciIssHold.unknown }} PO ที่คิดของเกินไม่ได้ (ไม่รู้ P/N / จำนวนสั่ง / ไม่อยู่ในสูตร) — ไม่นับ</div>
             </div>
           </div>
           <!-- บันทึกแล้วกล่องไม่ปิด จ่ายต่อ PO อื่นได้ (เจ้าของสั่ง 28 พ.ย. 2026) — โชว์ที่บันทึกไปในรอบนี้ -->
@@ -4011,13 +4139,13 @@ textarea{font:inherit}
           </div>
           <!-- P/N → PO แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026) · กลุ่มมาจาก codePnGroups -->
           <table class="mrp" style="margin-top:0"><thead><tr><th style="width:30px"></th><th>P/N · PO</th><th>PO Date</th>
-            <th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">เกิน BOM รอคืน</th><th class="r">คงเหลือ</th></tr></thead>
+            <th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th></tr></thead>
             <tbody>
               <template v-for="g in ciIssGroups" :key="'g' + g.pn">
                 <tr class="mrp-po" style="cursor:pointer" @click="ciFold[g.pn] = !ciFold[g.pn]" :aria-expanded="!!ciFold[g.pn]" :data-ciiss-pn="g.pn">
                   <td><span class="fold-i">{{ ciFold[g.pn] ? '▾' : '▸' }}</span></td>
                   <td class="mono"><b>{{ g.pn || 'ไม่รู้ P/N' }}</b> <span class="hint">{{ g.pos.length }} ใบ</span></td>
-                  <td class="mono hint">{{ g.date || '—' }}</td><td></td><td></td><td></td>
+                  <td class="mono hint">{{ g.date || '—' }}</td><td></td><td></td>
                   <td class="mono r"><b>{{ mrpNum(g.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
                 <template v-if="ciFold[g.pn]">
                   <tr v-for="p in g.pos" :key="p.po" style="cursor:pointer" @click="ciIss.po = p.po" :data-ciiss-po="p.po"
@@ -4027,11 +4155,12 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono r">{{ mrpNum(p.recv) }}</td>
                     <td class="mono r">{{ mrpNum(p.issued) }}<div v-if="p.sendback" class="bp-sb">ส่งคืน Delta {{ mrpNum(p.sendback) }}</div></td>
-                    <td class="mono r" :style="ciHoldOf(p.po) > 0 ? 'color:var(--warn);font-weight:600' : ''">{{ ciHoldOf(p.po) > 0 ? mrpNum(ciHoldOf(p.po)) : '—' }}</td>
-                    <td class="mono r"><b :style="p.bal < 0 ? 'color:var(--bad)' : ''">{{ mrpNum(p.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
+                    <!-- ยอดติดลบกดได้ → การ์ดเฉพาะ PO นี้ ไฮไลต์ใบที่ทำให้ติดลบ · มีปุ่มกลับมากล่องนี้ (เจ้าของสั่ง 30 พ.ย. 2026) -->
+                    <td class="mono r"><button v-if="p.bal < 0" class="bp-lnk" :data-cineg="p.po" @click.stop="ciNegOpen(p.po)"
+                        title="กดเพื่อดูรายการที่ทำให้ติดลบ">{{ mrpNum(p.bal) }}</button><b v-else>{{ mrpNum(p.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
                 </template>
               </template>
-              <tr v-if="!ciIssPos.length"><td colspan="7" class="hint">{{ ciIss.all ? 'ไม่มี PO ไหนเคยรับรหัสนี้' : 'ไม่มี PO ไหนที่ยังมีของรหัสนี้ — ติ๊ก "แสดง PO ที่ของหมดแล้วด้วย" เพื่อเลือกใบที่ของหมดแล้ว' }}</td></tr>
+              <tr v-if="!ciIssPos.length"><td colspan="6" class="hint">{{ ciIss.all ? 'ไม่มี PO ไหนเคยรับรหัสนี้' : 'ไม่มี PO ไหนที่ยังมีของรหัสนี้ — ติ๊ก "แสดง PO ที่ของหมดแล้วด้วย" เพื่อเลือกใบที่ของหมดแล้ว' }}</td></tr>
             </tbody></table>
           <template v-if="ciIssRow">
             <p style="margin:14px 0 4px"><b>2. กรอกการจ่าย</b>
@@ -4044,20 +4173,17 @@ textarea{font:inherit}
               <label class="f" style="width:150px">จำนวนที่จ่าย ({{ unitOf(ciIss.code) || 'หน่วย' }})
                 <input v-model.number="ciIss.qty" type="number" step="any" min="0" class="mono" data-ciiss-qty></label>
             </div>
-            <p class="hint" style="margin:4px 0 0">จ่ายเป็นขวดให้ใส่ {{ unitOf(ciIss.code) || 'จำนวน' }} ตามที่ประมาณ · เกินคงเหลือ PO นี้ได้ ระบบตัดส่วนที่เกินจาก PO อื่นให้ ใบเก่าก่อน</p>
+            <p class="hint" style="margin:4px 0 0">ใส่ {{ unitOf(ciIss.code) || 'จำนวน' }} ตามที่ประมาณ (เคมีจ่ายเป็นขวด) · เกินคงเหลือ PO นี้ได้ ระบบตัดส่วนที่เกินจาก PO อื่นให้ ใบเก่าก่อน</p>
             <!-- ไม่บล็อก (A4 ข้อยกเว้น) — โชว์ว่าจะตัดจาก PO ไหนเท่าไหร่ก่อนกด (fifoSplit · เจ้าของเลือกแบบ ก) + ยอดรวมหลังจ่าย
                  เหลืองเมื่อของทุก PO ไม่พอ (ใบที่เลือกจะติดลบ) หรือเกินยอดคงคลังรวม -->
-            <div class="msg" v-if="ciIssChk.ok" :class="ciIssShort > 0 || ciIssChk.overTotal || ciIssChk.holdShort > 0 ? 'warn' : 'ok'" style="margin:10px 0 0" data-ciiss-after>
+            <div class="msg" v-if="ciIssChk.ok" :class="ciIssShort > 0 || ciIssChk.overTotal ? 'warn' : 'ok'" style="margin:10px 0 0" data-ciiss-after>
               <div v-if="ciIssSplit.length > 1">เกินคงเหลือของ PO {{ ciIssRow.po }} ({{ mrpNum(ciIssRow.bal) }}) — ระบบตัดส่วนที่เกินจาก PO อื่นที่ยังมีของ ใบเก่าก่อน:</div>
               <div v-else>จะตัดจาก</div>
               <div v-for="s in ciIssSplit" :key="s.po" class="mono" style="padding-left:12px" data-ciiss-split>
                 PO {{ s.po }} · P/N {{ s.pn || 'ไม่รู้ P/N' }} · <b>{{ mrpNum(s.qty) }}</b> {{ unitOf(ciIss.code) }}</div>
               <div>คงคลังรวม {{ mrpNum(ciIssTotal) }} − {{ mrpNum(ciIssChk.qty) }} = <b>{{ mrpNum(ciIssChk.totalAfter) }}</b></div>
               <div v-if="ciIssShort > 0">ของทุก PO รวมกันไม่พอ — ส่วนที่ขาด {{ mrpNum(ciIssShort) }} ลงที่ PO {{ ciIssRow.po }} (PO นี้จะติดลบ) · ตรวจก่อนว่าคีย์รับเข้าของที่มาแล้วครบหรือยัง</div>
-              <div v-else-if="ciIssChk.overTotal">เกินยอดคงคลังรวม — บันทึกได้ แต่ตรวจก่อนว่าคีย์รับเข้าของที่มาแล้วครบหรือยัง</div>
-              <div v-if="ciIssChk.holdShort > 0" data-ciiss-holdwarn><b>กินของที่ต้องคืน Delta</b> — จ่ายแล้วเหลือ {{ mrpNum(ciIssChk.totalAfter) }}
-                น้อยกว่าที่ต้องเก็บไว้คืน {{ mrpNum(ciIssHold.total) }} · ของคืนจะขาด {{ mrpNum(ciIssChk.holdShort) }}
-                · ตรวจก่อนว่าเบิกเกินจริงไหม (จ่ายได้โดยไม่กินของคืนอีก {{ mrpNum(ciIssChk.free) }})</div></div>
+              <div v-else-if="ciIssChk.overTotal">เกินยอดคงคลังรวม — บันทึกได้ แต่ตรวจก่อนว่าคีย์รับเข้าของที่มาแล้วครบหรือยัง</div></div>
           </template>
           <p v-else-if="ciIss.po" class="msg bad" style="margin:10px 0 0">PO {{ ciIss.po }} ไม่มีของรหัสนี้เหลือแล้ว (อาจมีเครื่องอื่นจ่ายไป) — เลือก PO อื่น</p>
           <div class="row" style="margin-top:12px">
@@ -4120,7 +4246,8 @@ textarea{font:inherit}
             <div><span class="hint">ยอดที่ตั้งเรื่อง</span><b class="mono">{{ mrpNum(rt.row.qty) }}</b></div>
             <div><span class="hint">ยอดที่คืนแล้ว</span><b class="mono">{{ mrpNum(Number(rt.row.done_qty) || 0) }}</b></div>
             <div class="key"><span class="hint">ยอดที่ยังค้าง (คืนได้ไม่เกินนี้)</span><b class="mono">{{ mrpNum(rtRemain) }} <span class="hint">{{ rt.row.unit }}</span></b></div>
-            <div><span class="hint">คงคลังตอนนี้ (ทุก PO)</span><b class="mono">{{ mrpNum(rtBook) }}</b></div>
+            <!-- กดได้ → หน้ายอดคงคลังค้นรหัสนี้ให้ (เจ้าของขอ 2 ธ.ค. 2026) · rtGoStock -->
+            <button type="button" class="rt-go" data-rtgo @click="rtGoStock"><span class="hint">คงคลังตอนนี้ (ทุก PO) ›</span><b class="mono">{{ mrpNum(rtBook) }}</b></button>
           </div>
           <div class="mrp-seg fol-seg rt-seg" role="group" aria-label="แบบการคืน">
             <button type="button" :aria-pressed="rt.mode === 1" @click="rt.mode = 1">1 · คืน Delta<small>ส่งของกลับไปให้ Delta</small></button>
