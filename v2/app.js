@@ -37,7 +37,7 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, fixSweepAt, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
@@ -2090,10 +2090,9 @@ createApp({
       entries.value.push(...add);
       let crumbs = [], crumbErr = '';   // ยกเลิกล้างเศษคู่ไปแล้ว → ถ้ายังเหลือเศษจริงล้างใหม่ · รายการไม่ใส่ PO ไม่มีเศษ PO ให้ล้าง
       if (po) try {
-        // ไม่เก่ากว่าใบจ่ายใบล่าสุด — แก้แถวเก่าแล้วล้างเศษ ณ วันใบเก่า จะผูกคู่กับใบที่ใหม่กว่าไม่ได้ (ผู้ตรวจ #206)
-        const at = fixSweepAt(entries.value, entity.value, po, src.material_code, src.at);
+        // วันของใบที่แก้ — fracSweep ยกขึ้นเป็นเวลาใบจ่ายใบล่าสุดเองถ้าเก่ากว่า (ผู้ตรวจ #206 · พื้นเวลาของ #202)
         crumbs = fracSweep(entries.value, entity.value, po, [src.material_code], fracTolAt,
-                           { person: by, device: device.value, at, part_no: src.part_no });
+                           { person: by, device: device.value, at: src.at, part_no: src.part_no });
         if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
       } catch (err) { crumbs = []; crumbErr = err.message; }
       db.announce('entries');
@@ -2148,10 +2147,9 @@ createApp({
         if (add) entries.value.push(add);
         for (const s of st) await fsPut(s);
         let crumbs = [], crumbErr = '';   // ยอดรับเปลี่ยน → คงเหลือ PO อาจเหลือเศษใหม่ ล้างแบบเดียวกับ replaceIssue
-        if (po) try {
-          const at = fixSweepAt(entries.value, entity.value, po, src.material_code, src.at);
+        if (po) try {   // fracSweep ยกวันขึ้นเป็นเวลาใบจ่ายใบล่าสุดเองถ้าเก่ากว่า (#202)
           crumbs = fracSweep(entries.value, entity.value, po, [src.material_code], fracTolAt,
-                             { person: by, device: device.value, at, part_no: src.part_no });
+                             { person: by, device: device.value, at: src.at, part_no: src.part_no });
           if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
         } catch (err) { crumbs = []; crumbErr = err.message; }
         db.announce('entries');
