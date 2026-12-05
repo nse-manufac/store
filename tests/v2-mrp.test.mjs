@@ -1288,5 +1288,20 @@ console.log('\n=== แก้ยอดรายการรับเข้า (�
      && /v-else-if="rvFixChk && rvFixChk\.low"[^>]*data-rvfix-low>\s*รับน้อยกว่าที่จ่ายไปแล้ว/.test(htmlR));
 }
 
+console.log('=== หน้ายอดคงคลัง ราย P/N: กางทั้งหมด / พับทั้งหมด (เจ้าของสั่ง 5 ธ.ค. 2026) ===');
+{
+  const appF = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlF = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('กางทั้งหมด = กาง P/N ทุกแถวที่โชว์อยู่ (bpShown)', /const bpOpenAll = \(\) => \{ for \(const r of bpShown\.value\) bpOpen\[r\.pn\] = true; \};/.test(appF));
+  ok('พับทั้งหมด = พับทุกชั้น P/N · รหัส · PO และล้าง bpAuto',
+     /const bpCloseAll = \(\) => \{ for \(const o of \[bpOpen, bpCode, bpLine\]\) for \(const k of Object\.keys\(o\)\) o\[k\] = false; bpAuto = \[\]; \};/.test(appF));
+  ok('ส่งสองตัวออกจาก setup()', /flip, bpOpenAll, bpCloseAll,/.test(appF));
+  // ปุ่มอยู่ในฝั่งราย P/N (template v-else ของ balView) ไม่ขึ้นตอนดูรายรหัส
+  const seg = htmlF.slice(htmlF.indexOf(`<span v-if="balView==='code'"`), htmlF.indexOf('<!-- เศษค้างของเก่าส่วนใหญ่อยู่ใน PO ที่ซ่อนไว้'));
+  ok('ปุ่มกางทั้งหมด / พับทั้งหมด อยู่ในหัวตารางราย P/N (ไม่ขึ้นตอนดูรายรหัส)',
+     seg.includes('<template v-else>') && seg.includes('@click="bpOpenAll" data-bp-openall>กางทั้งหมด</button>')
+     && seg.includes('@click="bpCloseAll" data-bp-closeall>พับทั้งหมด</button>'));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
