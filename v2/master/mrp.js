@@ -498,7 +498,7 @@ export function openPoKeep(rows) {
  *   nLeft / nNeg = จำนวนบรรทัดที่ live / neg · empty = ไม่มีบรรทัด live เลย
  *   PO ที่ไม่รู้ P/N (ยังไม่นำเข้าไฟล์ PO) รวมไว้ใต้ pn = ''
  * ⚠️ ยอดของแต่ละใบมาจาก poStocks ตัวเดียว — ห้ามคิดใหม่ในนี้ ไม่งั้นหน้าจ่ายออกกับหน้านี้บอกคนละเลข
- *   skip(code) = true → ไม่ขึ้นหน้านี้เลย ทั้งในสูตรและนอกสูตร (รายการหน้ารายรหัส · isPoolItem · เจ้าของสั่ง 28 พ.ย. 2026)
+ *   skip(code) = true → ไม่ขึ้นหน้านี้เลย ทั้งในสูตรและนอกสูตร (เดิมใช้ซ่อนรายการหน้ารายรหัส · เลิกส่งแล้ว 3 ธ.ค. 2026)
  */
 export function stockPnRows(stocks, { headerOf, bomRowsOf, catOf = () => '', keepPo = null, skip = null } = {}) {
   const catRank = c => { const i = CATEGORIES.indexOf(txt(catOf(c)).toUpperCase()); return i < 0 ? CATEGORIES.length : i; };
@@ -695,7 +695,7 @@ export function poOverRows(list, p, dayOf = e => String(e.at || '').slice(0, 10)
  * PO ของรหัสหนึ่ง — ให้กล่องจ่ายออกจากหน้ายอดคงคลัง "รายรหัส" เลือก PO (เจ้าของสั่ง 28 พ.ย. 2026)
  *   stocks = poStocks(entries, entity) · headerOf = poHeaderIndex(posVisible) ให้ PO Date กับ P/N ของใบ
  *   ปกติเฉพาะใบที่คงเหลือ > 0 · all = true รวมใบที่ของหมด / ติดลบด้วย (ใบที่เคยมีความเคลื่อนไหวของรหัสนี้)
- *     — หน้านี้จ่ายเกินคงเหลือ PO ได้ (จ่ายตามประมาณ · A4 ข้อยกเว้น) ใบที่ของหมดแล้วจึงยังต้องเลือกได้
+ *     — ไว้ดูใบที่ของหมด / ติดลบ (กดยอดติดลบไปการ์ด) · จ่ายจากใบพวกนี้ไม่ได้ (poIssueCheck · เลิกข้อยกเว้น 3 ธ.ค. 2026)
  *   ไม่กรองใบที่ปิดแล้ว — เคมีใช้รวมกันข้ามใบ ของค้างในใบเก่าได้
  *   เรียง PO Date เก่าก่อน (ของเก่าออกก่อน) · ไม่รู้วันที่ไว้ท้าย
  *   ยอดของใบมาจาก poStocks ตัวเดียวกับหน้าราย P/N และหน้าจ่ายออก — ห้ามคิดใหม่ในนี้
@@ -734,56 +734,19 @@ export function codePnGroups(rows) {
 }
 
 /**
- * ตัวเลขของกล่องจ่ายหน้ารายรหัส (เจ้าของสั่ง 28 พ.ย. 2026) — จ่ายตามประมาณ (เคมีเป็นขวด ยังไม่รู้ว่าขวดละกี่ KG · TUBE / TAPE / TERMINAL / SOLDER ใช้กฎเดียวกัน)
- *   จึง **ไม่บล็อก** จ่ายเกินคงเหลือ PO / เกินยอดคงคลังรวม (ข้อยกเว้นของ A4) และไม่คุม BOM — เตือนอย่างเดียว ให้เห็นยอดรวมไว้คุมของจริง
- *   total = ยอดคงคลังรวมของรหัส (balances) · qty = จำนวนที่จะจ่าย · ส่วนที่เกินคงเหลือ PO แบ่งไปใบอื่นที่ fifoSplit
- * คืน { qty, totalAfter, overTotal, ok } · ok = qty > 0 อย่างเดียว
- *   (เดิมมีคำเตือนกินของที่ต้องคืน Delta — เจ้าของสั่งเอาออก 28 พ.ย. 2026 เพราะไม่ไล่ over ของกลุ่มนี้แล้ว)
+ * แถว byPo ของ PO × รหัส จาก stockPnRows — กล่องจ่ายหน้ารายรหัสกับปุ่มแก้ไขบนการ์ดใช้กฎเดียวกับหน้าราย P/N (poIssueCheck / poFixCheck)
+ *   เจ้าของสั่ง 3 ธ.ค. 2026: Delta ตรวจแล้วไม่ยอมให้หน้ารายรหัสจ่ายเกิน BOM / ไม่มีเรื่อง short over → เลิกข้อยกเว้นของ 28 พ.ย.
+ *   rows = stockPnRows ที่ไม่กรอง PO ปิด (keepPo = null) · คืน { po, need, recv, sendback, issued, bal, ... } หรือ null
+ *   ⚠️ ไม่คิดยอดเอง — ตัวเลขต้องตรงกับแถวในหน้าราย P/N ทุกตัว
  */
-export function codeIssueCheck(total, qty) {
-  const q = round5(Number(qty) || 0), tot = round5(Number(total) || 0);
-  return { qty: q, totalAfter: round5(tot - q), overTotal: q > tot, ok: q > 0 };
-}
-
-/**
- * แก้รายการจ่ายของรหัสหน้ารายรหัสจากการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กฎเดียวกับกล่องจ่ายหน้ารายรหัส (A4 ข้อยกเว้น)
- *   ไม่บล็อกเกินคงเหลือ PO / ยอดรวม ไม่คุม BOM · บอกยอดคงคลังรวมก่อน → หลังแก้ ให้คุมของจริง
- *   total = ยอดคงคลังรวมของรหัส · oldQty = จำนวนเดิม · newQty = จำนวนที่ถูก (0 = ยกเลิกอย่างเดียว)
- *   ok เมื่อใส่ตัวเลข ≥ 0 และไม่เท่าเดิม
- */
-export function codeFixCheck(total, oldQty, newQty) {
-  const old = round5(Number(oldQty) || 0), tot = round5(Number(total) || 0);
-  const blank = newQty === '' || newQty == null || !isFinite(Number(newQty));
-  const q = blank ? null : round5(Number(newQty));
-  return { qty: q, old, same: q !== null && q === old,
-           totalAfter: q === null ? null : round5(tot + old - q),
-           ok: q !== null && q >= 0 && q !== old };
-}
-
-/**
- * แบ่งยอดจ่ายของหน้ารายรหัสลงหลาย PO — ตัดจาก PO ที่เลือกก่อน ที่เกินตัดจาก PO อื่นที่ยังมีของ ใบเก่าก่อน (เจ้าของเลือกแบบ ก 28 พ.ย. 2026)
- *   เคมีจ่ายตามประมาณและข้าม PO — ถ้าลงใบที่เลือกใบเดียว ใบนั้นติดลบแน่ หน้าราย P/N ขึ้นแดง / ปุ่มแก้ไข ทั้งที่จ่ายถูก
- *   rows = codePoRows (เฉพาะใบที่ยังมีของ เรียงเก่าก่อน) · sel = ใบที่เลือก ({ po, pn, bal } อาจเป็นใบที่ของหมดแล้ว) · qty = ยอดที่จ่าย
- *   ของทั้งคลัง (ที่อ้าง PO) ไม่พอ → ส่วนที่เหลือลงใบที่เลือก ใบนั้นติดลบ = สัญญาณจริงว่าลืมคีย์รับเข้า / ประมาณเกิน
- * คืน [{ po, pn, qty }] ใบที่เลือกอยู่แถวแรกเสมอเมื่อมีส่วนของมัน · ไม่มีอะไรให้ตัด / qty ≤ 0 = []
- */
-export function fifoSplit(rows, sel, qty) {
-  let left = round5(Number(qty) || 0);
-  const out = [];
-  if (!(left > 0) || !sel || !txt(sel.po)) return out;
-  const take = (r, q) => {
-    const hit = out.find(x => x.po === r.po);
-    if (hit) hit.qty = round5(hit.qty + q); else out.push({ po: r.po, pn: txt(r.pn), qty: round5(q) });
-    left = round5(left - q);
-  };
-  if (Number(sel.bal) > 0) take(sel, Math.min(left, round5(Number(sel.bal))));
+export function poLineOf(rows, po, code) {
+  const p = txt(po), c = txt(code);
+  if (!p || !c) return null;
   for (const r of rows || []) {
-    if (!(left > 0)) break;
-    if (r.po === sel.po || !(Number(r.bal) > 0)) continue;
-    take(r, Math.min(left, round5(Number(r.bal))));
+    const l = (r.lines || []).find(x => x.code === c), b = l && l.byPo.find(x => x.po === p);
+    if (b) return b;
   }
-  if (left > 0) take(sel, left);
-  return out.sort((a, b) => (a.po === sel.po ? -1 : 0) - (b.po === sel.po ? -1 : 0));
+  return null;
 }
 
 /**
@@ -793,7 +756,8 @@ export function fifoSplit(rows, sel, qty) {
  *   หน้าคำต้องไม่ใช่ตัวอักษรอังกฤษ — ตัวเลข / สัญลักษณ์ / ไทยติดหน้าได้ (0.3TERMINAL · SN-SOLDER นับ · XTERMINAL ไม่นับ · เจ้าของสั่ง 28 พ.ย. 2026)
  *   ท้ายคำไม่บังคับ (TERMINALS · SOLDERING นับ) · METAL PART ตัวอื่นไปดูราย P/N
  *   + หมวด TUBE · TAPE (ตามหมวดในทะเบียนเท่านั้น ไม่ดูคำในชื่อ · เจ้าของสั่ง 28 พ.ย. 2026)
- * รายการกลุ่มนี้ (มูลค่าต่ำ · เศษเยอะ) ไม่ขึ้นหน้าราย P/N และไม่ขึ้นเรื่อง short / over (เจ้าของสั่ง 28 พ.ย. 2026)
+ * กลุ่มนี้กำหนดแค่ว่าอะไรขึ้นหน้ารายรหัส กับหน้าตาการ์ด — กฎจ่าย / short / over เหมือนรายการอื่นทุกอย่าง
+ *   (เดิมซ่อนจากหน้าราย P/N และ short / over แล้วจ่ายไม่คุม BOM · เจ้าของยกเลิก 3 ธ.ค. 2026 เพราะ Delta ไม่ยอม)
  *   — แก้กลุ่มนี้ที่นี่ที่เดียว ทุกหน้าที่ซ่อน / แสดงตามกลุ่มนี้อ่านจากฟังก์ชันนี้
  */
 const POOL_CATS = ['CHEMICAL', 'TUBE', 'TAPE'];
