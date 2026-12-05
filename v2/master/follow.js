@@ -495,6 +495,14 @@ export function followCounts(rows, { kind = '', entity = '' } = {}) {
   return c;
 }
 
+/** เรื่องที่ "ได้มาบางส่วน" (short) / "คืนไปบางส่วน" (over) — รายการใน bubble ของป้ายบนหัวหน้า (เจ้าของขอ 6 ธ.ค. 2026)
+ *  กรองชุดเดียวกับ followCounts ทุกตัว (kind · entity · statusOf === 'partial') → จำนวนแถว = เลขบนป้ายเสมอ
+ *  เรียงตาม PO แล้วรหัส · คืนตัวเรื่องเดิม (จอคิด ยังค้าง ด้วย remainOf) */
+export function partialList(rows, { kind = '', entity = '' } = {}) {
+  return (rows || []).filter(s => matchKind(s, kind) && sameEntity(s, entity) && statusOf(s) === 'partial')
+    .sort((a, b) => txt(a.po).localeCompare(txt(b.po)) || txt(a.code).localeCompare(txt(b.code)));
+}
+
 /** ช่องค้น · pick(แถว) → { po, pn, code, text } · ค้นด้วย PO · P/N · รหัส · ข้อความ ไม่สนตัวพิมพ์
  *  ⚠️ ต้องค้นก่อนตัดที่ SHOW_MAX เสมอ — ตัดก่อนแล้วเรื่องที่อยู่เลยเพดานจะค้นไม่เจอแบบเงียบ ๆ (ผู้ตรวจ #177) */
 export function filterPick(items, { pick, q = '' } = {}) {

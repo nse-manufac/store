@@ -2597,9 +2597,9 @@ console.log('=== วันที่ PO ในหน้า short / over (เจ�
      && ov.includes('<tbody v-for="g in foDraw"'));
   // เจ้าของขอเพิ่ม 14 พ.ย. 2026 — ทุกตารางในสองหน้านี้ที่มีคอลัมน์ PO ต้องมีวันที่ PO ด้วย (เรื่องซ้ำ · ยังไม่รู้นิติบุคคล · คืนซ้ำ · ติดอยู่ · ยกเลิก / ไม่ติดตาม)
   // ตารางที่ยังมีหัวคอลัมน์ PO: short = เรื่องซ้ำ · ยังไม่รู้นิติบุคคล · over = คืนซ้ำ · เรื่องซ้ำ · ติดอยู่ (ที่เหลือจัดกลุ่มราย PO แล้ว)
-  ok('short: ทุกตารางที่มีคอลัมน์ PO มีวันที่ PO (2 ตาราง)', cnt(sh, /<th[^>]*>PO<\/th>/g) === 2 && cnt(sh, /<th[^>]*>วันที่ PO<\/th>/g) === 2,
+  ok('short: ทุกตารางที่มีคอลัมน์ PO มีวันที่ PO (3 ตาราง · + bubble ได้มาบางส่วน 6 ธ.ค.)', cnt(sh, /<th[^>]*>PO<\/th>/g) === 3 && cnt(sh, /<th[^>]*>วันที่ PO<\/th>/g) === 3,
      cnt(sh, /<th[^>]*>PO<\/th>/g) + ' / ' + cnt(sh, /<th[^>]*>วันที่ PO<\/th>/g));
-  ok('over: ทุกตารางที่มีคอลัมน์ PO มีวันที่ PO (3 ตาราง)', cnt(ov, /<th[^>]*>PO<\/th>/g) === 3 && cnt(ov, /<th[^>]*>วันที่ PO<\/th>/g) === 3,
+  ok('over: ทุกตารางที่มีคอลัมน์ PO มีวันที่ PO (4 ตาราง · + bubble คืนไปบางส่วน 6 ธ.ค.)', cnt(ov, /<th[^>]*>PO<\/th>/g) === 4 && cnt(ov, /<th[^>]*>วันที่ PO<\/th>/g) === 4,
      cnt(ov, /<th[^>]*>PO<\/th>/g) + ' / ' + cnt(ov, /<th[^>]*>วันที่ PO<\/th>/g));
   ok('ช่องวันที่ PO ของตารางที่เพิ่มต่อสายถูกตัว', ["poDateOf(d.row.po) || '—'", "poDateOf(s.po) || '—'", "poDateOf(g.po) || 'ไม่มีวันที่'"].every(t => sh.includes(t))
      && ["poDateOf(d.row.po) || '—'", "poDateOf(g.po) || '—'", "poDateOf(r.po) || '—'", "poDateOf(g.po) || 'ไม่มีวันที่'"].every(t => ov.includes(t)));
@@ -3148,6 +3148,38 @@ console.log('\n=== FSB. "เอากลับ" ยกเลิกล้าง�
      && (appOver.match(/\+ fracMsg\(fracs\)/g) || []).length === 2
      && (appOver.match(/ยกเลิกล้างเศษที่คู่กัน \$\{fracs\.length\} รายการ/g) || []).length === 2
      && appOver.includes('const neg = negAfterVoids(entries.value, [...voids, ...fracs]);'));
+}
+
+console.log('\n=== PBB. ชี้ป้าย ได้มาบางส่วน / คืนไปบางส่วน = bubble บอกว่าเรื่องไหน (เจ้าของขอ 6 ธ.ค. 2026) ===');
+{
+  const { partialList } = await import('../v2/master/follow.js');
+  const E = 'TUE-H';
+  const mk = (kind, po, code, qty, done_qty, extra = {}) => ({ ...makeFollow({ kind, type: 'ขาด', entity: E, po, code, part_no: 'PN', qty }),
+    id: `${kind}-${po}-${code}`, done_qty, ...extra });
+  const rows = [
+    mk('short', 'PO-B', 'C2', 10, 4), mk('short', 'PO-A', 'C9', 5, 2), mk('short', 'PO-A', 'C1', 8, 3),
+    mk('short', 'PO-C', 'C1', 6, 0), mk('short', 'PO-D', 'C1', 6, 6, { done: true }),            // ค้างเต็ม · ปิดแล้ว = ไม่ใช่บางส่วน
+    mk('short', 'PO-E', 'C1', 6, 2, { voided: true }), mk('short', 'PO-F', 'C1', 6, 2, { entity: 'OTHER' }),
+    mk('over', 'PO-G', 'C1', 12, 5)
+  ];
+  const sl = partialList(rows, { kind: 'short', entity: E }), ol = partialList(rows, { kind: 'over', entity: E });
+  ok('partialList: เฉพาะเรื่องบางส่วน · ไม่เอาค้างเต็ม / ปิดแล้ว / ยกเลิก / นิติบุคคลอื่น / คนละชนิด · เรียงตาม PO แล้วรหัส',
+     sl.map(s => s.po + ':' + s.code).join(' ') === 'PO-A:C1 PO-A:C9 PO-B:C2' && ol.length === 1 && ol[0].po === 'PO-G',
+     sl.map(s => s.po + ':' + s.code).join(' '));
+  ok('จำนวนแถวใน bubble = เลขบนป้าย (followCounts.partial) เสมอ',
+     sl.length === followCounts(rows, { kind: 'short', entity: E }).partial && ol.length === followCounts(rows, { kind: 'over', entity: E }).partial);
+  ok('ว่าง / ไม่ส่งอะไร = []', partialList(null).length === 0 && partialList([], { kind: 'short', entity: E }).length === 0);
+  ok('จอ: fsPartial / foPartial เรียก partialList ด้วย kind + entity ชุดเดียวกับ fsCounts / foCounts',
+     appOver.includes("const fsPartial = computed(() => partialList(shorts.value, { kind: 'short', entity: entity.value }));")
+     && appOver.includes("const foPartial = computed(() => partialList(shorts.value, { kind: 'over', entity: entity.value }));")
+     && /fsPartial, foPartial,/.test(appOver));
+  ok('จอ: ป้ายทั้งสองหน้าห่อด้วย bubble (ชี้เมาส์ / Tab) · หลักฐาน ตั้งไว้ · มาแล้ว (คืนแล้ว) · ยังค้าง ทุกแถว',
+     htmlOver.includes('<div v-if="fsCounts.partial" class="unk-wrap part-wrap" tabindex="0"><span class="tag warn">ได้มาบางส่วน {{ fsCounts.partial }}</span>')
+     && htmlOver.includes('<div v-if="foCounts.partial" class="unk-wrap part-wrap" tabindex="0"><span class="tag warn">คืนไปบางส่วน {{ foCounts.partial }}</span>')
+     && htmlOver.includes('<tr v-for="s in fsPartial" :key="s.id">') && htmlOver.includes('<tr v-for="s in foPartial" :key="s.id">')
+     && htmlOver.includes('<th class="r">ยอดที่มาแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>')
+     && htmlOver.includes('<th class="r">ยอดที่คืนแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>')
+     && (htmlOver.match(/<td class="mono r"><b>\{\{ mrpNum\(remainOf\(s\)\) \}\}<\/b>/g) || []).length === 2);
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-05.2">
+<meta name="app-version" content="2026-12-06.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -236,6 +236,7 @@ table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56
   background:#fff;border:1px solid #f0d799;border-left:4px solid var(--warn);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 12px;font-size:14px}
 .unk-wrap:hover .unk-pop,.unk-wrap:focus-within .unk-pop{display:block}
 .unk-pop table{margin-top:6px} .unk-pop td,.unk-pop th{padding:3px 8px;white-space:nowrap}
+.part-wrap{display:inline-block;padding-bottom:0} .part-wrap .unk-pop{font-weight:400}
 textarea{font:inherit}
 .printonly{display:none}
 .fold-btn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -2578,7 +2579,15 @@ textarea{font:inherit}
               <label class="f" style="width:150px" title="ของมาเมื่อวันก่อนแต่เพิ่งมากด — เปลี่ยนเป็นวันที่ของมาจริง">วันที่ของมา
                 <input v-model="fsDate" type="date" :max="todayLocal()"></label>
             </template>
-            <span v-if="fsCounts.partial" class="tag warn">ได้มาบางส่วน {{ fsCounts.partial }}</span>
+            <!-- ชี้เมาส์ (หรือกด Tab มาถึง) = bubble บอกว่าเรื่องไหน (เจ้าของขอ 6 ธ.ค. 2026) · หลักฐาน = ตั้งไว้ − มาแล้ว = ยังค้าง -->
+            <div v-if="fsCounts.partial" class="unk-wrap part-wrap" tabindex="0"><span class="tag warn">ได้มาบางส่วน {{ fsCounts.partial }}</span>
+              <div class="unk-pop"><b>เรื่องที่ได้มาบางส่วน</b>
+                <table><thead><tr><th>PO</th><th>วันที่ PO</th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ</th><th class="r">ยอดที่ตั้งเรื่อง</th><th class="r">ยอดที่มาแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>
+                  <tbody><tr v-for="s in fsPartial" :key="s.id">
+                    <td class="mono"><b>{{ s.po || '—' }}</b></td><td class="mono hint">{{ poDateOf(s.po) || '—' }}</td><td class="mono">{{ s.code }}</td><td class="hint">{{ catOf(s.code) || '—' }}</td><td>{{ mrpName(s.code) }}</td>
+                    <td class="mono r">{{ mrpNum(s.qty) }} <span class="hint">{{ s.unit }}</span></td>
+                    <td class="mono r">{{ mrpNum(Number(s.done_qty) || 0) }} <span class="hint">{{ s.unit }}</span></td>
+                    <td class="mono r"><b>{{ mrpNum(remainOf(s)) }}</b> <span class="hint">{{ s.unit }}</span></td></tr></tbody></table></div></div>
             <div class="grow"></div>
             <input v-model.trim="fsSearch" placeholder="ค้น PO · P/N · รหัส" style="width:200px">
             <button class="btn" @click="foldAll(fsFold, fsGroups, false)">กางทั้งหมด</button>
@@ -3262,7 +3271,15 @@ textarea{font:inherit}
           <div class="row fol-bar">
             <label class="f" style="width:160px">ผู้บันทึก
               <input v-model.trim="fsBy" placeholder="ชื่อคนที่กด" @change="saveFsBy"></label>
-            <span v-if="foCounts.partial" class="tag warn">คืนไปบางส่วน {{ foCounts.partial }}</span>
+            <!-- ชี้เมาส์ (หรือกด Tab มาถึง) = bubble บอกว่าเรื่องไหน (เจ้าของขอ 6 ธ.ค. 2026) · หลักฐาน = ตั้งไว้ − คืนแล้ว = ยังค้าง -->
+            <div v-if="foCounts.partial" class="unk-wrap part-wrap" tabindex="0"><span class="tag warn">คืนไปบางส่วน {{ foCounts.partial }}</span>
+              <div class="unk-pop"><b>เรื่องที่คืนไปบางส่วน</b>
+                <table><thead><tr><th>PO</th><th>วันที่ PO</th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ</th><th class="r">ยอดที่ตั้งเรื่อง</th><th class="r">ยอดที่คืนแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>
+                  <tbody><tr v-for="s in foPartial" :key="s.id">
+                    <td class="mono"><b>{{ s.po || '—' }}</b></td><td class="mono hint">{{ poDateOf(s.po) || '—' }}</td><td class="mono">{{ s.code }}</td><td class="hint">{{ catOf(s.code) || '—' }}</td><td>{{ mrpName(s.code) }}</td>
+                    <td class="mono r">{{ mrpNum(s.qty) }} <span class="hint">{{ s.unit }}</span></td>
+                    <td class="mono r">{{ mrpNum(Number(s.done_qty) || 0) }} <span class="hint">{{ s.unit }}</span></td>
+                    <td class="mono r"><b>{{ mrpNum(remainOf(s)) }}</b> <span class="hint">{{ s.unit }}</span></td></tr></tbody></table></div></div>
             <div class="grow"></div>
             <input v-model.trim="foSearch" placeholder="ค้น PO · P/N · รหัส" style="width:200px">
             <button class="btn" @click="foldAll(foFold, foGroups, false)">กางทั้งหมด</button>
