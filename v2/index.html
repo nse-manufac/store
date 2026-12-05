@@ -1809,8 +1809,8 @@ textarea{font:inherit}
             </div>
           </div>
 
-          <!-- รหัสหน้ารายรหัส (cardPool) ซ่อนล็อต · ต้องใช้ · Short · Over · หมายเหตุ ในการ์ด (เจ้าของสั่ง 29 พ.ย. 2026) — กลุ่มนี้จ่ายข้าม PO ไม่ตามล็อต -->
-          <div class="card" v-if="cardLots.length && !cardPool">
+          <!-- รหัสหน้ารายรหัส (cardPool) ซ่อนแค่ ประเภท · หมายเหตุ · ผู้ทำ — ล็อต · ต้องใช้ · Short · Over กลับมาแล้ว (เจ้าของสั่ง 3 ธ.ค. 2026 · Delta ไม่ยอมให้ยกเว้น) -->
+          <div class="card" v-if="cardLots.length">
             <h2><button class="fold-btn" @click="toggleFold('lots')" :aria-expanded="!fold.lots"><span class="fold-i">{{ fold.lots ? '▸' : '▾' }}</span>ล็อตที่ยังมีของ <span class="hint">({{ cardLots.length }})</span></button></h2>
             <table :class="{ 'fold-shut': fold.lots }"><thead><tr><th style="width:180px">ล็อต</th><th style="width:110px">คงเหลือ</th>
               <th style="width:130px">รับเข้าครั้งแรก</th><th></th></tr></thead>
@@ -1901,10 +1901,10 @@ textarea{font:inherit}
                        รายการที่ไม่ใช่รับ / จ่ายธรรมดามีป้ายสั้นติดตัวเลข (moveTagOf) -->
                   <th v-if="cardPool" style="width:150px">ยอดเข้า</th><th v-if="cardPool" style="width:150px">ยอดออก</th>
                   <th style="width:95px">{{ cardPo ? 'คงเหลือ PO นี้' : 'คงเหลือ' }}</th>
-                  <th v-if="!cardPool" style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
-                  <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
-                  <th v-if="!cardPool" style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
-                  <th v-if="!cardPool" style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
+                  <th style="width:85px" title="ตามสูตรของ PO แถวนี้ = ต่อชิ้น × จำนวนสั่ง">ต้องใช้</th>
+                  <th style="width:80px" title="PO ของแถวนี้ยังขาดตามสูตรสะสม">Short</th>
+                  <th style="width:80px" title="PO ของแถวนี้เกินสูตรสะสม">Over</th>
+                  <th style="width:120px">ล็อต</th><th style="width:110px">P/N</th>
                   <th style="width:110px">เอกสาร</th><th v-if="!cardPool" style="width:100px">ผู้ทำ</th>
                   <!-- สองช่องนี้ขึ้นเฉพาะแถวจ่ายออก ไม่โชว์ผู้รับ (เจ้าของเลือก 29 พ.ย. 2026)
                        ผู้เบิก = หมายเหตุ "ผู้เบิก: X" (requesterOf) · ถ้าไม่มี แถวนั้นมาจากหน้าจ่ายออกหลัก ซึ่ง person คือผู้เบิก จึงลงช่องนี้
@@ -1929,12 +1929,12 @@ textarea{font:inherit}
                     <span v-else class="hint">—</span></td>
                   <td class="mono"><b v-if="cardPo" :style="cardPoRun.get(String(r.id)) < 0 ? 'color:var(--bad)' : ''">{{ cardPoRun.get(String(r.id)) }}</b><b v-else>{{ r.balance }}</b>
                     <div v-if="cardNegIds.has(r.id)" class="tag bad" style="margin-top:2px">จ่ายเกินรับ</div></td>
-                  <td v-if="!cardPool" class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
-                  <td v-if="!cardPool" class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
-                  <td v-if="!cardPool" class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
+                  <td class="mono hint">{{ r.need != null ? r.need : '-' }}</td>
+                  <td class="mono" :style="r.short != null ? 'color:var(--bad)' : ''">{{ r.short != null ? r.short : '-' }}</td>
+                  <td class="mono" :style="r.over != null ? 'color:var(--warn)' : ''">{{ r.over != null ? r.over : '-' }}</td>
                   <!-- ล็อตที่ใช้หมดแล้วจะไม่อยู่ในตารางข้างบน แต่เป็นล็อตที่ลูกค้าถามถึงบ่อยที่สุด
                        จึงต้องกดตามรอยจากประวัติได้ด้วย -->
-                  <td v-if="!cardPool" class="mono"><a v-if="r.lot" href="#" @click.prevent="openTrace(r.lot)"
+                  <td class="mono"><a v-if="r.lot" href="#" @click.prevent="openTrace(r.lot)"
                        style="color:var(--brand)">{{ r.lot }}</a><span v-else>—</span>
                     <span v-if="r.lot_inferred" class="tag warn">เดา</span></td>
                   <td class="mono">{{ r.part_no || '—' }}</td>
@@ -4037,7 +4037,7 @@ textarea{font:inherit}
           </div>
         </div>
       </div>
-      <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — ไม่บล็อก ตามกฎกล่องจ่ายหน้ารายรหัส · ตัวเลขอยู่ที่ codeFixCheck -->
+      <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — กฎเดียวกับกล่องแก้หน้าราย P/N (poFixCheck · เจ้าของสั่ง 3 ธ.ค. 2026) -->
       <div class="modal" v-if="cdFix.open && cdFixSrc" @click.self="cdFix.open=false">
         <div class="modal-box" style="width:min(640px,100%)" role="dialog" aria-modal="true">
           <h2>แก้รายการจ่าย</h2>
@@ -4051,12 +4051,23 @@ textarea{font:inherit}
           <div class="row" style="margin-top:12px">
             <label class="f" style="width:190px">จำนวนที่ถูกต้อง
               <input v-model.number="cdFix.qty" type="number" step="any" min="0" class="mono" data-cdfix-qty></label>
-            <span class="hint" style="align-self:flex-end;margin-bottom:8px">ใส่ 0 ถ้ารายการนี้ไม่ควรมีเลย (คีย์ซ้ำ)</span>
+            <span class="hint" style="align-self:flex-end;margin-bottom:8px">ใส่ 0 ถ้ารายการนี้ไม่ควรมีเลย (คีย์ซ้ำ)
+              <template v-if="cdFixChk && cdFixChk.maxUp > cdFixChk.old">· คีย์น้อยไปใส่เพิ่มได้ไม่เกิน {{ mrpNum(cdFixChk.maxUp) }}</template>
+              <template v-else-if="cdFixChk">· เพิ่มไม่ได้ — {{ cdFixLine ? 'ตาม BOM / ของใน PO นี้ไม่มีที่เหลือให้เพิ่ม' : 'รายการนี้ไม่มี PO ให้เทียบ แก้ได้แค่ลดลง' }}</template></span>
           </div>
           <div class="msg bad" v-if="cdFixChk && cdFixChk.same" style="margin:10px 0 0">เท่าเดิม — ไม่มีอะไรให้แก้ถ้ายอดนี้ถูกแล้ว</div>
+          <div class="msg bad" v-else-if="cdFixChk && cdFixChk.overUp" style="margin:10px 0 0" data-cdfix-overup>
+            เพิ่มได้ไม่เกิน {{ mrpNum(cdFixChk.maxUp) }} — มากกว่านั้นจะเกินตาม BOM หรือเกินของที่ PO นี้มี · ของไม่พอให้คีย์รับเข้าของ PO นี้ก่อน</div>
           <div class="msg bad" v-else-if="cdFixChk && cdFixChk.qty !== null && cdFixChk.qty < 0" style="margin:10px 0 0">จำนวนติดลบไม่ได้</div>
-          <div class="msg" v-else-if="cdFixChk && cdFixChk.ok" style="margin:10px 0 0" :class="cdFixChk.totalAfter < 0 ? 'warn' : 'ok'" data-cdfix-after>
-            คงคลังรวม {{ mrpNum(cardBal) }} → <b>{{ mrpNum(cdFixChk.totalAfter) }}</b> {{ cardMat ? cardMat.unit : '' }}</div>
+          <div class="msg" v-else-if="cdFixChk && cdFixChk.ok && cdFixLine" style="margin:10px 0 0"
+               :class="cdFixChk.afterDiff > 0 || cdFixChk.balAfter < 0 ? 'warn' : 'ok'" data-cdfix-after>
+            หลังแก้: จ่ายรวม PO นี้ {{ mrpNum(cdFixLine.issued) }} − {{ mrpNum(cdFixChk.old) }} + {{ mrpNum(cdFixChk.qty) }} = <b>{{ mrpNum(cdFixChk.after) }}</b>
+            <template v-if="cdFixChk.afterDiff === null"> · ไม่รู้ยอดตาม BOM</template>
+            <template v-else> · ตาม BOM {{ mrpNum(cdFixLine.need) }} →
+              <b>{{ cdFixChk.afterDiff > 0 ? 'ยังเกิน ' + mrpNum(cdFixChk.afterDiff) : cdFixChk.afterDiff === 0 ? 'พอดี BOM' : 'ยังจ่ายได้อีก ' + mrpNum(-cdFixChk.afterDiff) }}</b></template>
+            <br>คงเหลือ PO นี้ {{ mrpNum(cdFixLine.bal) }} → <b>{{ mrpNum(cdFixChk.balAfter) }}</b></div>
+          <div class="msg ok" v-else-if="cdFixChk && cdFixChk.ok" style="margin:10px 0 0" data-cdfix-after>
+            รายการนี้ไม่มี PO — ลดจาก {{ mrpNum(cdFixChk.old) }} เป็น <b>{{ mrpNum(cdFixChk.qty) }}</b> {{ cardMat ? cardMat.unit : '' }}</div>
           <div class="row" style="margin-top:12px">
             <label class="f grow">เหตุผลที่แก้<input v-model="cdFix.reason" data-cdfix-why></label>
             <label class="f" style="width:180px">ชื่อผู้แก้<input v-model.trim="cdFix.by" data-cdfix-by></label>
@@ -4183,8 +4194,7 @@ textarea{font:inherit}
           <!-- บันทึกแล้วกล่องไม่ปิด จ่ายต่อ PO อื่นได้ (เจ้าของสั่ง 28 พ.ย. 2026) — โชว์ที่บันทึกไปในรอบนี้ -->
           <div v-if="ciIss.done.length" class="msg ok" style="margin:10px 0 0" data-ciiss-done>
             <b>บันทึกแล้วในรอบนี้ {{ ciIss.done.length }} รายการ</b> — รวม {{ mrpNum(ciIss.done.reduce((t, d) => t + d.qty, 0)) }} {{ unitOf(ciIss.code) }}
-            <div v-for="(d, i) in ciIss.done" :key="i" class="mono">P/N {{ d.pn || 'ไม่รู้ P/N' }} · {{ mrpNum(d.qty) }} {{ unitOf(ciIss.code) }}
-              ({{ d.parts.map(p => 'PO ' + p.po + ' ' + mrpNum(p.qty)).join(' + ') }}) · ผู้เบิก {{ d.requester }}</div>
+            <div v-for="(d, i) in ciIss.done" :key="i" class="mono">P/N {{ d.pn || 'ไม่รู้ P/N' }} · PO {{ d.po }} · {{ mrpNum(d.qty) }} {{ unitOf(ciIss.code) }} · ผู้เบิก {{ d.requester }}</div>
             <div>เลือก PO ถัดไปเพื่อจ่ายต่อ หรือกด "ปิด"</div>
           </div>
           <div class="row" style="margin:14px 0 4px;align-items:center">
@@ -4194,13 +4204,13 @@ textarea{font:inherit}
           </div>
           <!-- P/N → PO แบบหน้าราย P/N (เจ้าของสั่ง 28 พ.ย. 2026) · กลุ่มมาจาก codePnGroups -->
           <table class="mrp" style="margin-top:0"><thead><tr><th style="width:30px"></th><th>P/N · PO</th><th>PO Date</th>
-            <th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th></tr></thead>
+            <th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r" title="ตาม BOM ของ PO − จ่ายไปแล้ว">จ่ายได้อีกตาม BOM</th><th class="r">คงเหลือ</th></tr></thead>
             <tbody>
               <template v-for="g in ciIssGroups" :key="'g' + g.pn">
                 <tr class="mrp-po" style="cursor:pointer" @click="ciFold[g.pn] = !ciFold[g.pn]" :aria-expanded="!!ciFold[g.pn]" :data-ciiss-pn="g.pn">
                   <td><span class="fold-i">{{ ciFold[g.pn] ? '▾' : '▸' }}</span></td>
                   <td class="mono"><b>{{ g.pn || 'ไม่รู้ P/N' }}</b> <span class="hint">{{ g.pos.length }} ใบ</span></td>
-                  <td class="mono hint">{{ g.date || '—' }}</td><td></td><td></td>
+                  <td class="mono hint">{{ g.date || '—' }}</td><td></td><td></td><td></td>
                   <td class="mono r"><b>{{ mrpNum(g.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
                 <template v-if="ciFold[g.pn]">
                   <tr v-for="p in g.pos" :key="p.po" style="cursor:pointer" @click="ciIss.po = p.po" :data-ciiss-po="p.po"
@@ -4210,12 +4220,14 @@ textarea{font:inherit}
                     <td class="mono">{{ p.date || '—' }}</td>
                     <td class="mono r">{{ mrpNum(p.recv) }}</td>
                     <td class="mono r">{{ mrpNum(p.issued) }}<div v-if="p.sendback" class="bp-sb">ส่งคืน Delta {{ mrpNum(p.sendback) }}</div></td>
+                    <td class="mono r" :data-ciiss-bomleft="p.po"><span v-if="ciBomLeft(p.po) == null" class="hint">ไม่รู้</span>
+                      <b v-else :style="ciBomLeft(p.po) <= 0 ? 'color:var(--bad)' : ''">{{ mrpNum(Math.max(0, ciBomLeft(p.po))) }}</b></td>
                     <!-- ยอดติดลบกดได้ → การ์ดเฉพาะ PO นี้ ไฮไลต์ใบที่ทำให้ติดลบ · มีปุ่มกลับมากล่องนี้ (เจ้าของสั่ง 30 พ.ย. 2026) -->
                     <td class="mono r"><button v-if="p.bal < 0" class="bp-lnk" :data-cineg="p.po" @click.stop="ciNegOpen(p.po)"
                         title="กดเพื่อดูรายการที่ทำให้ติดลบ">{{ mrpNum(p.bal) }}</button><b v-else>{{ mrpNum(p.bal) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
                 </template>
               </template>
-              <tr v-if="!ciIssPos.length"><td colspan="6" class="hint">{{ ciIss.all ? 'ไม่มี PO ไหนเคยรับรหัสนี้' : 'ไม่มี PO ไหนที่ยังมีของรหัสนี้ — ติ๊ก "แสดง PO ที่ของหมดแล้วด้วย" เพื่อเลือกใบที่ของหมดแล้ว' }}</td></tr>
+              <tr v-if="!ciIssPos.length"><td colspan="7" class="hint">{{ ciIss.all ? 'ไม่มี PO ไหนเคยรับรหัสนี้' : 'ไม่มี PO ไหนที่ยังมีของรหัสนี้ — จ่ายไม่ได้จนกว่าจะคีย์รับเข้า · ติ๊ก "แสดง PO ที่ของหมดแล้วด้วย" เพื่อดูใบที่ของหมดแล้ว' }}</td></tr>
             </tbody></table>
           <template v-if="ciIssRow">
             <p style="margin:14px 0 4px"><b>2. กรอกการจ่าย</b>
@@ -4228,17 +4240,25 @@ textarea{font:inherit}
               <label class="f" style="width:150px">จำนวนที่จ่าย ({{ unitOf(ciIss.code) || 'หน่วย' }})
                 <input v-model.number="ciIss.qty" type="number" step="any" min="0" class="mono" data-ciiss-qty></label>
             </div>
-            <p class="hint" style="margin:4px 0 0">ใส่ {{ unitOf(ciIss.code) || 'จำนวน' }} ตามที่ประมาณ (เคมีจ่ายเป็นขวด) · เกินคงเหลือ PO นี้ได้ ระบบตัดส่วนที่เกินจาก PO อื่นให้ ใบเก่าก่อน</p>
-            <!-- ไม่บล็อก (A4 ข้อยกเว้น) — โชว์ว่าจะตัดจาก PO ไหนเท่าไหร่ก่อนกด (fifoSplit · เจ้าของเลือกแบบ ก) + ยอดรวมหลังจ่าย
-                 เหลืองเมื่อของทุก PO ไม่พอ (ใบที่เลือกจะติดลบ) หรือเกินยอดคงคลังรวม -->
-            <div class="msg" v-if="ciIssChk.ok" :class="ciIssShort > 0 || ciIssChk.overTotal ? 'warn' : 'ok'" style="margin:10px 0 0" data-ciiss-after>
-              <div v-if="ciIssSplit.length > 1">เกินคงเหลือของ PO {{ ciIssRow.po }} ({{ mrpNum(ciIssRow.bal) }}) — ระบบตัดส่วนที่เกินจาก PO อื่นที่ยังมีของ ใบเก่าก่อน:</div>
-              <div v-else>จะตัดจาก</div>
-              <div v-for="s in ciIssSplit" :key="s.po" class="mono" style="padding-left:12px" data-ciiss-split>
-                PO {{ s.po }} · P/N {{ s.pn || 'ไม่รู้ P/N' }} · <b>{{ mrpNum(s.qty) }}</b> {{ unitOf(ciIss.code) }}</div>
-              <div>คงคลังรวม {{ mrpNum(ciIssTotal) }} − {{ mrpNum(ciIssChk.qty) }} = <b>{{ mrpNum(ciIssChk.totalAfter) }}</b></div>
-              <div v-if="ciIssShort > 0">ของทุก PO รวมกันไม่พอ — ส่วนที่ขาด {{ mrpNum(ciIssShort) }} ลงที่ PO {{ ciIssRow.po }} (PO นี้จะติดลบ) · ตรวจก่อนว่าคีย์รับเข้าของที่มาแล้วครบหรือยัง</div>
-              <div v-else-if="ciIssChk.overTotal">เกินยอดคงคลังรวม — บันทึกได้ แต่ตรวจก่อนว่าคีย์รับเข้าของที่มาแล้วครบหรือยัง</div></div>
+            <!-- กฎเดียวกับปุ่มจ่ายหน้าราย P/N (poIssueCheck) — ไม่เกิน BOM สะสมของ PO · ไม่เกินคงเหลือ PO · บล็อกจริง
+                 เจ้าของสั่ง 3 ธ.ค. 2026: Delta ตรวจแล้วไม่ยอมให้หน้ารายรหัสยกเว้น (รวมเคมี) -->
+            <table v-if="ciIssChk" style="margin-top:10px" data-ciiss-rule><tbody>
+              <tr><td class="hint" style="width:150px">ตาม BOM ของ PO นี้</td>
+                <td class="mono r">{{ ciIssLine.need == null ? 'ไม่รู้' : mrpNum(ciIssLine.need) }}</td></tr>
+              <tr><td class="hint">จ่ายไปแล้ว</td><td class="mono r">{{ mrpNum(ciIssLine.issued) }}</td></tr>
+              <tr><td class="hint">จ่ายได้อีกตาม BOM</td>
+                <td class="mono r">{{ ciIssChk.bomLeft == null ? 'ไม่จำกัด (ไม่รู้ยอดตาม BOM)' : mrpNum(Math.max(0, ciIssChk.bomLeft)) }}</td></tr>
+              <tr><td class="hint">คงเหลือ PO นี้</td><td class="mono r">{{ mrpNum(ciIssLine.bal) }}</td></tr>
+              <tr><td class="hint"><b>จ่ายได้สูงสุดครั้งนี้</b></td>
+                <td class="mono r"><b>{{ mrpNum(ciIssChk.max) }}</b> <span class="hint">{{ unitOf(ciIss.code) }}</span></td></tr>
+            </tbody></table>
+            <div class="msg bad" v-if="ciIssChk && ciIssChk.overBom" style="margin:10px 0 0" data-ciiss-overbom>
+              <b>เกิน BOM</b> — จ่ายไปแล้ว {{ mrpNum(ciIssLine.issued) }} + ครั้งนี้ {{ mrpNum(ciIssChk.qty) }}
+              = {{ mrpNum(ciIssLine.issued + ciIssChk.qty) }} มากกว่าตาม BOM {{ mrpNum(ciIssLine.need) }}
+              · ใส่ได้ไม่เกิน {{ mrpNum(ciIssChk.max) }}</div>
+            <div class="msg bad" v-if="ciIssChk && ciIssChk.overRecv" style="margin:10px 0 0" data-ciiss-overrecv>
+              <b>เกินของที่ PO นี้รับเข้ามา</b> — ครั้งนี้ {{ mrpNum(ciIssChk.qty) }} มากกว่าคงเหลือของ PO นี้ {{ mrpNum(ciIssLine.bal) }}
+              · ใส่ได้ไม่เกิน {{ mrpNum(ciIssChk.max) }} หรือคีย์รับเข้าของ PO นี้ให้ครบก่อน</div>
           </template>
           <p v-else-if="ciIss.po" class="msg bad" style="margin:10px 0 0">PO {{ ciIss.po }} ไม่มีของรหัสนี้เหลือแล้ว (อาจมีเครื่องอื่นจ่ายไป) — เลือก PO อื่น</p>
           <div class="row" style="margin-top:12px">
