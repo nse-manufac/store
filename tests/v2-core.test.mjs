@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { KINDS, REASONS, makeEntry, voidEntry, signedQty, round5, unknownKinds, setExpiry, missingExpiry,
          LOG_KINDS, logRows, logSheet, LOG_HEAD, missingExpiryCounts } from '../v2/core/ledger.js';
-import { balanceOf, balances, cardRows, oddBalances, receivedOfDoc, movedOfDoc, poStockOf, stillToIssue, overIssue, poStocks, poMoves, fracSweep, fracTwins, isFracLeft, lastIssueAt, fracCleanAt } from '../v2/core/balance.js';
+import { balanceOf, balances, cardRows, oddBalances, receivedOfDoc, movedOfDoc, poStockOf, stillToIssue, overIssue, poStocks, poMoves, fracSweep, fracTwins, fracTwinsOf, isFracLeft, lastMoveAt, fracCleanAt } from '../v2/core/balance.js';
 import { poLotsOf } from '../v2/core/lots.js';
 import { isFracAdj, FRAC_REASON } from '../v2/core/ledger.js';
 import { atFrom, localDate, futureDateErr } from '../v2/core/localtime.js';
@@ -532,9 +532,9 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
     const tw = fracTwins(all, iss);
     // รายการล้างเศษที่เก่ากว่าใบจ่าย (ข้อมูลเก่าก่อนมีพื้นเวลาใน fracSweep) — fracSweep สร้างแบบนี้ไม่ได้แล้ว จึงแก้ at เอง
     const early = fracSweep(rows, E, 'POF', [P], tolOf, by).map(e => ({ ...e, at: '2000-01-01T00:00:00.000Z' }));
-    ok('ล้างเศษที่ทำพร้อมจ่ายออก ผูกกับจ่ายออกรายการนั้น (PO + รหัส + เวลาเดียวกัน) · รหัสอื่น / ล้างก่อนจ่าย / รับเข้า ไม่ผูก',
+    ok('ล้างเศษที่ทำพร้อมจ่ายออก ผูกกับจ่ายออกรายการนั้น (PO + รหัส + เวลาเดียวกัน) · รหัสอื่น / ล้างก่อนจ่าย ไม่ผูก (รับเข้าผูกด้วยตั้งแต่ 5 ธ.ค. · บล็อก FSB)',
        tw.length === 1 && tw[0].material_code === P && tw[0].at === iss.at
-       && fracTwins([...rows, ...early], iss).length === 0 && fracTwins(all, rows[0]).length === 0 && fracTwins(all, null).length === 0,
+       && fracTwins([...rows, ...early], iss).length === 0 && fracTwins(all, null).length === 0,
        JSON.stringify(tw.map(e => [e.material_code, e.at])));
     ok('ล้างเศษคู่กันที่ยกเลิกไปแล้วไม่นับซ้ำ · ยกเลิกทั้งคู่แล้วยอด PO กลับเหมือนก่อนจ่าย',
        fracTwins([...rows, ...sw2.map(e => e.material_code === P ? voidEntry(e, { by: 'ก', reason: 'ข' }) : e)], iss).length === 0
@@ -569,12 +569,12 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
     const I1 = mk({ material_code: P, kind: 'issue', qty: 200, doc_ref: 'POJ', at: '2026-11-10T03:00:00.000Z' });
     const I2 = mk({ material_code: P, kind: 'issue', qty: 237.10025, doc_ref: 'POJ', at: '2026-11-20T03:00:00.000Z' });
     const vo = e => voidEntry(e, { by: 'เจ้าของ', reason: 'ทดสอบ' });
-    const base3 = [R, I1, I2], floor = lastIssueAt(base3, E, 'POJ', P);
-    ok('lastIssueAt: เวลาใบจ่ายออกใบล่าสุดของ PO + รหัสนั้น · ไม่นับรับเข้า / ใบที่ยกเลิก / PO หรือรหัสอื่น / ไม่มีเลข PO',
-       floor === I2.at && lastIssueAt([R, I1, vo(I2)], E, 'POJ', P) === I1.at
-       && lastIssueAt([R], E, 'POJ', P) === '' && lastIssueAt(base3, E, 'POJ', K) === ''
-       && lastIssueAt(base3, E, 'POZ', P) === '' && lastIssueAt(base3, E, '', P) === '',
-       floor + ' / ' + lastIssueAt([R, I1, vo(I2)], E, 'POJ', P));
+    const base3 = [R, I1, I2], floor = lastMoveAt(base3, E, 'POJ', P);
+    ok('lastMoveAt: เวลาใบเข้า-ออกใบล่าสุดของ PO + รหัสนั้น (รับเข้านับด้วยตั้งแต่ 5 ธ.ค.) · ไม่นับใบที่ยกเลิก / PO หรือรหัสอื่น / ไม่มีเลข PO',
+       floor === I2.at && lastMoveAt([R, I1, vo(I2)], E, 'POJ', P) === I1.at
+       && lastMoveAt([R], E, 'POJ', P) === R.at && lastMoveAt(base3, E, 'POJ', K) === ''
+       && lastMoveAt(base3, E, 'POZ', P) === '' && lastMoveAt(base3, E, '', P) === '',
+       floor + ' / ' + lastMoveAt([R, I1, vo(I2)], E, 'POJ', P));
     // เศษ 0.89975 เกิดจากใบ 20 พ.ย. — ขอล้างที่ 15 พ.ย. (คั่นกลางสองใบจ่าย) ถ้าใช้เวลานั้นตรง ๆ ผูกคู่ไม่เจอ ยกเลิกใบ 20 แล้วยอดขาดเงียบ ๆ
     // fracSweep จึงยกเวลาขึ้นเป็นเวลาใบล่าสุดเอง (ผู้ตรวจ #198 ข้อสังเกต 1)
     const bad = fracSweep(base3, E, 'POJ', [P], tolOf, { ...by, at: '2026-11-15T03:00:00.000Z' });
@@ -583,10 +583,10 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
        bad.length === 1 && bad[0].at === floor && fracTwins([...base3, ...bad], I2).length === 1 && left.bal === 238,
        JSON.stringify(left));
     const good = fracSweep(base3, E, 'POJ', [P], tolOf, { ...by, at: floor });
-    ok('ล้างเศษที่ at ไม่เก่ากว่า lastIssueAt ผูกคู่ได้ · ยกเลิกทั้งคู่แล้วยอด PO กลับเท่ารับ − ที่จ่ายจริง (จอต้องบังคับให้อยู่ฝั่งนี้)',
+    ok('ล้างเศษที่ at ไม่เก่ากว่า lastMoveAt ผูกคู่ได้ · ยกเลิกทั้งคู่แล้วยอด PO กลับเท่ารับ − ที่จ่ายจริง (จอต้องบังคับให้อยู่ฝั่งนี้)',
        good.length === 1 && fracTwins([...base3, ...good], I2).length === 1
        && poStockOf([R, I1, vo(I2), ...good.map(vo)], E, 'POJ').get(P).bal === 238);
-    throws('lastIssueAt ลืมส่ง entity ไม่ได้ (A3)', () => lastIssueAt(base3, '', 'POJ', P), 'นิติบุคคล');
+    throws('lastMoveAt ลืมส่ง entity ไม่ได้ (A3)', () => lastMoveAt(base3, '', 'POJ', P), 'นิติบุคคล');
     // ── ผูกคู่ข้ามรอบ (ผู้ตรวจ #202 รอบ 6 ข้อสังเกต 1 · เจ้าของสั่งแก้ 28 พ.ย. 2026) ──
     // รับ 10 · จ่าย 9.5 · ล้างเศษ −0.5 → รับเพิ่ม 100 · จ่าย 100 ลงเวลาเดียวกับใบแรก (คีย์ทีหลังเศษ)
     // เศษคิดจากยอดที่ยังไม่มีใบ 100 → ยกเลิกใบ 100 ต้องไม่พาเศษไปด้วย ไม่งั้นยอด PO กลายเป็น 100.5
@@ -666,7 +666,7 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
        && /<input v-model="bpFq\.date" type="date"/.test(htmlB) && /ชื่อผู้ล้าง<input v-model\.trim="bpFq\.person"/.test(htmlB)
        && /:disabled="!bpFqRow \|\| !bpFrac\(bpFqRow, bpFq\.code\) \|\| !bpFq\.person \|\| !bpFq\.date">บันทึกล้างเศษ/.test(htmlB));
     ok('จอ: กล่องล้างเศษไม่ยอมบันทึกวันที่ย้อนก่อนใบจ่ายออกครั้งล่าสุด · ด่านอยู่ใน bpFracClean ไม่ใช่แค่ :min (พิมพ์ข้ามได้) · ข้อความบอกทางออก (G3 · ผู้ตรวจ #198 รอบ 1)',
-       /const bpFqFloor = computed\(\(\) => \(bpFq\.open && entity\.value \? lastIssueAt\(entries\.value, entity\.value, bpFq\.po, bpFq\.code\)/.test(appB)
+       /const bpFqFloor = computed\(\(\) => \(bpFq\.open && entity\.value \? lastMoveAt\(entries\.value, entity\.value, bpFq\.po, bpFq\.code\)/.test(appB)
        && /const t = fracCleanAt\(date, bpFqFloor\.value\);\s*if \(t\.err\) \{ flash\(t\.err, true\); return; \}\s*const at = t\.at;/.test(appB)   // ตัวตัดสินเทสด้วยการรันจริงข้างบน
        && !/let at = atFrom\(date\)/.test(appB)
        && /<input v-model="bpFq\.date" type="date" :min="localDate\(bpFqFloor\)" :max="todayLocal\(\)">/.test(htmlB));
@@ -682,7 +682,7 @@ console.log('\n=== ล้างเศษ PO ตอนจ่ายออก (เ�
      && /e\.at > r\.at\s*&& !voidTwins\.value\.some\(t => t\.id === e\.id\)\)/.test(app) && /<span class="hint" v-else>ส่วนต่างของการปรับยอด/.test(htmlV)
      && /voidTwins, voidPairs, voidStories, reasonLabel, noteCell, isFracAdj \};/.test(app));
   ok('จอ: ยกเลิกจ่ายออกแล้วยกเลิกล้างเศษที่คู่กันในรอบเดียวกัน · กล่องยืนยันบอกก่อน (เจ้าของเคาะ 23 พ.ย.)',
-     /const tw = fracTwins\(entries\.value, src\)\.map\(t => voidEntry\(t,/.test(app)
+     /const tw = fracTwinsOf\(entries\.value, \[src, \.\.\.mates\]\)\.map\(t => voidEntry\(t,/.test(app)
      && /return \{ v, tw, pr, all: \[v, \.\.\.tw, \.\.\.pr\] \};/.test(app)
      && /const \{ tw, pr, all \} = voidBundle\(src, by, reason\);\s*await db\.put\('entries', all\)/.test(app)
      && /<p class="hint" v-if="voidTwins\.length"/.test(htmlV));
@@ -729,6 +729,57 @@ console.log('\n=== ห้ามลงวันอนาคตทุกช่อ�
   ok('ช่องวันหมดอายุ · ช่องกรองหน้าค้นหา ไม่ถูกจำกัด', dates.filter(t => /l\.expiry|fxDraft|lg\.from|lg\.to/.test(t)).every(t => !t.includes(':max')));
   ok('ช่องเติมวันที่ PO ไม่ผูก v-model — บล็อกแล้วล้างช่องเอง', /mrpSetDate\(r\.po, \$event\.target\.value, \$event\.target\)/.test(html)
      && /if \(futureBlocked\(date\)\) \{ if \(el\) el\.value = ''; return; \}/.test(app));
+}
+
+console.log('\n=== FSB. ล้างเศษผูกกับส่งคืน / รับเข้าด้วย ไม่ใช่แค่จ่ายออก (เจ้าของสั่ง 5 ธ.ค. 2026) ===');
+{
+  const P = '1010', one = () => 1, t = n => `2026-12-0${n}T03:00:00.000Z`;
+  const at = (e, n) => ({ ...e, at: t(n), created_at: t(n) });
+  const vo = e => voidEntry(e, { by: 'ข', reason: 'ทดสอบ' });
+  const bal = (l, po = 'POS') => poStockOf(l, E, po).get(P).bal;
+  // รับ 450 · จ่ายตามสูตร 437.10025 · คืน Delta 12 → เหลือเศษ 0.89975 → กดล้าง
+  const R = at(mk({ material_code: P, kind: 'receive', qty: 450, lot: 'L', doc_ref: 'POS' }), 1);
+  const I = at(mk({ material_code: P, kind: 'issue', qty: 437.10025, doc_ref: 'POS' }), 2);
+  const S = at(mk({ material_code: P, kind: 'sendback', qty: 12, reason_code: 'over', doc_ref: 'POS' }), 3);
+  const fr = fracSweep([R, I, S], E, 'POS', [P], one, { person: 'ก', at: t(4) }).map(e => at(e, 4));
+  const all = [R, I, S, ...fr];
+  ok('ส่งคืน: ยกเลิกใบคืน 12 → ล้างเศษที่ทำหลังใบนั้นยกเลิกตาม · ยอด PO กลับเป็น 12.89975 (ไม่ยกเลิกตาม = 12 ขาดเงียบ ๆ)',
+     fr.length === 1 && bal(all) === 0 && fracTwins(all, S).length === 1
+     && bal([R, I, vo(S), ...fr.map(vo)]) === 12.89975 && bal([R, I, vo(S), ...fr]) === 12,
+     `${bal([R, I, vo(S), ...fr])}`);
+  ok('รับเข้า: ยกเลิกใบรับ → ล้างเศษที่ทำหลังใบนั้นยกเลิกตาม (ยกเลิกเกิน = ยอดดิบ ป้ายเศษกลับมาให้ล้างใหม่)',
+     fracTwins(all, R).length === 1 && fracTwins(all, I).length === 1);
+  ok('ล้างเศษที่ทำก่อนใบคืน ไม่ผูกกับใบคืน · คืนของจากฝ่ายผลิต / ปรับยอด / ไม่ใส่ PO ไม่ผูก',
+     fracTwins([R, I, S, ...fr.map(e => at(e, 2))], S).length === 0
+     && fracTwins(all, at(mk({ material_code: P, kind: 'return', qty: 1, reason_code: 'unused', doc_ref: 'POS' }), 1)).length === 0
+     && fracTwins(all, fr[0]).length === 0 && fracTwins(all, { ...S, doc_ref: '' }).length === 0);
+  // คู่ทดแทน (คืนของ แบบ 2): ส่งคืนจาก POS ↔ รับเข้า POT · เศษเกิดที่ POT หลังคู่นั้น
+  const R2 = at(mk({ material_code: P, kind: 'receive', qty: 10, lot: 'L', doc_ref: 'POT' }), 1);
+  const I2 = at(mk({ material_code: P, kind: 'issue', qty: 14.6, doc_ref: 'POT' }), 2);
+  const S2 = at(mk({ id: 'X1', material_code: P, kind: 'sendback', qty: 5, reason_code: 'over', doc_ref: 'POS' }), 3);
+  const P2 = at(mk({ id: 'X1P', material_code: P, kind: 'receive', qty: 5, lot: 'L', doc_ref: 'POT' }), 3);
+  const fr2 = fracSweep([R2, I2, S2, P2], E, 'POT', [P], one, { person: 'ก', at: t(4) }).map(e => at(e, 4));
+  const all2 = [R2, I2, S2, P2, ...fr2];
+  ok('fracTwinsOf: ใบที่กด + ใบคู่ → เศษของ PO ปลายทางยกเลิกตามด้วย · ไม่ซ้ำ · ไม่คืนใบที่อยู่ใน list',
+     fr2.length === 1 && fracTwinsOf(all2, [S2]).length === 0 && fracTwinsOf(all2, [S2, P2]).length === 1
+     && fracTwinsOf(all2, [S2, P2, I2]).length === 1 && fracTwinsOf(all2, [P2, fr2[0]]).length === 0 && fracTwinsOf(all2, null).length === 0
+     && bal([R2, I2, vo(S2), vo(P2), ...fr2.map(vo)], 'POT') === -4.6, `${bal([R2, I2, vo(S2), vo(P2), ...fr2.map(vo)], 'POT')}`);
+  // พื้นเวลา: ล้างเศษย้อนไปก่อนใบคืนไม่ได้ ไม่งั้นผูกคู่ไม่เจอ
+  ok('lastMoveAt นับส่งคืน / รับเข้าด้วย · fracSweep ขอเวลาเก่ากว่าใบคืน → ยกขึ้นเป็นเวลาใบคืน แล้วผูกคู่ได้',
+     lastMoveAt([R, I, S], E, 'POS', P) === S.at && lastMoveAt([R, I, vo(S)], E, 'POS', P) === I.at
+     && (() => { const b = fracSweep([R, I, S], E, 'POS', [P], one, { person: 'ก', at: t(2) });
+                 return b.length === 1 && b[0].at === S.at && fracTwins([R, I, S, ...b], S).length === 1; })());
+  const cl = fracCleanAt('2026-12-02', S.at, new Date(t(5)));
+  ok('กล่องล้างเศษ: เลือกวันก่อนใบคืนล่าสุดไม่ได้ · ข้อความบอกวันที่ให้เลือกแทน',
+     !!cl.err && cl.err.includes('เข้า-ออกครั้งล่าสุด') && cl.err.includes(localDate(S.at)), JSON.stringify(cl));
+  // จอ: กล่องยกเลิกกับตอนกดคิดจากชุดเดียวกัน (ใบที่กด + ใบคู่)
+  const appF = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlF = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: กล่องยกเลิกกับ voidBundle เรียก fracTwinsOf ด้วยใบที่กด + ใบคู่ · ข้อความไม่ผูกกับจ่ายออกแล้ว',
+     appF.includes('return src ? fracTwinsOf(entries.value, [src, ...voidPairs.value]) : [];')
+     && /const mates = pairTwins\(entries\.value, src\);\s*const tw = fracTwinsOf\(entries\.value, \[src, \.\.\.mates\]\)/.test(appF)
+     && !/fracTwins\(entries\.value, src\)/.test(appF)
+     && htmlF.includes('ที่ทำตอนหรือหลังรายการนี้<template v-if="voidPairs.length"> (หรือใบที่คู่กัน)</template> จะถูกยกเลิกไปด้วย'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

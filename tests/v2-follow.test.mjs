@@ -1821,7 +1821,7 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
       lot: '2026-10-01', doc_kind: 'po', doc_ref: 'PO-X', at, person: 'ก' })];
     ok('ยอดนิติบุคคลอื่นไม่ปนเข้ามาคิดคำเตือน (A3)', (negAfterVoids(otherLed, r6.voids)[0] || {}).after === -1);
     ok('จอ: fsReopen ใช้ negAfterVoids และยังเป็นคำเตือน ไม่บล็อก (A4)',
-       /const neg = negAfterVoids\(entries\.value, voids\)/.test(app) && /ติดลบเป็น \$\{n\.after\}/.test(app));
+       /const neg = negAfterVoids\(entries\.value, \[\.\.\.voids, \.\.\.fracs\]\)/.test(app) && /ติดลบเป็น \$\{n\.after\}/.test(app));
   }
 }
 
@@ -1929,7 +1929,7 @@ console.log('\n=== W. ล้างเรื่องซ้ำที่ค้า�
   const html = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   ok('จอ: ปุ่มเอากลับของ over (ปิดแล้ว + บางส่วน) · ยกเลิกก่อนปิดเรื่องแบบเดียวกับ short',
      (html.match(/@click="foReopen\(r\.s\)"/g) || []).length === 2 && /reopenOver\(plain\(row\), entries\.value/.test(app)
-     && /await db\.put\('entries', voids\)[\s\S]{0,300}await fsPut\(rec\)/.test(app));
+     && /await db\.put\('entries', \[\.\.\.voids, \.\.\.fracs\]\)[\s\S]{0,300}await fsPut\(rec\)/.test(app));
   ok('จอ: การ์ดเรื่องซ้ำทั้งหน้า short และ over · ติ๊กไว้เป็นค่าตั้งต้น · ยกเลิกด้วย voidFollow ไม่ลบ',
      html.includes(`@click="dupVoid('short')"`) && html.includes(`@click="dupVoid('over')"`)
      && html.includes(':checked="!dupSkip[d.row.id]"') && /voidFollow\(plain\(d\.row\)/.test(app) && html.includes('v-if="foDouble.length"')
@@ -2871,7 +2871,7 @@ console.log('\n=== RT. คืนของ แบบ 2 — over ทดแทน�
     ok('ยกเลิกข้างเดียวทำให้คงคลังเพี้ยนเท่ายอดที่ทดแทน · ยกเลิกพร้อมคู่แล้วคงคลังไม่ขยับ',
        bal(pairOnly) === 0 && bal(oneSide) === 40 && bal(bothSides) === 0, `${bal(oneSide)}`);
     ok('doVoid ของแท็บ Log / การ์ด เรียก pairTwins จริง และยกเลิกคู่ไปพร้อมกัน (ไม่ลบ · B1) · กล่องยืนยันบอกก่อนกด (G3)',
-       /const pr = pairTwins\(entries\.value, src\)\.map\(t => voidEntry\(t, \{ by, reason: `ยกเลิกคู่ทดแทน short ที่คู่กัน: \$\{reason\}` \}\)\)/.test(appOver)
+       /const mates = pairTwins\(entries\.value, src\);[\s\S]{0,200}const pr = mates\.map\(t => voidEntry\(t, \{ by, reason: `ยกเลิกคู่ทดแทน short ที่คู่กัน: \$\{reason\}` \}\)\)/.test(appOver)
        && /all: \[v, \.\.\.tw, \.\.\.pr\]/.test(appOver) && /db\.put\('entries', all\)/.test(appOver)
        && /const voidPairs = computed\(/.test(appOver) && /voidPairs,/.test(appOver)
        && /v-if="voidPairs\.length"/.test(htmlOver) && /คงคลังจึงไม่ขยับ/.test(htmlOver),
@@ -3111,6 +3111,43 @@ console.log('\n=== คืนของ → หน้ายอดคงคลั�
      /view: balView\.value,\s*mrp: mrpBack\.value, pin: followPin\.value \};/.test(appR)
      && /tab\.value = b\.tab;\s*mrpBack\.value = b\.mrp; followPin\.value = b\.pin;/.test(appR));
   ok('ออกจากหน้ายอดคงคลังแล้วปุ่มกลับหาย', appR.includes("watch(tab, k => { if (k !== 'bal') rtBack.value = null; });"));
+}
+
+console.log('\n=== FSB. "เอากลับ" ยกเลิกล้างเศษที่ทำหลังใบที่ถูกยกเลิกด้วย (เจ้าของสั่ง 5 ธ.ค. 2026) ===');
+{
+  const { fracSweep, poStockOf } = await import('../v2/core/balance.js');
+  const E = 'TUE-H', one = () => 1;
+  const mkE = o => makeEntry({ entity: E, person: 'ก', material_code: 'A1', ...o });
+  const R = mkE({ kind: 'receive', qty: 450, lot: 'L', doc_ref: 'POS', at: '2026-12-01T03:00:00.000Z' });
+  const I = mkE({ kind: 'issue', qty: 437.10025, doc_ref: 'POS', at: '2026-12-02T03:00:00.000Z' });
+  const ov = { ...makeFollow({ kind: 'over', entity: E, code: 'A1', po: 'POS', part_no: 'PN-A', qty: 12.89975 }), id: 'OVF' };
+  const r1 = returnOver(ov, { qty: 12, person: 'ก', at: '2026-12-03T03:00:00.000Z' });
+  const fr = fracSweep([R, I, r1.entry], E, 'POS', ['A1'], one, { person: 'ก', at: '2026-12-04T03:00:00.000Z' });
+  const book = [R, I, r1.entry, ...fr];
+  const back = reopenOver(r1.rec, book, { by: 'ข', follows: [r1.rec] });
+  const after = book.map(e => [...back.voids, ...back.fracs].find(v => v.id === e.id) || e);
+  ok('over เอากลับ: ยกเลิกใบคืน + ล้างเศษที่ทำหลังใบนั้น · ยอด PO กลับเป็นยอดดิบ 12.89975 · ร่องรอยบอกว่าใครยกเลิก',
+     fr.length === 1 && back.voids.length === 1 && back.fracs.length === 1 && back.fracs[0].id === fr[0].id && back.fracs[0].voided
+     && poStockOf(after, E, 'POS').get('A1').bal === 12.89975 && /เอาเรื่อง over กลับ/.test(back.fracs[0].void_reason || ''),
+     JSON.stringify(back.fracs[0] || null));
+  const none = reopenOver(r1.rec, [R, I, r1.entry], { by: 'ข', follows: [r1.rec] });
+  ok('ไม่มีล้างเศษหลังใบนั้น = fracs ว่าง', Array.isArray(none.fracs) && none.fracs.length === 0);
+  // short กด "มาแล้ว" 0.9 → เศษ → ล้าง → เอากลับ
+  const sh = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'POQ', part_no: 'PN-B', qty: 2 }), id: 'SHF' };
+  const R3 = mkE({ kind: 'receive', qty: 9, lot: 'L', doc_ref: 'POQ', at: '2026-12-01T03:00:00.000Z' });
+  const I3 = mkE({ kind: 'issue', qty: 10, doc_ref: 'POQ', at: '2026-12-02T03:00:00.000Z' });
+  const ar = arriveShort(sh, { qty: 1.4, person: 'ก', date: '2026-12-03', at: '2026-12-03T03:00:00.000Z', now: '2026-12-03T03:00:00.000Z' });
+  const fr3 = fracSweep([R3, I3, ar.entry], E, 'POQ', ['A1'], one, { person: 'ก', at: '2026-12-04T03:00:00.000Z' });
+  const b3 = reopenShort(ar.rec, [R3, I3, ar.entry, ...fr3], { by: 'ข', follows: [ar.rec] });
+  ok('short เอากลับ: ยกเลิกรับเข้า "มาแล้ว" + ล้างเศษที่ทำหลังใบนั้น',
+     fr3.length === 1 && b3.voids.length === 1 && b3.fracs.length === 1 && b3.fracs[0].id === fr3[0].id,
+     JSON.stringify({ fr3: fr3.length, v: b3.voids.length, f: (b3.fracs || []).length }));
+  ok('จอ: fsReopen / foReopen บันทึกล้างเศษที่ยกเลิกตาม · กล่องยืนยันบอกก่อนกด · ข้อความเด้งบอกจำนวน',
+     /const \{ rec, voids, fracs, overRecs \} = reopenShort\(/.test(appOver) && /const \{ rec, voids, fracs, shortRecs \} = reopenOver\(/.test(appOver)
+     && (appOver.match(/await db\.put\('entries', \[\.\.\.voids, \.\.\.fracs\]\);/g) || []).length === 2
+     && (appOver.match(/\+ fracMsg\(fracs\)/g) || []).length === 2
+     && (appOver.match(/ยกเลิกล้างเศษที่คู่กัน \$\{fracs\.length\} รายการ/g) || []).length === 2
+     && appOver.includes('const neg = negAfterVoids(entries.value, [...voids, ...fracs]);'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

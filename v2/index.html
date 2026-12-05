@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-04.1">
+<meta name="app-version" content="2026-12-05.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3945,7 +3945,7 @@ textarea{font:inherit}
           </tbody></table>
           <p class="hint" v-if="voidTwins.length" style="margin:12px 0 0">รายการล้างเศษ PO {{ voidTwins[0].doc_ref }}
             (ส่วนต่าง {{ voidTwins[0].delta }}<template v-if="voidTwins.length > 1"> และอีก {{ voidTwins.length - 1 }} รายการ</template>)
-            ที่ทำตอนหรือหลังจ่ายออกรายการนี้ จะถูกยกเลิกไปด้วย · ถ้ายังเหลือเศษจริง ปุ่มล้างเศษจะกลับมาที่หน้ายอดคงคลัง</p>
+            ที่ทำตอนหรือหลังรายการนี้<template v-if="voidPairs.length"> (หรือใบที่คู่กัน)</template> จะถูกยกเลิกไปด้วย · ถ้ายังเหลือเศษจริง ปุ่มล้างเศษจะกลับมาที่หน้ายอดคงคลัง</p>
           <!-- คู่ทดแทน short ของ "คืนของ แบบ 2" — ยกเลิกข้างเดียวแล้วคงคลังเพี้ยน (ผู้ตรวจ #199 รอบ 3) -->
           <div class="msg warn" v-if="voidPairs.length" style="margin:12px 0 0">
             <b>รายการนี้เป็นคู่ทดแทน short</b> — คู่กับ{{ voidPairs[0].kind === 'receive' ? 'รับเข้า' : 'ส่งคืน' }}

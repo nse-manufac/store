@@ -16,7 +16,7 @@
  * แบบเดียวกับ core/count.js — เพื่อให้เทสด้วย node ล้วนได้โดยไม่ต้องมีเบราว์เซอร์
  */
 import { round5, makeEntry, voidEntry, signedQty } from '../core/ledger.js';
-import { balanceOf } from '../core/balance.js';
+import { balanceOf, fracTwinsOf } from '../core/balance.js';
 import { resolveEntity, entityOfPo } from './entities.js';
 import { localDate } from '../core/localtime.js';
 import { priceOf } from './materials.js';
@@ -291,7 +291,9 @@ export function reopenShort(row, entries = [], { by = '', at = '', follows = [] 
   const voids = hit.map(e => voidEntry(e, { by: txt(by), reason: 'เอาเรื่อง short กลับ — กด "มาแล้ว" ผิด' }));
   // รับเข้าที่มาจาก "คืนของ แบบ 2" มีคู่ส่งคืนฝั่ง over — ต้องถอยทั้งคู่ ไม่งั้นยอด over หายไปฟรี ๆ (เจ้าของสั่ง 27 พ.ย. 2026)
   const { voids: pv, recs: overRecs } = undoPairs(hit, entries, follows, { side: 'short', by, at });
-  return { rec: { ...reopenFollow(row, { at, by }), receive_entry_id: '' }, voids: [...voids, ...pv], overRecs };
+  // ล้างเศษที่ทำหลังใบเหล่านี้ ยกเลิกตาม (เจ้าของสั่ง 5 ธ.ค. 2026 · fracTwinsOf) — แยกจาก voids เพราะ splitPairs นับเป็นใบเดี่ยว
+  const fracs = fracTwinsOf(entries, [...voids, ...pv]).map(e => voidEntry(e, { by: txt(by), reason: 'ยกเลิกตามใบที่ "เอาเรื่อง short กลับ" ยกเลิก' }));
+  return { rec: { ...reopenFollow(row, { at, by }), receive_entry_id: '' }, voids: [...voids, ...pv], fracs, overRecs };
 }
 
 /**
@@ -1446,7 +1448,8 @@ export function reopenOver(row, entries = [], { by = '', at = '', follows = [] }
   const voids = hit.map(e => voidEntry(e, { by: txt(by), reason: 'เอาเรื่อง over กลับ — กด "คืนของ" ผิดหรือคืนซ้ำ' }));
   // ส่งคืนที่เป็น "ทดแทน short" มีคู่รับเข้าฝั่ง short — ถอยทั้งคู่ และคืนยอดค้างให้เรื่อง short (เจ้าของสั่ง 27 พ.ย. 2026)
   const { voids: pv, recs: shortRecs } = undoPairs(hit, entries, follows, { side: 'over', by, at });
-  return { rec: { ...reopenFollow(row, { at, by }), return_entry_id: '' }, voids: [...voids, ...pv], shortRecs };
+  const fracs = fracTwinsOf(entries, [...voids, ...pv]).map(e => voidEntry(e, { by: txt(by), reason: 'ยกเลิกตามใบที่ "เอาเรื่อง over กลับ" ยกเลิก' }));
+  return { rec: { ...reopenFollow(row, { at, by }), return_entry_id: '' }, voids: [...voids, ...pv], fracs, shortRecs };
 }
 
 /* ══════════ Short / Over บน Bin Card (เจ้าของสั่ง 28 ก.ย. 2026) ══════════ */
