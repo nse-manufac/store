@@ -19,7 +19,7 @@ import { lotsOf, suggestLots, traceLot, receiveLot, relot } from './core/lots.js
 // counts() ของสมุดชื่อชนกับ counts ที่เป็นรอบนับของในไฟล์นี้ จึงเรียกใหม่ว่า alive
 import { makeEntry, voidEntry, REASONS, KINDS, counts as alive, unknownKinds, round5, logRows, logSheet,
          setExpiry, missingExpiry, missingExpiryCounts, fracTolOf, FRAC_TOL, isFracAdj } from './core/ledger.js';
-import { balances, balancesAt, cardRows, oddBalances, receivedOfDoc, poStockOf, poStocks, poMoves, stillToIssue, overIssue, fracSweep, fracTwins, isFracLeft, lastIssueAt, fracCleanAt } from './core/balance.js';
+import { balances, balancesAt, cardRows, oddBalances, receivedOfDoc, poStockOf, poStocks, poMoves, stillToIssue, overIssue, fracSweep, fracTwinsOf, isFracLeft, lastMoveAt, fracCleanAt } from './core/balance.js';
 import { localDate, localTime, localDateTime, atFrom, atFromDateTime, todayLocal, rollDay, futureDateErr } from './core/localtime.js';
 import { writeBinCard, toCardLines, sheetNameFor, safeFileName, writeBuyPo } from './export/bincard.js';
 import { TABLES, dirtyRows, mergeIncoming, settlePushed, chunk, toWire,
@@ -1797,8 +1797,12 @@ createApp({
         && !voidTwins.value.some(t => t.id === e.id));   // ล้างเศษที่ถูกยกเลิกไปพร้อมกัน ไม่ต้องเตือน (ขึ้นข้อความของมันเองแล้ว)
       return later.length ? later[later.length - 1] : null;
     });
-    // ล้างเศษที่เกิดพร้อมจ่ายออกรายการนี้ — ยกเลิกไปด้วยกัน (เจ้าของเคาะ 23 พ.ย. 2026 · ตรรกะ fracTwins)
-    const voidTwins = computed(() => voidBox.row ? fracTwins(entries.value, entries.value.find(e => e.id === voidBox.row.id)) : []);
+    // ล้างเศษที่ทำตอนหรือหลังรายการนี้ (และใบที่คู่กัน) — ยกเลิกไปด้วยกัน (เจ้าของเคาะ 23 พ.ย. · ส่งคืน / รับเข้า 5 ธ.ค. 2026 · ตรรกะ fracTwinsOf)
+    // ชุดเดียวกับที่ voidBundle ยกเลิกจริง — แยกกันเมื่อไหร่ กล่องบอกอย่าง ทำจริงอีกอย่าง
+    const voidTwins = computed(() => {
+      const src = voidBox.row && entries.value.find(e => e.id === voidBox.row.id);
+      return src ? fracTwinsOf(entries.value, [src, ...voidPairs.value]) : [];
+    });
     /* คู่ทดแทน short ของ "คืนของ แบบ 2" (ส่งคืน ↔ รับเข้า ยอดเท่ากัน) — ยกเลิกข้างเดียวแล้วคงคลัง
      * เพี้ยนไปเท่ายอดนั้นเงียบ ๆ จึงต้องยกเลิกทั้งคู่เสมอ แบบเดียวกับล้างเศษ (ผู้ตรวจ #199 รอบ 3 ข้อ 1)
      * แยก computed จาก voidTwins เพราะข้อความในกล่องคนละเรื่องกัน (ล้างเศษโชว์ส่วนต่าง · คู่นี้โชว์ PO ปลายทาง) */
@@ -1815,8 +1819,9 @@ createApp({
      * แยกเมื่อไหร่ ทางหนึ่งจะยกเลิกครึ่งเดียวแล้วคงคลังเพี้ยนเงียบ ๆ */
     function voidBundle(src, by, reason) {
       const v = voidEntry(src, { by, reason });
-      const tw = fracTwins(entries.value, src).map(t => voidEntry(t, { by, reason: `ยกเลิกตามจ่ายออกที่ถูกยกเลิก: ${reason}` }));
-      const pr = pairTwins(entries.value, src).map(t => voidEntry(t, { by, reason: `ยกเลิกคู่ทดแทน short ที่คู่กัน: ${reason}` }));
+      const mates = pairTwins(entries.value, src);
+      const tw = fracTwinsOf(entries.value, [src, ...mates]).map(t => voidEntry(t, { by, reason: `ยกเลิกตามรายการที่ถูกยกเลิก: ${reason}` }));
+      const pr = mates.map(t => voidEntry(t, { by, reason: `ยกเลิกคู่ทดแทน short ที่คู่กัน: ${reason}` }));
       return { v, tw, pr, all: [v, ...tw, ...pr] };
     }
     async function doVoid() {
@@ -1944,8 +1949,8 @@ createApp({
     /* กดป้าย "เศษ" หรือปุ่มล้างเศษ → กล่องกรอกวันที่ · ชื่อผู้ล้าง แบบกล่องจ่ายออก (เจ้าของสั่ง 27 พ.ย. 2026 · เดิมเป็น prompt ถามชื่อ)
      * ตัวเลขในกล่องอ่านจาก bpAll ทุกครั้ง (แบบ bpIssRow) — เครื่องอื่นล้างไปก่อน กล่องก็เห็นว่าไม่มีเศษแล้ว */
     const bpFq = reactive({ open: false, pn: '', po: '', code: '', date: '', person: '' });
-    // พื้นเวลาของกล่องนี้ — ล้างเศษต้องไม่เก่ากว่าใบจ่ายออกใบล่าสุดของ PO + รหัสนั้น (lastIssueAt · core/balance.js)
-    const bpFqFloor = computed(() => (bpFq.open && entity.value ? lastIssueAt(entries.value, entity.value, bpFq.po, bpFq.code) : ''));
+    // พื้นเวลาของกล่องนี้ — ล้างเศษต้องไม่เก่ากว่าใบเข้า-ออกใบล่าสุดของ PO + รหัสนั้น (lastMoveAt · core/balance.js)
+    const bpFqFloor = computed(() => (bpFq.open && entity.value ? lastMoveAt(entries.value, entity.value, bpFq.po, bpFq.code) : ''));
     function bpFracOpen(po, code, pn = '') {
       Object.assign(bpFq, { open: true, pn, po, code, date: todayLocal(), person: bpFq.person || fsBy.value });   // ชื่อจำของครั้งก่อน
     }
@@ -1957,8 +1962,8 @@ createApp({
     async function bpFracClean() {
       const { po, code, pn, person, date } = bpFq;
       if (!person || !date || futureBlocked(date)) return;
-      /* กันไม่ให้เกิดรายการล้างเศษที่ at เก่ากว่าใบจ่ายออกใบล่าสุด — fracTwins ผูกคู่ไม่เจอ
-       * แล้วยกเลิกใบจ่ายทีหลังยอด PO จะขาดไปเท่าเศษเงียบ ๆ (ผู้ตรวจ #198 รอบ 1)
+      /* กันไม่ให้เกิดรายการล้างเศษที่ at เก่ากว่าใบเข้า-ออกใบล่าสุด — fracTwins ผูกคู่ไม่เจอ
+       * แล้วยกเลิกใบนั้นทีหลังยอด PO จะขาดไปเท่าเศษเงียบ ๆ (ผู้ตรวจ #198 รอบ 1)
        * :min ของช่องวันที่เป็นแค่ความสะดวก กันการพิมพ์ค่าเองไม่ได้ ด่านจริงอยู่ที่นี่ · ตัวตัดสินคือ fracCleanAt (core/balance.js) */
       const t = fracCleanAt(date, bpFqFloor.value);
       if (t.err) { flash(t.err, true); return; }
@@ -2915,13 +2920,16 @@ createApp({
       } catch (err) { flash(err.message, true); }
     }
 
+    /* บรรทัดในกล่องยืนยัน "เอากลับ" — ล้างเศษที่ยกเลิกตาม (เจ้าของสั่ง 5 ธ.ค. 2026) · หลักฐาน = PO · รหัส · ส่วนต่างที่จะกลับเข้ายอด */
+    const fracMsg = fr => fr.length ? `\n\n• ยกเลิกล้างเศษที่ทำหลังใบเหล่านี้ ${fr.length} รายการ`
+      + ` (${fr.map(e => `PO ${e.doc_ref} ${e.material_code} ${e.delta}`).join(', ')}) — ถ้ายังเหลือเศษจริง ป้าย "เศษ" จะกลับมาให้ล้างใหม่` : '';
     async function fsReopen(row) {
       try {
-        const { rec, voids, overRecs } = reopenShort(plain(row), entries.value, { by: fsBy.value, follows: shorts.value });
+        const { rec, voids, fracs, overRecs } = reopenShort(plain(row), entries.value, { by: fsBy.value, follows: shorts.value });
         if (voids.length) {
           // ของที่เบิกออกไปแล้ว ยกเลิกรับเข้าแล้วยอดจะติดลบ — เตือน ไม่บล็อก (A4)
           // หักสะสมต่อคู่ใน negAfterVoids — เทียบทีละใบจะเตือนน้อยกว่าจริง (ผู้ตรวจ #130 รอบ 6)
-          const neg = negAfterVoids(entries.value, voids);
+          const neg = negAfterVoids(entries.value, [...voids, ...fracs]);
           // รับเข้าจากคู่ทดแทน (คืนของ แบบ 2) ยกเลิกแล้วคงคลังไม่ขยับ — แยกบอก (ผู้ตรวจ #199)
           const { pairs, singles } = splitPairs(voids);
           if (!confirm('เอาเรื่องกลับ ='
@@ -2929,16 +2937,18 @@ createApp({
                   + ` (${singles.map(v => v.material_code + ' ' + v.qty).join(', ')})` : '')
               + (pairs.length ? `\n\n• ยกเลิกคู่ทดแทนจาก over ${pairs.length} คู่`
                   + ` (${pairs.map(v => v.material_code + ' ' + v.qty).join(', ')}) — ยอดคงคลังไม่เปลี่ยน · ยอดค้างของเรื่อง over กลับมา` : '')
+              + fracMsg(fracs)
               + neg.map(n => `\n\n⚠️ ${n.material_code} ถูกเบิกออกไปแล้ว ยกเลิกแล้วยอดคงคลังจะติดลบเป็น ${n.after}`).join('')
               + '\n\nทำต่อไหม')) return;
-          await db.put('entries', voids);
-          for (const v of voids) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
+          await db.put('entries', [...voids, ...fracs]);
+          for (const v of [...voids, ...fracs]) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
           db.announce('entries');
         }
         await fsPut(rec);
         // รับเข้าที่มาจาก "คืนของ แบบ 2" — คืนยอดค้างให้เรื่อง over คู่ด้วย
         for (const o of overRecs) await fsPut(o);
         flash('เปิดเรื่องกลับมาแล้ว · ยอดที่ปิดไว้ถูกล้าง' + (voids.length ? ` · ยกเลิก ${voids.length} รายการ` : '')
+              + (fracs.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${fracs.length} รายการ` : '')
               + (overRecs.length ? ` · คืนยอดค้างให้ over ${overRecs.length} เรื่อง` : ''));
       } catch (err) { flash(err.message, true); }
     }
@@ -3379,7 +3389,7 @@ createApp({
     async function foReopen(row) {
       try {
         await startOnce(starting, 'foreopen|' + row.id, async () => {
-          const { rec, voids, shortRecs } = reopenOver(plain(row), entries.value, { by: fsBy.value, follows: shorts.value });
+          const { rec, voids, fracs, shortRecs } = reopenOver(plain(row), entries.value, { by: fsBy.value, follows: shorts.value });
           // คู่ทดแทน short ยกเลิกแล้วคงคลังไม่ขยับ — แยกบอกจากส่งคืน Delta ที่คงคลังกลับมาจริง (ผู้ตรวจ #199)
           const { pairs, singles } = splitPairs(voids);
           if (!confirm(`เอาเรื่องกลับ = เปิดเรื่อง ${row.po} · ${row.code} ใหม่`
@@ -3387,16 +3397,18 @@ createApp({
                   + ` (${singles.map(v => v.qty).join(', ')}) — ยอดคงคลังจะกลับมาเท่าที่คืนไป` : '')
               + (pairs.length ? `\n\n• ยกเลิกคู่ทดแทน short ${pairs.length} คู่`
                   + ` (${pairs.map(v => v.qty).join(', ')}) — ยอดคงคลังไม่เปลี่ยน · ยอดค้างของเรื่อง short กลับมา` : '')
+              + fracMsg(fracs)
               + '\n\nทำต่อไหม')) return;
           if (voids.length) {
-            await db.put('entries', voids);
-            for (const v of voids) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
+            await db.put('entries', [...voids, ...fracs]);
+            for (const v of [...voids, ...fracs]) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
             db.announce('entries');
           }
           await fsPut(rec);
           // คู่ทดแทน short (คืนของ แบบ 2) — คืนยอดค้างให้เรื่อง short ด้วย
           for (const s of shortRecs) await fsPut(s);
           flash('เปิดเรื่องกลับมาแล้ว' + (voids.length ? ` · ยกเลิก ${voids.length} รายการ` : '')
+                + (fracs.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${fracs.length} รายการ` : '')
                 + (shortRecs.length ? ` · คืนยอดค้างให้ short ${shortRecs.length} เรื่อง` : ''));
         });
       } catch (err) { flash(err.message, true); }
