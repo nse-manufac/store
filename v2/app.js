@@ -1936,11 +1936,31 @@ createApp({
       bpAuto = bpFocus.value.exact;
       for (const x of bpAuto) { bpOpen[x.pn] = true; bpCode[bpKey(x.pn, x.code)] = true; }
     });
-    const bpDraw = drawing(bpShown, r => !!bpOpen[r.pn]);   // P/N ที่กางอยู่ขึ้นทันที
     /* กางทั้งหมด / พับทั้งหมด แบบแท็บ MRP (เจ้าของสั่ง 5 ธ.ค. 2026) — กางแค่ชั้น P/N ที่โชว์อยู่ (bpShown)
-     * พับทั้งหมด = พับทุกชั้น (P/N · รหัส · PO) แล้วล้าง bpAuto ด้วย ไม่งั้นเปลี่ยนคำค้นทีหลังจะไปพับ/กางแถวที่ไม่ได้กางให้ */
-    const bpOpenAll = () => { for (const r of bpShown.value) bpOpen[r.pn] = true; };
-    const bpCloseAll = () => { for (const o of [bpOpen, bpCode, bpLine]) for (const k of Object.keys(o)) o[k] = false; bpAuto = []; };
+     * กางทีละ BP_OPEN_STEP แถวต่อเฟรม ให้จอวาดก้อนแรกขึ้นก่อนแล้วค่อยตามมา (ผู้ตรวจ #231 ข้อ 1)
+     * bpBulk = กำลังอยู่ในโหมดกางทั้งหมด → bpDraw เลิกดันทุกแถวที่กางขึ้นทันที (keep) แล้ววาดทีละก้อนตามปกติ
+     *   ไม่งั้นกลับมาจากแท็บอื่น (drawN กลับเป็น 60) keep จะปล่อยทุกแถวที่กางอยู่พร้อมกัน
+     * พับทั้งหมด = หยุดรอบกางที่ค้าง · พับทุกชั้น (P/N · รหัส · PO) · ล้าง bpAuto ไม่งั้นเปลี่ยนคำค้นทีหลังจะไปพับ/กางแถวที่ไม่ได้กางให้ */
+    const BP_OPEN_STEP = 20;
+    const bpBulk = ref(false);
+    let bpOpenRun = 0;
+    const bpOpenAll = () => {
+      const pns = bpShown.value.map(r => r.pn), run = ++bpOpenRun;
+      bpBulk.value = true;
+      let i = 0;
+      const step = () => {
+        if (run !== bpOpenRun) return;
+        for (const end = Math.min(i + BP_OPEN_STEP, pns.length); i < end; i++) bpOpen[pns[i]] = true;
+        if (i < pns.length) requestAnimationFrame(() => setTimeout(step, 0));
+      };
+      step();
+    };
+    const bpCloseAll = () => {
+      bpOpenRun++; bpBulk.value = false;
+      for (const o of [bpOpen, bpCode, bpLine]) for (const k of Object.keys(o)) o[k] = false;
+      bpAuto = [];
+    };
+    const bpDraw = drawing(bpShown, r => !bpBulk.value && !!bpOpen[r.pn]);   // P/N ที่กางอยู่ขึ้นทันที (ยกเว้นตอนกางทั้งหมด)
     // รายการเคลื่อนไหว — คิดเฉพาะ PO × รหัสที่กางอยู่ (แถวที่พับไม่คิด)
     /* ล้างเศษของเก่า (เจ้าของเคาะ 23 พ.ย. 2026) — ปุ่มอยู่ในรายการเคลื่อนไหวของ PO ที่ค้างเศษ ไม่ทำตารางแยก
      * ตรรกะ isFracLeft / fracSweep (core/balance.js) · ตั้งแต่ #185 จ่ายออกแล้วระบบล้างให้เอง ที่เหลือคือของก่อนหน้านั้น */

@@ -1292,15 +1292,30 @@ console.log('=== หน้ายอดคงคลัง ราย P/N: กา�
 {
   const appF = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   const htmlF = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
-  ok('กางทั้งหมด = กาง P/N ทุกแถวที่โชว์อยู่ (bpShown)', /const bpOpenAll = \(\) => \{ for \(const r of bpShown\.value\) bpOpen\[r\.pn\] = true; \};/.test(appF));
-  ok('พับทั้งหมด = พับทุกชั้น P/N · รหัส · PO และล้าง bpAuto',
-     /const bpCloseAll = \(\) => \{ for \(const o of \[bpOpen, bpCode, bpLine\]\) for \(const k of Object\.keys\(o\)\) o\[k\] = false; bpAuto = \[\]; \};/.test(appF));
+  const openAll = appF.slice(appF.indexOf('const bpOpenAll = () => {'), appF.indexOf('const bpCloseAll = () => {'));
+  const closeAll = appF.slice(appF.indexOf('const bpCloseAll = () => {'), appF.indexOf('const bpDraw = drawing('));
+  ok('กางทั้งหมด = กาง P/N ทุกแถวที่โชว์อยู่ (bpShown) ทีละ BP_OPEN_STEP แถวต่อเฟรม (ผู้ตรวจ #231 ข้อ 1)',
+     /const pns = bpShown\.value\.map\(r => r\.pn\), run = \+\+bpOpenRun;/.test(openAll)
+     && /i < end; i\+\+\) bpOpen\[pns\[i\]\] = true;/.test(openAll)
+     && /if \(i < pns\.length\) requestAnimationFrame\(\(\) => setTimeout\(step, 0\)\);/.test(openAll)
+     && /if \(run !== bpOpenRun\) return;/.test(openAll) && /bpBulk\.value = true;/.test(openAll));
+  ok('พับทั้งหมด = หยุดรอบกางที่ค้าง · พับทุกชั้น P/N · รหัส · PO · ล้าง bpAuto',
+     /bpOpenRun\+\+; bpBulk\.value = false;/.test(closeAll)
+     && /for \(const o of \[bpOpen, bpCode, bpLine\]\) for \(const k of Object\.keys\(o\)\) o\[k\] = false;/.test(closeAll)
+     && /bpAuto = \[\];/.test(closeAll));
+  ok('ตอนกางทั้งหมด bpDraw ไม่ดันทุกแถวที่กางขึ้นทันที (วาดทีละก้อนตามปกติ)',
+     /const bpDraw = drawing\(bpShown, r => !bpBulk\.value && !!bpOpen\[r\.pn\]\);/.test(appF));
   ok('ส่งสองตัวออกจาก setup()', /flip, bpOpenAll, bpCloseAll,/.test(appF));
-  // ปุ่มอยู่ในฝั่งราย P/N (template v-else ของ balView) ไม่ขึ้นตอนดูรายรหัส
-  const seg = htmlF.slice(htmlF.indexOf(`<span v-if="balView==='code'"`), htmlF.indexOf('<!-- เศษค้างของเก่าส่วนใหญ่อยู่ใน PO ที่ซ่อนไว้'));
-  ok('ปุ่มกางทั้งหมด / พับทั้งหมด อยู่ในหัวตารางราย P/N (ไม่ขึ้นตอนดูรายรหัส)',
-     seg.includes('<template v-else>') && seg.includes('@click="bpOpenAll" data-bp-openall>กางทั้งหมด</button>')
-     && seg.includes('@click="bpCloseAll" data-bp-closeall>พับทั้งหมด</button>'));
+  // ปุ่มต้องอยู่ "ข้างใน" <template v-else> ที่คู่กับ v-if="balView==='code'" ไม่ใช่แค่อยู่แถวเดียวกัน (ผู้ตรวจ #231 ข้อ 2)
+  const vIf = htmlF.indexOf(`<span v-if="balView==='code'"`);
+  const tOpen = htmlF.indexOf('<template v-else>', vIf);
+  const tClose = htmlF.indexOf('</template>', tOpen);
+  const bOpen = htmlF.indexOf('@click="bpOpenAll" data-bp-openall>กางทั้งหมด</button>');
+  const bClose = htmlF.indexOf('@click="bpCloseAll" data-bp-closeall>พับทั้งหมด</button>');
+  ok('ปุ่มกางทั้งหมด / พับทั้งหมด อยู่ข้างใน <template v-else> ของมุมมองราย P/N (ไม่ขึ้นตอนดูรายรหัส)',
+     vIf > 0 && tOpen > vIf && tOpen - vIf < 400 && bOpen > tOpen && bOpen < tClose && bClose > tOpen && bClose < tClose
+     && htmlF.indexOf('data-bp-openall') === htmlF.lastIndexOf('data-bp-openall')
+     && htmlF.indexOf('data-bp-closeall') === htmlF.lastIndexOf('data-bp-closeall'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
