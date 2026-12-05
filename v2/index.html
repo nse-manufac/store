@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-05.1">
+<meta name="app-version" content="2026-12-05.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1618,6 +1618,8 @@ textarea{font:inherit}
                 <label class="row hint" style="gap:5px;flex-wrap:nowrap"><input type="checkbox" v-model="bpClosed" style="width:16px;height:16px">
                   รวม PO ที่ปิดแล้ว</label>
                 <span class="hint">{{ bpShown.length }} P/N</span>
+                <button class="btn noprint" @click="bpOpenAll" data-bp-openall>กางทั้งหมด</button>
+                <button class="btn noprint" @click="bpCloseAll" data-bp-closeall>พับทั้งหมด</button>
               </template>
             </div>
             <!-- เศษค้างของเก่าส่วนใหญ่อยู่ใน PO ที่ซ่อนไว้ (ผู้ตรวจ #186 · เจ้าของเคาะ 24 พ.ย.) -->
