@@ -1288,5 +1288,39 @@ console.log('\n=== แก้ยอดรายการรับเข้า (�
      && /v-else-if="rvFixChk && rvFixChk\.low"[^>]*data-rvfix-low>\s*รับน้อยกว่าที่จ่ายไปแล้ว/.test(htmlR));
 }
 
+console.log('=== หน้ายอดคงคลัง ราย P/N: กางทั้งหมด / พับทั้งหมด (เจ้าของสั่ง 5 ธ.ค. 2026) ===');
+{
+  const appF = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlF = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const openAll = appF.slice(appF.indexOf('const bpOpenAll = () => {'), appF.indexOf('const bpCloseAll = () => {'));
+  const closeAll = appF.slice(appF.indexOf('const bpCloseAll = () => {'), appF.indexOf('const bpDraw = drawing('));
+  ok('กางทั้งหมด = กาง P/N ทุกแถวที่โชว์อยู่ (bpShown) ทีละ BP_OPEN_STEP แถวต่อเฟรม (ผู้ตรวจ #231 ข้อ 1)',
+     /const pns = bpShown\.value\.map\(r => r\.pn\)\.filter\(pn => !bpOpen\[pn\]\), run = \+\+bpOpenRun;/.test(openAll)
+     && /i < end; i\+\+\) \{ bpBulk\[pns\[i\]\] = true; bpOpen\[pns\[i\]\] = true; \}/.test(openAll)
+     && /if \(i < pns\.length\) requestAnimationFrame\(\(\) => setTimeout\(step, 0\)\);/.test(openAll)
+     && /if \(run !== bpOpenRun\) return;/.test(openAll));
+  ok('พับทั้งหมด = หยุดรอบกางที่ค้าง · พับทุกชั้น P/N · รหัส · PO · ล้าง bpBulk · ล้าง bpAuto',
+     /bpOpenRun\+\+;/.test(closeAll)
+     && /for \(const o of \[bpOpen, bpCode, bpLine, bpBulk\]\) for \(const k of Object\.keys\(o\)\) o\[k\] = false;/.test(closeAll)
+     && /bpAuto = \[\];/.test(closeAll));
+  ok('แถวที่กางทั้งหมดกางให้ ไม่นับใน keep ของ bpDraw (วาดทีละก้อน) · แถวที่กางเองยังขึ้นทันที (ผู้ตรวจ #231 รอบ 2 ข้อ 1)',
+     /const bpDraw = drawing\(bpShown, r => !!bpOpen\[r\.pn\] && !bpBulk\[r\.pn\]\);/.test(appF) && /const bpBulk = reactive\(\{\}\);/.test(appF));
+  // ค้นรหัส → ล้างช่อง: พับคืนเฉพาะชั้นที่คำค้นกางให้เอง ไม่พับแถวที่กางไว้ก่อน (ผู้ตรวจ #231 รอบ 2 ข้อ 2)
+  ok('เปลี่ยนคำค้นแล้วพับคืนเฉพาะชั้นที่คำค้นเก่ากางให้เอง (hadPn / hadCode)',
+     /for \(const x of bpAuto\) \{ if \(!x\.hadPn\) bpOpen\[x\.pn\] = false; if \(!x\.hadCode\) bpCode\[bpKey\(x\.pn, x\.code\)\] = false; \}/.test(appF)
+     && /bpAuto = bpFocus\.value\.exact\.map\(x => \(\{ \.\.\.x, hadPn: !!bpOpen\[x\.pn\], hadCode: !!bpCode\[bpKey\(x\.pn, x\.code\)\] \}\)\);/.test(appF));
+  ok('ส่งสองตัวออกจาก setup()', /flip, bpOpenAll, bpCloseAll,/.test(appF));
+  // ปุ่มต้องอยู่ "ข้างใน" <template v-else> ที่คู่กับ v-if="balView==='code'" ไม่ใช่แค่อยู่แถวเดียวกัน (ผู้ตรวจ #231 ข้อ 2)
+  const vIf = htmlF.indexOf(`<span v-if="balView==='code'"`);
+  const tOpen = htmlF.indexOf('<template v-else>', vIf);
+  const tClose = htmlF.indexOf('</template>', tOpen);
+  const bOpen = htmlF.indexOf('@click="bpOpenAll" data-bp-openall>กางทั้งหมด</button>');
+  const bClose = htmlF.indexOf('@click="bpCloseAll" data-bp-closeall>พับทั้งหมด</button>');
+  ok('ปุ่มกางทั้งหมด / พับทั้งหมด อยู่ข้างใน <template v-else> ของมุมมองราย P/N (ไม่ขึ้นตอนดูรายรหัส)',
+     vIf > 0 && tOpen > vIf && tOpen - vIf < 400 && bOpen > tOpen && bOpen < tClose && bClose > tOpen && bClose < tClose
+     && htmlF.indexOf('data-bp-openall') === htmlF.lastIndexOf('data-bp-openall')
+     && htmlF.indexOf('data-bp-closeall') === htmlF.lastIndexOf('data-bp-closeall'));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
