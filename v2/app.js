@@ -1931,36 +1931,39 @@ createApp({
     //    callback ของ watch ไม่นับเป็นของที่ watch ดู จึงอ่าน bpFocus ข้างในได้ (คิดเฉพาะตอนคำค้นเปลี่ยน)
     // + balZero · bpClosed: พิมพ์รหัสแล้วไม่เจอ → ติ๊กยอดศูนย์ / รวม PO ที่ปิดแล้วทีหลัง ก็กางให้ ไม่ว่าติ๊กอันไหนก่อน (1–2 ธ.ค. 2026)
     //   ref ถูก ๆ ทั้งสามตัว ไม่ลาก bpAll
+    // + ตอนคำค้นเปลี่ยน พับคืนเฉพาะชั้นที่คำค้นเก่ากางให้เอง (hadPn / hadCode) — แถวที่กางอยู่ก่อนแล้ว (กางเอง · กางทั้งหมด) คงไว้
+    //   ไม่งั้นกางทั้งหมด → ค้นรหัส → ล้างช่อง แล้ว P/N ที่ค้นเจอพับเองทั้งที่กางไว้ (ผู้ตรวจ #231 รอบ 2 ข้อ 2)
     watch([balQ, balZero, bpClosed], () => {
-      for (const x of bpAuto) { bpOpen[x.pn] = false; bpCode[bpKey(x.pn, x.code)] = false; }
-      bpAuto = bpFocus.value.exact;
+      for (const x of bpAuto) { if (!x.hadPn) bpOpen[x.pn] = false; if (!x.hadCode) bpCode[bpKey(x.pn, x.code)] = false; }
+      bpAuto = bpFocus.value.exact.map(x => ({ ...x, hadPn: !!bpOpen[x.pn], hadCode: !!bpCode[bpKey(x.pn, x.code)] }));
       for (const x of bpAuto) { bpOpen[x.pn] = true; bpCode[bpKey(x.pn, x.code)] = true; }
     });
     /* กางทั้งหมด / พับทั้งหมด แบบแท็บ MRP (เจ้าของสั่ง 5 ธ.ค. 2026) — กางแค่ชั้น P/N ที่โชว์อยู่ (bpShown)
      * กางทีละ BP_OPEN_STEP แถวต่อเฟรม ให้จอวาดก้อนแรกขึ้นก่อนแล้วค่อยตามมา (ผู้ตรวจ #231 ข้อ 1)
-     * bpBulk = กำลังอยู่ในโหมดกางทั้งหมด → bpDraw เลิกดันทุกแถวที่กางขึ้นทันที (keep) แล้ววาดทีละก้อนตามปกติ
-     *   ไม่งั้นกลับมาจากแท็บอื่น (drawN กลับเป็น 60) keep จะปล่อยทุกแถวที่กางอยู่พร้อมกัน
-     * พับทั้งหมด = หยุดรอบกางที่ค้าง · พับทุกชั้น (P/N · รหัส · PO) · ล้าง bpAuto ไม่งั้นเปลี่ยนคำค้นทีหลังจะไปพับ/กางแถวที่ไม่ได้กางให้ */
+     * bpBulk = P/N ที่ปุ่มกางทั้งหมดเป็นคนกาง (เฉพาะแถวที่ยังพับอยู่ตอนกด) → bpDraw ไม่นับแถวพวกนี้ใน keep
+     *   keep ("P/N ที่กางอยู่ขึ้นทันที") จึงยังทำงานกับแถวที่กางเอง / คำค้นกาง แต่ไม่ดันทุกแถวขึ้นพร้อมกัน
+     *   ตอนกลับมาจากแท็บอื่น (drawN กลับเป็น 60) — ตารางวาดทีละก้อนตามปกติ (ผู้ตรวจ #231 รอบ 2 ข้อ 1)
+     * พับทั้งหมด = หยุดรอบกางที่ค้าง · พับทุกชั้น (P/N · รหัส · PO) · ล้าง bpBulk · ล้าง bpAuto
+     *   ไม่งั้นเปลี่ยนคำค้นทีหลังจะไปพับ/กางแถวที่ไม่ได้กางให้ */
     const BP_OPEN_STEP = 20;
-    const bpBulk = ref(false);
+    const bpBulk = reactive({});
     let bpOpenRun = 0;
     const bpOpenAll = () => {
-      const pns = bpShown.value.map(r => r.pn), run = ++bpOpenRun;
-      bpBulk.value = true;
+      const pns = bpShown.value.map(r => r.pn).filter(pn => !bpOpen[pn]), run = ++bpOpenRun;
       let i = 0;
       const step = () => {
         if (run !== bpOpenRun) return;
-        for (const end = Math.min(i + BP_OPEN_STEP, pns.length); i < end; i++) bpOpen[pns[i]] = true;
+        for (const end = Math.min(i + BP_OPEN_STEP, pns.length); i < end; i++) { bpBulk[pns[i]] = true; bpOpen[pns[i]] = true; }
         if (i < pns.length) requestAnimationFrame(() => setTimeout(step, 0));
       };
       step();
     };
     const bpCloseAll = () => {
-      bpOpenRun++; bpBulk.value = false;
-      for (const o of [bpOpen, bpCode, bpLine]) for (const k of Object.keys(o)) o[k] = false;
+      bpOpenRun++;
+      for (const o of [bpOpen, bpCode, bpLine, bpBulk]) for (const k of Object.keys(o)) o[k] = false;
       bpAuto = [];
     };
-    const bpDraw = drawing(bpShown, r => !bpBulk.value && !!bpOpen[r.pn]);   // P/N ที่กางอยู่ขึ้นทันที (ยกเว้นตอนกางทั้งหมด)
+    const bpDraw = drawing(bpShown, r => !!bpOpen[r.pn] && !bpBulk[r.pn]);   // P/N ที่กางอยู่ขึ้นทันที (ยกเว้นแถวที่กางทั้งหมดกางให้)
     // รายการเคลื่อนไหว — คิดเฉพาะ PO × รหัสที่กางอยู่ (แถวที่พับไม่คิด)
     /* ล้างเศษของเก่า (เจ้าของเคาะ 23 พ.ย. 2026) — ปุ่มอยู่ในรายการเคลื่อนไหวของ PO ที่ค้างเศษ ไม่ทำตารางแยก
      * ตรรกะ isFracLeft / fracSweep (core/balance.js) · ตั้งแต่ #185 จ่ายออกแล้วระบบล้างให้เอง ที่เหลือคือของก่อนหน้านั้น */
