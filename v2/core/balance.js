@@ -165,7 +165,7 @@ export function poMoves(entries, entity, docRef, code) {
  * แยกเป็นรายการปรับยอดต่างหาก ไม่แก้ยอดจ่าย (เจ้าของเลือกแบบ ก) — ยอดจ่ายยังตรงกับที่คีย์
  * counted_qty = 0 · book = คงเหลือ PO ก่อนล้าง → delta = −เศษ · ยอดรวมของรหัสก็ขยับตามด้วย (เศษนั้นไม่มีอยู่จริง)
  * ผู้เรียกต้องเขียนรายการที่คืนลงสมุดเอง · ไม่มีเศษ = []
- * at ของรายการล้างเศษไม่เก่ากว่าใบจ่ายออกใบล่าสุดของ PO + รหัสนั้น (lastIssueAt) — ผู้ตรวจ #198 ข้อสังเกต 1
+ * at ของรายการล้างเศษไม่เก่ากว่าใบเข้า-ออกใบล่าสุดของ PO + รหัสนั้น (lastMoveAt) — ผู้ตรวจ #198 ข้อสังเกต 1
  *   คีย์จ่ายย้อนหลังก่อนใบที่มีอยู่แล้ว → ล้างเศษที่เวลาใบล่าสุดแทนเวลาที่คีย์ย้อน ไม่งั้น fracTwins ของใบล่าสุดผูกคู่ไม่เจอ
  *   ยกเลิกใบนั้นทีหลัง รายการ −เศษ ค้าง ยอด PO ขาดไปเท่าเศษเงียบ ๆ · ด่านอยู่ที่นี่ที่เดียว ครอบทุกทางที่เรียก
  */
@@ -177,7 +177,7 @@ export function fracSweep(entries, entity, po, codes, tolOf, by = {}) {
   for (const c of new Set((codes || []).map(String))) {
     const r = st.get(c), tol = Number(tolOf(c)) || 0;
     if (!isFracLeft(r, tol)) continue;
-    const floor = lastIssueAt(entries, entity, ref, c);
+    const floor = lastMoveAt(entries, entity, ref, c);
     const at = by.at && floor && String(by.at) < floor ? floor : by.at;
     out.push(fracEntry(entity, { po: ref, code: c, bal: r.bal, tol }, { ...by, at }, seen));
   }
@@ -212,20 +212,21 @@ function fracEntry(entity, { po, code, bal, tol }, { person, device = '', at, pa
 }
 
 /**
- * เวลา at ของใบจ่ายออกที่ยังไม่ยกเลิก ใบล่าสุดของ PO + รหัสนั้น — '' ถ้ายังไม่มีใบจ่าย
+ * เวลา at ของใบเข้า-ออกที่ยังไม่ยกเลิก (รับเข้า · ส่งคืน · จ่ายออก ที่ใส่ PO) ใบล่าสุดของ PO + รหัสนั้น — '' ถ้ายังไม่มี
+ *   เดิมนับแค่จ่ายออก (lastIssueAt) · ตั้งแต่ล้างเศษผูกกับส่งคืน / รับเข้าด้วย (เจ้าของสั่ง 5 ธ.ค. 2026) พื้นต้องนับใบพวกนั้นด้วย
  * = พื้นเวลาที่รายการล้างเศษของคู่นี้ต้องไม่เก่ากว่า เพราะ fracTwins ผูกคู่ด้วย String(x.at) >= String(e.at) (และ created_at — #211)
  * ล้างเศษที่ at เก่ากว่าใบจ่าย → ยกเลิกใบจ่ายแล้วรายการ −เศษ ค้างอยู่ ยอด PO ขาดไปเท่าเศษเงียบ ๆ
  * (คงเหลือที่ค้างเกินเกณฑ์ ป้าย "เศษ" จึงไม่ขึ้นให้ใครเห็นอีก · ผู้ตรวจ #198 รอบ 1)
  * ทุกทางที่ให้คนเลือกวันที่ล้างเศษเองต้องเทียบกับค่านี้ก่อนบันทึก — ห้ามคลายเงื่อนไข at ใน fracTwins แทน
  *   (คลายแล้วเศษไปผูกกับใบที่ไม่เกี่ยว · แก้ fracTwins ได้แค่ทางที่ผูกน้อยลง เช่น created_at ของ #211 · CLAUDE.md ข้อ 7)
  */
-export function lastIssueAt(entries, entity, po, code) {
+export function lastMoveAt(entries, entity, po, code) {
   need(entity);
   const ref = String(po || ''), c = String(code);
   if (!ref) return '';
   let max = '';
   for (const e of entries) {
-    if (e.entity !== entity || !counts(e) || e.kind !== 'issue') continue;
+    if (e.entity !== entity || !counts(e) || !PO_FIELD[e.kind]) continue;
     if (String(e.doc_ref) !== ref || String(e.material_code) !== c) continue;
     const at = String(e.at || '');
     if (at > max) max = at;
@@ -235,8 +236,8 @@ export function lastIssueAt(entries, entity, po, code) {
 
 /**
  * เวลา at ของรายการล้างเศษจากกล่องที่ให้คนเลือกวันที่เอง — คืน { at } หรือ { err } (ข้อความแดง)
- * floor = lastIssueAt ของ PO + รหัสนั้น ('' = ยังไม่มีใบจ่าย ไม่มีพื้น)
- *   - วันที่เลือกอยู่ก่อนวันของใบจ่ายล่าสุด → err (ล้างย้อนข้ามใบจ่ายไม่ได้)
+ * floor = lastMoveAt ของ PO + รหัสนั้น ('' = ยังไม่มีใบเข้า-ออก ไม่มีพื้น)
+ *   - วันที่เลือกอยู่ก่อนวันของใบเข้า-ออกล่าสุด → err (ล้างย้อนข้ามใบนั้นไม่ได้)
  *   - วันเดียวกับใบจ่าย แต่ atFrom ยืมเวลาในวันจากนาฬิกาตอนกด ซึ่งย้อนกว่าเวลาในใบที่คีย์ย้อนหลังไว้
  *     → at = floor ขยับแค่เวลาในวัน วันที่ที่บันทึกยังเป็นวันที่คนเลือก ไม่ใช่การเปลี่ยนวันเงียบ ๆ
  * แยกออกมาจาก bpFracClean ให้เทสด้วยการรันจริงได้ (ผู้ตรวจ #198 ข้อสังเกต 2)
@@ -245,14 +246,19 @@ export function fracCleanAt(date, floor, now = new Date()) {
   let at = atFrom(date, now);
   if (floor && at < floor) {
     if (localDate(at) !== localDate(floor))
-      return { err: `ล้างเศษย้อนหลังก่อนวันที่จ่ายออกครั้งล่าสุด (${localDate(floor)}) ไม่ได้ — เลือกวันที่ตั้งแต่วันนั้นขึ้นไป` };
+      return { err: `ล้างเศษย้อนหลังก่อนวันที่ของ PO นี้เข้า-ออกครั้งล่าสุด (${localDate(floor)}) ไม่ได้ — เลือกวันที่ตั้งแต่วันนั้นขึ้นไป` };
     at = floor;
   }
   return { at };
 }
 
-/** รายการล้างเศษของ PO + รหัสเดียวกันที่ทำตั้งแต่จ่ายออกรายการนี้เป็นต้นไป (ยังไม่ยกเลิก)
+/** รายการล้างเศษของ PO + รหัสเดียวกันที่ทำตั้งแต่รายการนี้เป็นต้นไป (ยังไม่ยกเลิก)
  *  ยกเลิกจ่ายออกแล้วต้องยกเลิกพวกนี้ด้วย (เจ้าของเคาะ 23 + 25 พ.ย. 2026)
+ *  ส่งคืน Delta กับรับเข้าก็เหมือนกัน (เจ้าของสั่ง 5 ธ.ค. 2026) — ทุกชนิดที่นับเข้ายอด PO (PO_FIELD)
+ *    รับ 450 จ่าย 437.10025 คืน 12 → เหลือเศษ 0.89975 → ล้าง → ยกเลิกใบคืน 12 แล้วเศษไม่ยกเลิกตาม
+ *    ยอด PO = 12 ทั้งที่จริง 12.89975 · ขาดเงียบ ๆ เพราะเกินเกณฑ์แล้ว ป้าย "เศษ" ไม่ขึ้น
+ *  ยกเลิกเกิน (เช่นยกเลิกรับเข้าใบแรก เศษทุกรอบหลังจากนั้นยกเลิกตาม) = ยอดกลับเป็นยอดดิบ ป้ายเศษขึ้นให้ล้างใหม่
+ *  ยกเลิกขาด = ยอดขาดซ่อนอยู่ตลอดไป → เลือกทางยกเลิกเกินเสมอ (หลักเดียวกับ #191)
  *  เศษที่ล้างหลังจ่ายรายการนี้ คิดจากยอดที่รวมรายการนี้อยู่ — จ่ายหายไปแล้วเศษนั้นก็ไม่มีจริง
  *  ถ้าเก็บไว้ ยอด PO กับยอดรวมจะขาดไปเท่าเศษเงียบ ๆ (ยอดที่เหลือเกินเกณฑ์ ไม่มีป้ายเศษให้เห็น)
  *    - ล้างพร้อมจ่าย: saveOut ส่ง at ตัวเดียวกับใบจ่าย → เวลาเท่ากัน
@@ -263,10 +269,18 @@ export function fracCleanAt(date, floor, now = new Date()) {
  *    รับ → จ่าย → ล้างเศษ → รับเพิ่ม → จ่ายใหม่ลงเวลาเดียวกัน: เศษคิดจากยอดที่ยังไม่มีใบใหม่
  *    ผูกตาม at อย่างเดียว ยกเลิกใบใหม่แล้วเศษที่ล้างไปฟื้นกลับมาในยอด · ใบไม่มี created_at (ข้อมูลเก่า) = ผูกตาม at เหมือนเดิม */
 export function fracTwins(entries, e) {
-  if (!e || e.kind !== 'issue' || !e.doc_ref) return [];
+  if (!e || !PO_FIELD[e.kind] || !e.doc_ref) return [];
   return entries.filter(x => x.entity === e.entity && isFracAdj(x) && !x.voided && String(x.at) >= String(e.at)
                              && String(x.created_at || '') >= String(e.created_at || '')
                              && String(x.doc_ref) === String(e.doc_ref) && String(x.material_code) === String(e.material_code));
+}
+
+/** fracTwins ของหลายรายการพร้อมกัน (ใบที่กด + ใบที่ยกเลิกตาม เช่นคู่ทดแทน · ใบที่ "เอากลับ" ยกเลิก)
+ *  ไม่ซ้ำ · ไม่คืนรายการที่อยู่ใน list อยู่แล้ว · ทุกทางที่ยกเลิกหลายใบพร้อมกันต้องเรียกตัวนี้ ไม่ใช่ fracTwins ทีละใบเอง */
+export function fracTwinsOf(entries, list) {
+  const own = new Set((list || []).filter(Boolean).map(e => e.id)), out = new Map();
+  for (const e of list || []) for (const t of fracTwins(entries, e)) if (!own.has(t.id)) out.set(t.id, t);
+  return [...out.values()];
 }
 
 /** ยังต้องจ่ายอีก = ตามสูตร − จ่ายแล้ว · null ถ้ายังไม่รู้ยอดตามสูตร (ไม่เดาเป็น 0) · ติดลบ = จ่ายเกินสูตรแล้ว */
