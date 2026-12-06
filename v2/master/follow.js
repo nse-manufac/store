@@ -1458,6 +1458,43 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
 }
 
 /**
+ * รายการเคลื่อนไหวของคู่ PO + รหัส ให้หน้าต่าง "ตรวจ · แก้" ของคืนซ้ำ (เจ้าของสั่ง 6 ธ.ค. 2026 — ตรวจ แก้ กลับที่เดิม ในที่เดียว ไม่ต้องสลับแท็บ)
+ * เฉพาะรับเข้า / ส่งคืนที่ยังไม่ยกเลิก ของนิติบุคคลนี้ (A3) · ส่งคืนบอกว่าผูกกับเรื่อง over ไหน · เรียงตามวันที่
+ * คืน [{ e, kind: 'receive' | 'sendback', story: เรื่องที่ผูก | null, gone: เรื่องที่ผูกแต่ถูกยกเลิกไปแล้ว | null }]
+ * ⚠️ gone — ยกเลิกเรื่องที่คืนไปบางส่วนแล้ว ใบส่งคืนยังอยู่ในสมุด (ยังนับในคืนไปรวม) แต่ไม่มีเรื่องให้กด เอากลับ
+ *    ต้องบอกให้เห็นและยกเลิกใบนั้นตรง ๆ ไม่งั้นคนไปเอากลับเรื่องที่ไม่ผิด (ผู้ตรวจ #234 ข้อ ก)
+ */
+export function pairMoves(entries, follows, { entity, po, code } = {}) {
+  if (!txt(entity)) return [];
+  const k = pairKey(po, code), byEntry = new Map(), goneBy = new Map();
+  for (const f of follows || []) {
+    if (!f || f.kind !== 'over' || f.entity !== entity) continue;
+    for (const id of idsOf(f.return_entry_id)) (f.voided ? goneBy : byEntry).set(id, f);
+  }
+  return (entries || []).filter(e => e && !e.voided && e.entity === entity && (e.kind === 'receive' || e.kind === 'sendback')
+      && pairKey(e.doc_ref, e.material_code) === k)
+    .map(e => {
+      const story = e.kind === 'sendback' ? byEntry.get(e.id) || null : null;
+      return { e, kind: e.kind, story, gone: e.kind === 'sendback' && !story ? goneBy.get(e.id) || null : null };
+    })
+    .sort((a, b) => txt(a.e.at).localeCompare(txt(b.e.at)) || txt(a.e.id).localeCompare(txt(b.e.id)));
+}
+
+/**
+ * หน้าต่างตรวจคืนซ้ำอยู่ขั้นไหน — คืน 'return' | 'cancel' | 'done'
+ *   'return' ยังคืนเกินยอดที่เกินจริง (หรือคิดไม่ได้) → กด เอากลับ ที่เรื่องของใบส่งคืนที่ซ้ำ
+ *   'cancel' ไม่คืนเกินแล้ว แต่ยังมีเรื่องเปิดค้าง ทั้งที่ไม่มีของเกินเหลือให้คืน (ยอดเกินตอนนี้ต่ำกว่า OVER_MIN)
+ *            = เรื่องที่เพิ่งเอากลับมา → กด ยกเลิกเรื่อง ไม่งั้นจะมีคนกดคืนของซ้ำอีก
+ *   'done'   เรียบร้อย
+ * bad = คู่นี้ยังอยู่ในกล่องคืนซ้ำ (verdict ไม่ใช่ ok) · open = เรื่องที่ยังเปิด · over = ยอดเกินตอนนี้ (null = คิดไม่ได้)
+ */
+export function doubleFixStep({ bad = false, open = [], over = null } = {}) {
+  if (bad) return 'return';
+  if ((open || []).length && over != null && over < OVER_MIN) return 'cancel';
+  return 'done';
+}
+
+/**
  * เอาเรื่อง over กลับ (กด "คืนแล้ว" ผิด หรือคืนซ้ำ) — เปิดเรื่องใหม่ และยกเลิกรายการส่งคืนที่ผูกไว้ทุกรอบ
  * ยกเลิกแบบไม่ลบ (B1) · ยอดคงคลังกลับมาเท่าที่คืนไป · คืน { rec, voids } — ผู้เรียกบันทึก voids ลงสมุดเอง
  * ⚠️ เดิมไม่มีทางย้อน · ยกเลิกรายการส่งคืนที่แท็บ Log แล้วเรื่องยังขึ้น "คืนครบแล้ว" ค้างไว้

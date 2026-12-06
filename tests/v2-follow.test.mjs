@@ -3231,5 +3231,65 @@ console.log('\n=== DRV. คืนหลายเรื่อง: ตัดสิ
      && htmlN.includes('@click="foReopen(x.row)">เอากลับ</button>'));
 }
 
+console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เดิม — หน้าต่างตรวจคืนซ้ำ + แถบกลับไปที่เดิม (เจ้าของสั่ง 6 ธ.ค. 2026) ===');
+{
+  const { pairMoves, doubleFixStep } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H001';
+  const mv = (id, kind, at, qty, extra = {}) => ({ id, kind, entity: E, doc_ref: PO, material_code: 'c1', qty, at, ...extra });
+  const ents = [mv('S2', 'sendback', '2026-12-03T03:00:00.000Z', 100), mv('R1', 'receive', '2026-08-20T03:00:00.000Z', 1200),
+    mv('S1', 'sendback', '2026-11-20T03:00:00.000Z', 100), mv('S0', 'sendback', '2026-11-21T03:00:00.000Z', 5, { voided: true }),
+    mv('S9', 'sendback', '2026-11-22T03:00:00.000Z', 7, { entity: 'OTHER' }), mv('R9', 'receive', '2026-08-21T03:00:00.000Z', 9, { doc_ref: 'PO-X' }),
+    mv('I1', 'issue', '2026-09-01T03:00:00.000Z', 50)];
+  const st1 = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 100, part_no: 'PN' }), id: 'O1', return_entry_id: 'S1' };
+  const st2 = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 100, part_no: 'PN' }), id: 'O2', return_entry_id: 'S2' };
+  const m = pairMoves(ents, [st1, st2, { ...st1, id: 'OV', voided: true, return_entry_id: 'S2' }], { entity: E, po: PO, code: 'C1' });
+  ok('pairMoves: รับเข้า + ส่งคืนของคู่นี้เท่านั้น · ไม่เอาที่ยกเลิก / นิติบุคคลอื่น / PO อื่น / จ่ายออก · เรียงตามวันที่ · รหัสตัวเล็กใหญ่ไม่สน',
+     m.map(x => x.e.id).join(',') === 'R1,S1,S2', m.map(x => x.e.id).join(','));
+  ok('pairMoves: ส่งคืนบอกเรื่องที่ผูก (ไม่เอาเรื่องที่ยกเลิก) · รับเข้าไม่มีเรื่อง',
+     m[0].story === null && m[1].story.id === 'O1' && m[2].story.id === 'O2');
+  ok('pairMoves: ไม่มีนิติบุคคล = [] (A3)', pairMoves(ents, [st1], { entity: '', po: PO, code: 'C1' }).length === 0);
+
+  ok('doubleFixStep: ยังคืนเกิน = return', doubleFixStep({ bad: true, open: [st1], over: -100 }) === 'return');
+  ok('doubleFixStep: ไม่เกินแล้ว แต่มีเรื่องเปิดค้างที่ไม่มีของให้คืน = cancel', doubleFixStep({ bad: false, open: [st2], over: 0 }) === 'cancel');
+  ok('doubleFixStep: เรื่องเปิดที่ยังมีของเกินให้คืนจริง = done (เรื่องนั้นถูกต้อง)', doubleFixStep({ bad: false, open: [st2], over: 50 }) === 'done');
+  ok('doubleFixStep: คิดยอดเกินไม่ได้ ไม่สั่งยกเลิกเรื่อง · ไม่มีเรื่องค้าง = done',
+     doubleFixStep({ bad: false, open: [st2], over: null }) === 'done' && doubleFixStep({}) === 'done');
+
+  const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: ปุ่ม "ตรวจ · แก้" ในกล่องคืนซ้ำเปิดหน้าต่างตรวจ · หน้าต่างใช้ pairMoves + doubleFixStep',
+     htmlN.includes('@click="chkOpen(g)">ตรวจ · แก้ ›</button>') && htmlN.includes('<div class="modal" v-if="chk.open" @click.self="chk.open=false">')
+     && appN.includes('pairMoves(entries.value, shorts.value, { entity: entity.value, po: chk.po, code: chk.code })')
+     && appN.includes('const chkStep = computed(() => doubleFixStep({'));
+  ok('จอ: แก้ในหน้าต่างเดียวกัน — เอากลับ (foReopen) ตอนขั้น return · ยกเลิกเรื่อง (foVoid) ตอนขั้น cancel · ช่องผู้บันทึกในหน้าต่าง',
+     htmlN.includes(`<button v-if="m.story && chkStep === 'return'"`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
+     && htmlN.includes('@click="foVoid(s)">ยกเลิกเรื่อง</button>') && (htmlN.match(/v-model\.trim="fsBy"/g) || []).length >= 5);
+  ok('จอ: ไปการ์ด PO ผ่าน trailGo (จำแท็บ ตัวกรอง ตำแหน่งจอ หน้าต่างตรวจ) · แถบกลับไปที่เดิมเรียก trailBack แล้วเปิดหน้าต่างตรวจคืน',
+     /function chkGoCard\(\) \{[\s\S]{0,120}trailGo\(/.test(appN) && /y: window\.scrollY,\s*chk: chk\.open/.test(appN)
+     && /window\.scrollTo\(0, s\.y\); if \(s\.chk\) Object\.assign\(chk, \{ open: true, \.\.\.s\.chk \}\)/.test(appN)
+     && htmlN.includes('<div v-if="trail.length" class="trail-bar noprint">') && htmlN.includes('@click="trailBack">‹ กลับไปที่เดิม</button>'));
+}
+
+console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถูกยกเลิกไปแล้ว — เห็นในหน้าต่างตรวจ + ยกเลิกใบตรง ๆ (ผู้ตรวจ #234 ข้อ ก · ข) ===');
+{
+  const { pairMoves } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H002';
+  const mv = (id, kind, qty) => ({ id, kind, entity: E, doc_ref: PO, material_code: 'C1', qty, at: '2026-11-0' + id.slice(-1) + 'T03:00:00.000Z' });
+  const ents = [mv('R1', 'receive', 20), mv('S1', 'sendback', 8), mv('S2', 'sendback', 5), mv('S3', 'sendback', 4)];
+  const A = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 10, part_no: 'PN' }), id: 'OA', return_entry_id: 'S1', voided: true };
+  const B = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 5, part_no: 'PN' }), id: 'OB', return_entry_id: 'S2' };
+  const m = pairMoves(ents, [A, B], { entity: E, po: PO, code: 'C1' });
+  ok('pairMoves: ใบส่งคืนของเรื่องที่ถูกยกเลิก = gone (ไม่ใช่ story) · ผูกเรื่องที่ยังอยู่ = story · ไม่ผูกอะไรเลย = ทั้งคู่ null',
+     m[1].story === null && m[1].gone.id === 'OA' && m[2].story.id === 'OB' && m[2].gone === null && m[3].story === null && m[3].gone === null
+     && m[0].gone === null);
+  const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: ใบที่ไม่มีเรื่องให้เอากลับ มีปุ่ม "ยกเลิกใบนี้" → กล่องยกเลิกตัวเดียวกับ Log (askVoid) แล้วเปิดหน้าต่างตรวจคืน',
+     htmlN.includes(`<button v-else-if="m.kind === 'sendback' && chkStep === 'return'" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
+     && /function chkVoid\(e\) \{[\s\S]{0,160}askVoid\(\{ \.\.\.e, kindLabel: 'ส่งคืน Delta' \}\)/.test(appN)
+     && appN.includes('watch(() => voidBox.row, r => { if (!r && chkResume.value) {'));
+  ok('จอ: กล่องคืนซ้ำบอกยอดใบส่งคืนที่ไม่อยู่ในเรื่องที่โชว์ (คืนไปรวม − ผลรวมของเรื่อง)',
+     htmlN.includes(`v-if="g.sentBack != null && g.sentBack - g.total > 0.00001"`));
+  ok('จอ: .r ชิดขวาได้ทุกตาราง (bubble #233 · กล่องคืนซ้ำ #234)', htmlN.includes('th.r,td.r{text-align:right}'));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
