@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.7">
+<meta name="app-version" content="2026-12-06.9">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3318,7 +3318,8 @@ textarea{font:inherit}
                 <div v-for="x in g.rows" :key="x.row.id" class="hint" style="display:flex;gap:10px;align-items:center;padding:2px 0 2px 16px">
                   <span>เรื่องตั้ง {{ x.row.date || '—' }} · ยอดที่ตั้งเรื่อง <span class="mono">{{ mrpNum(Number(x.row.qty) || 0) }}</span> · คืนไป <span class="mono">{{ mrpNum(x.returned) }}</span></span>
                   <span v-if="x.row.id === g.suspect" class="tag bad">ยอดคืนเท่ากับที่คืนเกินพอดี</span>
-                  <button v-if="g.verdict !== 'ok'" class="btn-q" :disabled="starting.has('foreopen|' + x.row.id)" @click="foReopen(x.row)">เอากลับ</button>
+                  <!-- คืนไปมากกว่าที่คืนเกิน = ห้ามเอากลับทั้งเรื่อง (ของที่เกินจริงจะค้างในคลัง) → แก้ที่ ตรวจ · แก้ (ลดยอดคืน) -->
+                  <button v-if="g.verdict !== 'ok' && foFixOf(x, g) !== 'trim'" class="btn-q" :disabled="starting.has('foreopen|' + x.row.id)" @click="foReopen(x.row)">เอากลับ</button>
                 </div>
                 <div v-if="g.sentBack != null && g.sentBack - g.total > 0.00001" class="hint" style="padding:2px 0 2px 16px">
                   <span class="tag warn">ใบส่งคืนที่ไม่อยู่ในเรื่องข้างบน {{ mrpNum(g.sentBack - g.total) }}</span> (เรื่องถูกยกเลิกไปแล้ว / ไม่ผูกเรื่อง) — ดูและยกเลิกได้ในปุ่ม <b>ตรวจ · แก้</b></div>
@@ -4392,14 +4393,19 @@ textarea{font:inherit}
                 <template v-else-if="m.gone"><span class="tag warn">เรื่องถูกยกเลิกแล้ว</span> เรื่องตั้ง {{ m.gone.date || '—' }} · แต่ใบส่งคืนยังนับอยู่</template>
                 <template v-else-if="m.kind === 'sendback'"><span class="tag warn">ไม่ผูกเรื่อง</span></template></td>
               <!-- คิดยอดเกินไม่ได้ (over = null) ก็ต้องมีปุ่มให้กด — ไม่งั้นหน้าต่างบอกให้เทียบด้วยตาแล้วแก้ แต่ปุ่มหายทั้งคอลัมน์ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
-              <td><button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button>
-                <button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></td>
+              <!-- คืนไปมากกว่าที่คืนเกิน → ลดยอดคืน (ใบใหม่เท่าที่ควรคืน) · ไม่เกิน → ทั้งก้อนคือของคืนซ้ำ เอากลับ / ยกเลิกใบนี้ (เจ้าของแจ้ง 6 ธ.ค. 2026) -->
+              <td><template v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)">
+                  <button v-if="chkFixOf(m.story) === 'trim'" class="btn primary" :disabled="starting.has('chktrim|' + m.story.id)" @click="chkTrim(m.story)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.story)) }}</button>
+                  <button v-else class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button></template>
+                <template v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)">
+                  <button v-if="chkFixOf(m.e) === 'trim'" class="btn primary" :disabled="starting.has('chktrim|' + m.e.id)" @click="chkTrim(m.e)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.e)) }}</button>
+                  <button v-else class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></template></td>
             </tr></tbody>
           </table>
           <div class="chk-todo" :class="{done: chkOk}">
             <template v-if="chkStep === 'return'">
-              <b>ต้องทำ: ยกเลิกใบส่งคืนที่ซ้ำ</b> — ดูว่าใบไหนเป็นของที่คืนซ้ำ แล้วกด <b>เอากลับ</b> ที่แถวนั้น
-              (ใบส่งคืนถูกยกเลิก ยอดคงคลังกลับมา) · ใบที่ไม่มีเรื่องให้เอากลับ กด <b>ยกเลิกใบนี้</b>
+              <b>ต้องทำ: แก้ยอดคืนให้เท่ายอดที่เกินจริง</b> — ใบที่คืนไปมากกว่าที่คืนเกิน กด <b>ลดยอดคืน</b>
+              (ลงใบใหม่เท่าที่ควรคืน ยอดคงคลังกลับมาเท่าที่คืนเกิน) · ใบที่คืนซ้ำทั้งใบ กด <b>เอากลับ</b> / <b>ยกเลิกใบนี้</b>
               <div class="hint" style="margin-top:6px">ถ้าใบส่งคืนทุกใบเป็นของที่คืนจริง แปลว่าคีย์รับเข้ายังไม่ครบ หรือสูตรผิด —
                 <button class="btn" @click="chkGoCard">ดูการ์ดของ PO นี้ ›</button> (มีปุ่มพากลับมาที่นี่)</div>
             </template>

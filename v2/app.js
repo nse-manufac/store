@@ -46,7 +46,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimReturn, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3478,6 +3478,33 @@ createApp({
     const chkOver = computed(() => (chkKnown.value ? overReturned({ sentBack: chkKnown.value.sentBack, over: chkKnown.value.over }) : 0));
     // "จบจริง" ไม่ใช่ "ขั้น = done" — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ห้ามขึ้นเขียว (ผู้ตรวจ #235 รอบ 3 ข้อ 2)
     const chkOk = computed(() => chkStep.value === 'done' && !!chkCalc.value && !chkCalc.value.why);
+    /* เรื่อง / ใบส่งคืนที่คืนไปมากกว่ายอดที่คืนเกิน ห้ามเอากลับทั้งก้อน → ลดยอดคืน (doubleFixOf · trimReturn)
+     * เอากลับทั้งก้อนแล้วยกเลิกเรื่อง = ของที่เกินจริงค้างในคลังโดยไม่มีเรื่องคืน (เจ้าของแจ้ง 6 ธ.ค. 2026) */
+    const chkRetOf = x => (x.kind === 'over' ? returnedOf(x, entries.value) : round5(Number(x.qty) || 0));
+    const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value }) : '');
+    const chkKeepOf = x => round5(chkRetOf(x) - chkOver.value);
+    const foFixOf = (x, g) => doubleFixOf({ returned: x.returned, extra: g.verdict === 'over' ? g.extra : null });
+    async function chkTrim(x) {
+      const cut = chkOver.value, po = chk.po, code = chk.code;
+      try {
+        await startOnce(starting, 'chktrim|' + x.id, async () => {
+          const { rec, voids, entry } = trimReturn(plain(x), entries.value, { cut, by: fsBy.value, device: device.value });
+          if (!confirm(`ลดยอดคืน ${po} · ${code} จาก ${chkRetOf(x)} เหลือ ${entry.qty}`
+              + `\n\n• ยกเลิกใบส่งคืนเดิม (${voids.map(v => v.qty).join(', ')}) — ไม่ลบ ยังดูย้อนหลังได้`
+              + `\n• ลงใบส่งคืนใหม่ ${entry.qty} วันที่เดิม คนคืนเดิม`
+              + `\n• ยอดคงคลังกลับมา ${cut}`
+              + (rec ? `\n• เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่องเป็น ${rec.qty}` : '')
+              + '\n\nทำต่อไหม')) return;
+          // ลงสมุดก่อน แล้วค่อยบันทึกเรื่อง (แบบ saveReturnPop)
+          await db.put('entries', [...voids, entry]);
+          for (const v of voids) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
+          entries.value.push(entry);
+          db.announce('entries');
+          if (rec) await fsPut(rec);
+          flash(`ลดยอดคืน ${po} · ${code} เหลือ ${entry.qty} แล้ว · คงคลังกลับมา ${cut}`);
+        });
+      } catch (err) { flash(err.message, true); }
+    }
     const trail = ref([]);
     function trailGo(label, go) {
       // + ปุ่ม "กลับไป MRP" กับแถวที่ปักหมุด — watch(tab) ล้างสองตัวนี้ตอนออกจากแท็บ short / over (ผู้ตรวจ #227 รอบ 2 ข้อ 4 · #235 รอบ 1 ข้อ 2)
@@ -4777,7 +4804,7 @@ createApp({
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
       cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixLine, cdFixChk, cdFixWhy, cdFixSave,
-      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
+      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, chkFixOf, chkKeepOf, chkTrim, foFixOf, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
              mkDelta, mkAfter, mkReady, onMkCode, onMkPo, saveMisc, fbm, fbmHead, fbmRows, fbmPlan, onFbmPo, fbmSave,

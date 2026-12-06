@@ -1526,6 +1526,63 @@ export function overReturned({ sentBack = null, over = null } = {}) {
  * ยกเลิกแบบไม่ลบ (B1) · ยอดคงคลังกลับมาเท่าที่คืนไป · คืน { rec, voids } — ผู้เรียกบันทึก voids ลงสมุดเอง
  * ⚠️ เดิมไม่มีทางย้อน · ยกเลิกรายการส่งคืนที่แท็บ Log แล้วเรื่องยังขึ้น "คืนครบแล้ว" ค้างไว้
  */
+/**
+ * ยอดที่เรื่อง over นี้คืนไปแล้ว (ใบส่งคืนที่ผูกไว้และยังไม่ยกเลิก)
+ */
+export function returnedOf(row, entries = []) {
+  const ids = idsOf(row && row.return_entry_id);
+  return round5((entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id))
+    .reduce((s, e) => s + (Number(e.qty) || 0), 0));
+}
+
+/**
+ * คืนเกินไป extra — เรื่อง / ใบส่งคืนที่คืนไป returned ควรแก้ทางไหน (เจ้าของสั่ง 6 ธ.ค. 2026)
+ *   'reopen' = คืนไปไม่เกิน extra ทั้งก้อนเป็นของที่คืนซ้ำ → เอากลับ / ยกเลิกใบ ได้ (ยอดเกินที่เหลือไม่ค้าง)
+ *   'trim'   = คืนไปมากกว่า extra → ห้ามเอากลับทั้งก้อน ให้ลดยอดคืนลงเท่า extra (trimReturn)
+ *              เอากลับทั้งก้อนแล้วยกเลิกเรื่อง = ของที่เกินจริงกลับมาค้างในคลังโดยไม่มีเรื่องคืน
+ *              และปุ่ม "ต้องตั้งเรื่อง" ไม่ขึ้นให้ เพราะยอดเกินไม่ถึงยอดค้างตอนยกเลิก (stopGate)
+ *   ''       = ไม่ได้คืนเกิน / คิดยอดไม่ได้
+ */
+export function doubleFixOf({ returned = 0, extra = null } = {}) {
+  if (extra == null || !(round5(extra) > 0.00001)) return '';
+  return round5(returned) - round5(extra) > 0.00001 ? 'trim' : 'reopen';
+}
+
+/**
+ * ลดยอดคืนลง cut — ยกเลิกใบส่งคืนเดิม (ไม่ลบ B1) แล้วลงใบส่งคืนใหม่ยอด = คืนไป − cut
+ * target = เรื่อง over (ใบส่งคืนทุกใบที่ผูกไว้) หรือใบส่งคืนใบเดียวที่ไม่มีเรื่อง
+ * ใบใหม่ใช้วันที่ · คนคืน · ล็อต ของใบล่าสุดเดิม (ของออกจากคลังวันนั้นจริง) · คนแก้อยู่ที่ void_by ของใบเดิมและหมายเหตุ
+ * เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่อง = ยอดใหม่ (ไม่มียอดค้าง) · คืน { rec (null ถ้า target เป็นใบ), voids, entry }
+ * ⚠️ ใบคู่ทดแทน short / ล้างเศษที่ผูกกับใบเดิม ไม่แก้ให้ — ยกเลิกใบเดิมแล้วอีกฝั่งเพี้ยน ให้แก้ทีละใบที่แท็บ Log
+ */
+export function trimReturn(target, entries = [], { cut, by = '', at = '', device = '' } = {}) {
+  if (!target) throw new Error('ไม่มีรายการให้แก้');
+  const story = target.kind === 'over' ? target : null;
+  if (!story && target.kind !== 'sendback') throw new Error('แก้ยอดคืนได้เฉพาะเรื่อง over หรือใบส่งคืน');
+  if (target.voided) throw new Error('รายการนี้ถูกยกเลิกไปแล้ว');
+  if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอดคืน');
+  const ids = story ? idsOf(story.return_entry_id) : [target.id];
+  const hit = (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id))
+    .sort((a, b) => txt(a.at).localeCompare(txt(b.at)) || txt(a.id).localeCompare(txt(b.id)));
+  if (!hit.length) throw new Error('ไม่มีใบส่งคืนที่ยังนับอยู่ให้แก้');
+  if (hit.some(e => pairTwins(entries, e).length)) throw new Error('ใบส่งคืนนี้เป็นคู่ทดแทน short — แก้ทีละใบที่แท็บ Log');
+  if (fracTwinsOf(entries, hit).length) throw new Error('ใบส่งคืนนี้มีล้างเศษผูกอยู่ — แก้ทีละใบที่แท็บ Log');
+  const returned = round5(hit.reduce((s, e) => s + (Number(e.qty) || 0), 0)), c = round5(Number(cut));
+  if (!isFinite(c) || c <= 0) throw new Error('ยอดที่จะลดต้องมากกว่าศูนย์');
+  if (!(returned - c > 0.00001)) throw new Error('ยอดที่จะลดไม่น้อยกว่ายอดที่คืนไป — ใช้ปุ่ม เอากลับ / ยกเลิกใบนี้ แทน');
+  const keep = round5(returned - c), last = hit[hit.length - 1], now = txt(at) || new Date().toISOString();
+  const why = `แก้ยอดคืน ${returned} → ${keep} (คืนเกินยอดที่เกินจริง ${c})`;
+  const voids = hit.map(e => voidEntry(e, { by: txt(by), reason: why }));
+  const entry = makeEntry({
+    kind: 'sendback', entity: last.entity, material_code: last.material_code, qty: keep, lot: last.lot,
+    doc_kind: 'po', doc_ref: last.doc_ref, part_no: last.part_no, person: last.person, device, at: last.at,
+    reason_code: last.reason_code, note: joinNote(last.note, `${why} แทนใบที่ยกเลิก · แก้โดย ${txt(by)}`)
+  });
+  const rec = story ? { ...story, qty: keep, done_qty: keep, done: true, return_entry_id: entry.id, updated_at: now,
+                        note: joinNote(story.note, `${why} ${localDate(now)} โดย ${txt(by)}`) } : null;
+  return { rec, voids, entry };
+}
+
 export function reopenOver(row, entries = [], { by = '', at = '', follows = [] } = {}) {
   if (!row || row.kind !== 'over') throw new Error('ใช้ได้กับเรื่อง over เท่านั้น');
   if (row.voided) throw new Error('เรื่องนี้ถูกยกเลิกไปแล้ว เอากลับไม่ได้');

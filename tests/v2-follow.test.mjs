@@ -3228,7 +3228,7 @@ console.log('\n=== DRV. คืนหลายเรื่อง: ตัดสิ
      && htmlN.includes('<div class="card" v-if="foDoubleBad.length">') && htmlN.includes('@click="foDoubleOkShow = !foDoubleOkShow"'));
   ok('จอ: หลักฐานครบ รับมา · ตามสูตร · เกินจริง · คืนไปรวม · คืนเกินไป + ปุ่มเอากลับรายเรื่อง (ใช้ foReopen ตัวเดิม)',
      htmlN.includes('<th class="r">ยอดที่รับมา</th><th class="r">ยอดตามสูตร</th><th class="r">ยอดที่เกินจริง</th><th class="r">ยอดที่คืนไปรวม</th><th class="r">ยอดที่คืนเกินไป</th>')
-     && htmlN.includes('@click="foReopen(x.row)">เอากลับ</button>'));
+     && htmlN.includes('@click="foReopen(x.row)">เอากลับ</button>') && htmlN.includes(`v-if="g.verdict !== 'ok' && foFixOf(x, g) !== 'trim'"`));
 }
 
 console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เดิม — หน้าต่างตรวจคืนซ้ำ + แถบกลับไปที่เดิม (เจ้าของสั่ง 6 ธ.ค. 2026) ===');
@@ -3267,7 +3267,7 @@ console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เด
      && appN.includes('pairMoves(entries.value, shorts.value, { entity: entity.value, po: chk.po, code: chk.code })')
      && appN.includes('const chkStep = computed(() => doubleFixStep({'));
   ok('จอ: แก้ในหน้าต่างเดียวกัน — เอากลับ (foReopen) ตอนขั้น return · ยกเลิกเรื่อง (foVoid) ตอนขั้น cancel · ช่องผู้บันทึกในหน้าต่าง',
-     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
+     htmlN.includes(`<template v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)">`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
      && htmlN.includes('@click="foVoid(s)">ยกเลิกเรื่อง</button>') && (htmlN.match(/v-model\.trim="fsBy"/g) || []).length >= 5);
   ok('จอ: ไปการ์ด PO ผ่าน trailGo (จำแท็บ ตัวกรอง ตำแหน่งจอ หน้าต่างตรวจ) · แถบกลับไปที่เดิมเรียก trailBack แล้วเปิดหน้าต่างตรวจคืน',
      /function chkGoCard\(\) \{[\s\S]{0,120}trailGo\(/.test(appN) && /y: window\.scrollY,\s*chk: chk\.open/.test(appN)
@@ -3294,7 +3294,8 @@ console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถ�
      && m[0].gone === null);
   const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
   ok('จอ: ใบที่ไม่มีเรื่องให้เอากลับ มีปุ่ม "ยกเลิกใบนี้" → กล่องยกเลิกตัวเดียวกับ Log (askVoid) แล้วเปิดหน้าต่างตรวจคืน',
-     htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
+     htmlN.includes(`<template v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)">`)
+     && htmlN.includes(`<button v-else class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
      && /function chkVoid\(e\) \{[\s\S]{0,160}askVoid\(\{ \.\.\.e, kindLabel: 'ส่งคืน Delta' \}\)/.test(appN)
      && appN.includes('watch(() => voidBox.row, r => { if (!r && chkResume.value) {'));
   ok('จอ: กล่องคืนซ้ำบอกยอดใบส่งคืนที่ไม่อยู่ในเรื่องที่โชว์ (คืนไปรวม − ผลรวมของเรื่อง)',
@@ -3346,8 +3347,10 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
      && htmlN.includes('<b>ต้องทำ: ระบบคิดยอดเกินไม่ได้')
      && htmlN.includes('<b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว<span v-if="!chkOpenRows.length"> ไม่มีเรื่องค้าง</span>'));
   ok('จอ: ปุ่ม เอากลับ / ยกเลิกใบนี้ ไม่หายตอนคิดยอดเกินไม่ได้ (ไม่งั้นค้างในหน้าต่างที่บอกให้แก้ แต่ไม่มีปุ่มให้กด)',
-     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`)
-     && htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)"`));
+     htmlN.includes(`<template v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)">`)
+     && htmlN.includes(`<template v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)">`)
+     // คิดยอดไม่ได้ = chkFixOf ได้ '' → ปุ่มเอากลับ / ยกเลิกใบนี้ (ลดยอดคืนต้องรู้ยอดที่คืนเกิน)
+     && appOver.includes("const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value }) : '');"));
 
   /* ── over ติดลบมีสองความหมาย: คืนออกไปเกินของที่เกินจริง · รับมายังไม่ถึงยอดตามสูตร (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
    * ความหมายที่สองไม่เกี่ยวกับการคืนเลย เกิดได้แม้ไม่มีใบส่งคืนเหลือสักใบ
@@ -3400,6 +3403,61 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
      && htmlN.includes('<span :class="{on: !chkOk}">② แก้</span>')
      && htmlN.includes('<span :class="{on: chkOk, ok: chkOk}">③ เรียบร้อย</span>')
      && !/:class="chkStep"/.test(htmlN));
+}
+
+console.log('\n=== TRIM. คืนเกินในใบเดียว — ลดยอดคืนให้เท่ายอดที่เกินจริง ไม่ใช่เอากลับทั้งใบ (เจ้าของแจ้ง 6 ธ.ค. 2026) ===');
+{
+  const { trimReturn, doubleFixOf, returnedOf, reopenOver, cancelOver, overPending } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const rcv = qty => ({ id: 'R-' + qty, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty, lot: 'L1', at: '2026-11-01T03:00:00.000Z' });
+  const sb = (id, qty) => ({ id, kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', part_no: 'PN1', qty, lot: 'L1',
+                             person: 'KYAW', reason_code: 'over', note: '', at: '2026-11-15T03:00:00.000Z' });
+  const st = (id, qty, ids) => ({ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty, part_no: 'PN1' }), id,
+                                  return_entry_id: ids, done_qty: qty, done: true });
+  const calc = entries => overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 10, since: '' }), usageOf: () => 10, min: -Infinity })
+    .find(r => r.po === PO && r.code === 'C1');
+  const pend = (entries, follows) => overPending(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 10, since: '' }), usageOf: () => 10 }), follows);
+
+  // รับ 150 · สูตร 100 · เกินจริง 50 · คืนไปใบเดียว 60 (คืนเกิน 10)
+  const S1 = sb('S1', 60), O1 = st('O1', 60, 'S1'), ents = [rcv(150), S1];
+  ok('doubleFixOf: คืนไปมากกว่าที่คืนเกิน = trim · คืนไปไม่เกิน = reopen · ไม่ได้คืนเกิน / คิดไม่ได้ = ""',
+     doubleFixOf({ returned: 60, extra: 10 }) === 'trim' && doubleFixOf({ returned: 10, extra: 10 }) === 'reopen'
+     && doubleFixOf({ returned: 60, extra: 70 }) === 'reopen' && doubleFixOf({ returned: 60, extra: 0 }) === ''
+     && doubleFixOf({ returned: 60, extra: null }) === '' && returnedOf(O1, ents) === 60);
+
+  // ทางเดิม: เอากลับทั้งใบ + ยกเลิกเรื่อง → ของเกินจริง 50 ค้างในคลัง ไม่มีเรื่อง และ "ต้องตั้งเรื่อง" ไม่ขึ้น (ตัวอาการที่เจ้าของเจอ)
+  const ro = reopenOver(O1, ents, { by: 'TP' });
+  const ents2 = ents.map(e => ro.voids.find(v => v.id === e.id) || e);
+  const cx = cancelOver(ro.rec, { by: 'TP', why: 'คืนเกินยอดที่เกินจริง' });
+  ok('อาการเดิม: เอากลับ + ยกเลิกเรื่อง = ยอดเกิน 50 ค้างในคลัง และไม่ขึ้นให้ตั้งเรื่องใหม่',
+     calc(ents2).over === 50 && pend(ents2, [cx]).length === 0, JSON.stringify([calc(ents2).over, pend(ents2, [cx]).length]));
+
+  // ทางใหม่: ลดยอดคืน 10 → ใบเดิมยกเลิก (ไม่ลบ) · ใบใหม่ 50 วันที่ / คน / ล็อตเดิม · เรื่องยังปิด ยอด 50 · ยอดเกินเหลือ 0
+  const tr = trimReturn(O1, ents, { cut: 10, by: 'TP', device: 'D1' });
+  const ents3 = [...ents.map(e => tr.voids.find(v => v.id === e.id) || e), tr.entry];
+  ok('trimReturn: ใบเดิมยกเลิกพร้อมเหตุผล · ใบใหม่ 50 วันที่ คน ล็อต PO เดิม · เรื่องปิดที่ 50 ผูกใบใหม่',
+     tr.voids.length === 1 && tr.voids[0].voided && tr.voids[0].void_by === 'TP' && /60 → 50/.test(tr.voids[0].void_reason)
+     && tr.entry.kind === 'sendback' && tr.entry.qty === 50 && tr.entry.at === S1.at && tr.entry.person === 'KYAW'
+     && tr.entry.lot === 'L1' && tr.entry.doc_ref === PO && tr.entry.entity === E && !tr.entry.voided
+     && tr.rec.qty === 50 && tr.rec.done_qty === 50 && statusOf(tr.rec) === 'done' && tr.rec.return_entry_id === tr.entry.id
+     && /แก้ยอดคืน 60 → 50/.test(tr.rec.note), JSON.stringify([tr.entry.qty, tr.rec.qty, tr.rec.note]));
+  ok('trimReturn: หลังแก้ ยอดที่คืนไปรวม = ยอดที่เกินจริง (over 0) · ไม่ขึ้นให้ตั้งเรื่อง · ไม่ขึ้นกล่องคืนเกิน',
+     calc(ents3).over === 0 && calc(ents3).sentBack === 50 && pend(ents3, [tr.rec]).length === 0
+     && doubleReturns([tr.rec], ents3, { entity: E, calcOf: () => calc(ents3) }).length === 0);
+  ok('trimReturn: ใบส่งคืนที่ไม่มีเรื่อง แก้ได้ (rec = null)', (() => {
+    const r = trimReturn(sb('S9', 30), [sb('S9', 30)], { cut: 5, by: 'TP' });
+    return r.rec === null && r.entry.qty === 25 && r.voids.length === 1; })());
+  ok('trimReturn: กันผิดทาง — ไม่ใส่ชื่อ · ลดเท่าหรือเกินยอดที่คืน (ให้ใช้เอากลับ) · ยอด 0 · ใบคู่ทดแทน short',
+     [() => trimReturn(O1, ents, { cut: 10 }), () => trimReturn(O1, ents, { cut: 60, by: 'TP' }),
+      () => trimReturn(O1, ents, { cut: 0, by: 'TP' }),
+      () => trimReturn(O1, [...ents, { id: 'S1P', kind: 'receive', entity: E, doc_ref: 'X', material_code: 'C1', qty: 60 }], { cut: 10, by: 'TP' })]
+       .every(f => { try { f(); return false; } catch { return true; } }));
+  const appN4 = appOver.replace(/\r\n/g, '\n'), htmlN4 = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: หน้าต่างตรวจมีปุ่ม ลดยอดคืน (chkTrim) ทั้งแถวเรื่องและใบไม่มีเรื่อง · การ์ดซ่อนเอากลับของเรื่องที่ต้องลดยอด',
+     htmlN4.includes(`@click="chkTrim(m.story)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.story)) }}</button>`)
+     && htmlN4.includes(`@click="chkTrim(m.e)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.e)) }}</button>`)
+     && /async function chkTrim\(x\) \{[\s\S]{0,300}trimReturn\(plain\(x\), entries\.value, \{ cut, by: fsBy\.value/.test(appN4)
+     && /chkFixOf, chkKeepOf, chkTrim, foFixOf/.test(appN4));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
