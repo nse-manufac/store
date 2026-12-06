@@ -1450,7 +1450,9 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
     const rows = [...g].sort(byTime), po = txt(rows[0].row.po), code = txt(rows[0].row.code);
     const c = typeof calcOf === 'function' ? calcOf(po, code) : null;
     const known = !!(c && !c.why && c.bom_qty != null && c.over != null);
-    const extra = known ? round5(-c.over) : null;
+    // ยอดที่คืนเกินไป ไม่เกินของที่คืนออกไปจริง (รับยังไม่ถึงสูตร ≠ คืนเกิน) — ตัวเดียวกับหน้าต่างตรวจ
+    //   เจ้าของสั่ง 6 ธ.ค. 2026 หลัง #235: การ์ดกับหน้าต่างต้องพูดเลขเดียวกัน (เดิมการ์ดใช้ −over ดิบ เช่น รับ 150 · สูตร 200 · คืน 60 ขึ้น 110)
+    const extra = known ? overReturned({ sentBack: c.sentBack, over: c.over }) : null;
     const verdict = !known ? 'unknown' : extra > 0.00001 ? 'over' : 'ok';
     const hit = verdict === 'over' ? [...rows].reverse().find(x => Math.abs(x.returned - extra) <= 0.00001) : null;
     return { po, code, rows, total: round5(rows.reduce((s, x) => s + x.returned, 0)),
@@ -1511,7 +1513,8 @@ export function doubleFixStep({ bad = false, open = [], over = null, sentBack = 
  * = min(คืนไปรวม, −over) · 0 ถ้าไม่ได้คืนเกิน หรือคิดยอดไม่ได้ · sentBack = null (ไม่รู้ยอดคืน) → ใช้ −over เหมือนเดิม
  * เหตุผล: over = รับมา − คืนไปรวม − ตามสูตร · ส่วนที่ติดลบเพราะ "ตามสูตร > รับมา" ไม่ใช่ของที่คืนออกไป
  * โชว์ดิบ ๆ จะขัดกับช่อง "ยอดที่คืนไปรวม" ที่อยู่เหนือมัน (เช่น คืนไปรวม 0 แต่คืนเกินไป 50)
- * ⚠️ ตัวเลขเดียวกันในการ์ดคืนซ้ำ (g.extra) ยังเป็น −over ดิบ — เป็นยอดของ #234 ที่เจ้าของรับไปแล้ว ห้ามแก้ในใบนี้
+ * ⚠️ การ์ดคืนซ้ำ (`g.extra` ใน doubleReturns) ใช้ตัวนี้ตัวเดียวกันตั้งแต่ #236 — การ์ดกับหน้าต่างตรวจต้องพูดเลขเดียวกัน
+ *    (เดิมการ์ดใช้ −over ดิบ · เจ้าของสั่งให้ตรงกัน 6 ธ.ค. 2026) แก้ที่นี่กระทบทั้งสองที่ ต้องดูทั้งคู่เสมอ
  */
 export function overReturned({ sentBack = null, over = null } = {}) {
   if (over == null || !(over < -0.00001)) return 0;

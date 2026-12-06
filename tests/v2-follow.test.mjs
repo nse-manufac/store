@@ -3405,6 +3405,31 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
      && !/:class="chkStep"/.test(htmlN));
 }
 
+console.log('\n=== DCAP. การ์ดคืนซ้ำ: ยอดที่คืนเกินไป ไม่เกินยอดที่คืนไปจริง — เลขเดียวกับหน้าต่างตรวจ (เจ้าของสั่ง 6 ธ.ค. 2026 หลัง #235) ===');
+{
+  const { overReturned } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const rcv = qty => ({ id: 'R-' + qty, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const sb = (id, qty) => ({ id, kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const st = (id, qty, ids) => ({ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty, part_no: 'PN1' }), id, return_entry_id: ids });
+  const calc = (entries, order) => {
+    const m = new Map(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order, since: '' }), usageOf: () => 10, min: -Infinity })
+      .map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  // รับ 150 · คืน 60 · แล้วจำนวนสั่งเพิ่มเป็น 20 ชิ้น (สูตร 200) → over −110 แต่คืนออกไปจริงแค่ 60
+  const ent = [rcv(150), sb('S1', 60)], c = calc(ent, 20)(PO, 'C1');
+  const g = doubleReturns([st('O1', 60, 'S1')], ent, { entity: E, calcOf: calc(ent, 20) });
+  ok('รับยังไม่ถึงสูตร: การ์ดขึ้นคืนเกินไป 60 (= ที่คืนไปจริง) ไม่ใช่ 110 · ชี้เรื่องที่คืน 60 ได้ · เท่ากับหน้าต่างตรวจ (overReturned)',
+     g.length === 1 && g[0].verdict === 'over' && g[0].extra === 60 && g[0].suspect === 'O1'
+     && g[0].extra === overReturned({ sentBack: c.sentBack, over: c.over }), JSON.stringify(g.map(x => [x.verdict, x.extra, x.suspect])));
+  // เคสปกติ (รับเกินสูตร) เลขไม่เปลี่ยน: รับ 150 · สูตร 100 · สองเรื่องคืน 60 + 60 → over −70 → 70
+  const ent2 = [rcv(150), sb('S1', 60), sb('S2', 60)];
+  const g2 = doubleReturns([st('O1', 60, 'S1'), st('O2', 60, 'S2')], ent2, { entity: E, calcOf: calc(ent2, 10) });
+  ok('รับเกินสูตร: เลขเดิม (คืน 120 · เกินจริง 50 → คืนเกินไป 70)', g2.length === 1 && g2[0].extra === 70 && g2[0].verdict === 'over',
+     JSON.stringify(g2.map(x => [x.verdict, x.extra])));
+}
+
 console.log('\n=== TRIM. คืนเกินในใบเดียว — ลดยอดคืนให้เท่ายอดที่เกินจริง ไม่ใช่เอากลับทั้งใบ (เจ้าของแจ้ง 6 ธ.ค. 2026) ===');
 {
   const { trimReturn, doubleFixOf, returnedOf, reopenOver, cancelOver, overPending } = await import('../v2/master/follow.js');
