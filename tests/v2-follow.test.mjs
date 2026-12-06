@@ -3350,7 +3350,7 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
      htmlN.includes(`<template v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)">`)
      && htmlN.includes(`<template v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)">`)
      // คิดยอดไม่ได้ = chkFixOf ได้ '' → ปุ่มเอากลับ / ยกเลิกใบนี้ (ลดยอดคืนต้องรู้ยอดที่คืนเกิน)
-     && appOver.includes("const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value }) : '');"));
+     && appOver.includes("const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value, slips: chkSlipOf(x) }) : '');"));
 
   /* ── over ติดลบมีสองความหมาย: คืนออกไปเกินของที่เกินจริง · รับมายังไม่ถึงยอดตามสูตร (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
    * ความหมายที่สองไม่เกี่ยวกับการคืนเลย เกิดได้แม้ไม่มีใบส่งคืนเหลือสักใบ
@@ -3483,6 +3483,31 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
      && htmlN4.includes(`@click="chkTrim(m.e)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.e)) }}</button>`)
      && /async function chkTrim\(x\) \{[\s\S]{0,300}trimReturn\(plain\(x\), entries\.value, \{ cut, by: fsBy\.value/.test(appN4)
      && /chkFixOf, chkKeepOf, chkTrim, foFixOf/.test(appN4));
+
+  // ผู้ตรวจ #237 ข้อ 1: เรื่องที่คืนบางส่วนหลายใบ ต่างวัน ต่างล็อต → ห้ามลดยอดคืน (ยุบเป็นใบเดียว = ล็อต L2 ติดลบ 30 ที่ lotsOf ซ่อนไว้)
+  const { returnSlipsOf } = await import('../v2/master/follow.js');
+  const { lotsOf } = await import('../v2/core/lots.js');
+  const rcvL = (id, lot, qty, at) => ({ id, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty, lot, at });
+  const sbL = (id, lot, qty, at) => ({ ...sb(id, qty), lot, at });
+  const M1 = sbL('M1', 'L1', 40, '2026-11-01T03:00:00.000Z'), M2 = sbL('M2', 'L2', 20, '2026-11-20T03:00:00.000Z');
+  const entsM = [rcvL('RL1', 'L1', 130, '2026-10-01T03:00:00.000Z'), rcvL('RL2', 'L2', 20, '2026-10-05T03:00:00.000Z'), M1, M2];
+  const OM = st('OM', 60, 'M1 M2');
+  ok('คืนหลายใบ: นับได้ 2 ใบ · doubleFixOf ได้ reopen ไม่ใช่ trim (ปุ่มลดยอดคืนไม่ขึ้น) · ใบเดียวยังได้ trim',
+     returnSlipsOf(OM, entsM) === 2 && returnedOf(OM, entsM) === 60
+     && doubleFixOf({ returned: 60, extra: 10, slips: 2 }) === 'reopen' && doubleFixOf({ returned: 60, extra: 10, slips: 1 }) === 'trim'
+     && doubleFixOf({ returned: 60, extra: 0, slips: 2 }) === '');
+  ok('คืนหลายใบ: trimReturn ปฏิเสธ และบอกทางออก (เอากลับ แล้วคืนใหม่)', (() => {
+    try { trimReturn(OM, entsM, { cut: 10, by: 'TP' }); return false; } catch (e) { return /หลายใบ/.test(e.message) && /เอากลับ/.test(e.message); } })());
+  const roM = reopenOver(OM, entsM, { by: 'TP' });
+  const entsM2 = entsM.map(e => roM.voids.find(v => v.id === e.id) || e);
+  const lotSum = es => round5(lotsOf(es, E, 'C1').reduce((t, l) => t + l.qty, 0));
+  ok('คืนหลายใบ: ทางที่เสนอ (เอากลับ) ไม่ทำล็อตไหนติดลบ — ยอดรายล็อตรวมเท่าคงเหลือ ก่อน 90 หลัง 150',
+     lotSum(entsM) === 90 && lotSum(entsM2) === 150
+     && JSON.stringify(lotsOf(entsM2, E, 'C1').map(l => [l.lot, l.qty]).sort()) === '[["L1",130],["L2",20]]',
+     JSON.stringify(lotsOf(entsM2, E, 'C1').map(l => [l.lot, l.qty])));
+  ok('จอ: หน้าต่างตรวจกับการ์ดส่งจำนวนใบ (returnSlipsOf) เข้า doubleFixOf ทั้งสองที่',
+     appN4.includes("const chkSlipOf = x => (x.kind === 'over' ? returnSlipsOf(x, entries.value) : 1);")
+     && /const foFixOf = \(x, g\) => doubleFixOf\(\{[^}]*slips: returnSlipsOf\(x\.row, entries\.value\) \}\)/.test(appN4));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

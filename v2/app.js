@@ -46,7 +46,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimReturn, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, returnSlipsOf, doubleFixOf, trimReturn, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3481,9 +3481,11 @@ createApp({
     /* เรื่อง / ใบส่งคืนที่คืนไปมากกว่ายอดที่คืนเกิน ห้ามเอากลับทั้งก้อน → ลดยอดคืน (doubleFixOf · trimReturn)
      * เอากลับทั้งก้อนแล้วยกเลิกเรื่อง = ของที่เกินจริงค้างในคลังโดยไม่มีเรื่องคืน (เจ้าของแจ้ง 6 ธ.ค. 2026) */
     const chkRetOf = x => (x.kind === 'over' ? returnedOf(x, entries.value) : round5(Number(x.qty) || 0));
-    const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value }) : '');
+    const chkSlipOf = x => (x.kind === 'over' ? returnSlipsOf(x, entries.value) : 1);
+    const chkFixOf = x => (chkKnown.value ? doubleFixOf({ returned: chkRetOf(x), extra: chkOver.value, slips: chkSlipOf(x) }) : '');
     const chkKeepOf = x => round5(chkRetOf(x) - chkOver.value);
-    const foFixOf = (x, g) => doubleFixOf({ returned: x.returned, extra: g.verdict === 'over' ? g.extra : null });
+    const foFixOf = (x, g) => doubleFixOf({ returned: x.returned, extra: g.verdict === 'over' ? g.extra : null,
+                                            slips: returnSlipsOf(x.row, entries.value) });
     async function chkTrim(x) {
       const cut = chkOver.value, po = chk.po, code = chk.code;
       try {

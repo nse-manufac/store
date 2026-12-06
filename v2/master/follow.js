@@ -1524,18 +1524,24 @@ export function overReturned({ sentBack = null, over = null } = {}) {
   return back > 0 ? round5(Math.min(back, x)) : 0;
 }
 
-/**
- * เอาเรื่อง over กลับ (กด "คืนแล้ว" ผิด หรือคืนซ้ำ) — เปิดเรื่องใหม่ และยกเลิกรายการส่งคืนที่ผูกไว้ทุกรอบ
- * ยกเลิกแบบไม่ลบ (B1) · ยอดคงคลังกลับมาเท่าที่คืนไป · คืน { rec, voids } — ผู้เรียกบันทึก voids ลงสมุดเอง
- * ⚠️ เดิมไม่มีทางย้อน · ยกเลิกรายการส่งคืนที่แท็บ Log แล้วเรื่องยังขึ้น "คืนครบแล้ว" ค้างไว้
- */
+// ใบส่งคืนที่เรื่อง over นี้ผูกไว้และยังไม่ยกเลิก — ฐานร่วมของ returnedOf / returnSlipsOf
+function liveReturnsOf(row, entries = []) {
+  const ids = idsOf(row && row.return_entry_id);
+  return (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id));
+}
+
 /**
  * ยอดที่เรื่อง over นี้คืนไปแล้ว (ใบส่งคืนที่ผูกไว้และยังไม่ยกเลิก)
  */
 export function returnedOf(row, entries = []) {
-  const ids = idsOf(row && row.return_entry_id);
-  return round5((entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id))
-    .reduce((s, e) => s + (Number(e.qty) || 0), 0));
+  return round5(liveReturnsOf(row, entries).reduce((s, e) => s + (Number(e.qty) || 0), 0));
+}
+
+/**
+ * จำนวนใบส่งคืนที่เรื่อง over นี้ผูกไว้และยังไม่ยกเลิก (คืนบางส่วนหลายรอบ = หลายใบ)
+ */
+export function returnSlipsOf(row, entries = []) {
+  return liveReturnsOf(row, entries).length;
 }
 
 /**
@@ -1545,9 +1551,12 @@ export function returnedOf(row, entries = []) {
  *              เอากลับทั้งก้อนแล้วยกเลิกเรื่อง = ของที่เกินจริงกลับมาค้างในคลังโดยไม่มีเรื่องคืน
  *              และปุ่ม "ต้องตั้งเรื่อง" ไม่ขึ้นให้ เพราะยอดเกินไม่ถึงยอดค้างตอนยกเลิก (stopGate)
  *   ''       = ไม่ได้คืนเกิน / คิดยอดไม่ได้
+ * slips = จำนวนใบส่งคืนของเรื่อง (returnSlipsOf) · มากกว่า 1 ใบ = 'reopen' เสมอ
+ *   ลดยอดคืนต้องยุบหลายใบเป็นใบเดียว → ล็อตกับวันที่ของใบอื่นเพี้ยน (ล็อตติดลบที่ lotsOf ซ่อนไว้ · ผู้ตรวจ #237)
  */
-export function doubleFixOf({ returned = 0, extra = null } = {}) {
+export function doubleFixOf({ returned = 0, extra = null, slips = 1 } = {}) {
   if (extra == null || !(round5(extra) > 0.00001)) return '';
+  if (slips > 1) return 'reopen';
   return round5(returned) - round5(extra) > 0.00001 ? 'trim' : 'reopen';
 }
 
@@ -1568,6 +1577,7 @@ export function trimReturn(target, entries = [], { cut, by = '', at = '', device
   const hit = (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id))
     .sort((a, b) => txt(a.at).localeCompare(txt(b.at)) || txt(a.id).localeCompare(txt(b.id)));
   if (!hit.length) throw new Error('ไม่มีใบส่งคืนที่ยังนับอยู่ให้แก้');
+  if (hit.length > 1) throw new Error('เรื่องนี้คืนไปหลายใบหลายวัน — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ แล้วคืนใหม่ยอดที่ถูก');
   if (hit.some(e => pairTwins(entries, e).length)) throw new Error('ใบส่งคืนนี้เป็นคู่ทดแทน short — แก้ทีละใบที่แท็บ Log');
   if (fracTwinsOf(entries, hit).length) throw new Error('ใบส่งคืนนี้มีล้างเศษผูกอยู่ — แก้ทีละใบที่แท็บ Log');
   const returned = round5(hit.reduce((s, e) => s + (Number(e.qty) || 0), 0)), c = round5(Number(cut));
@@ -1586,6 +1596,11 @@ export function trimReturn(target, entries = [], { cut, by = '', at = '', device
   return { rec, voids, entry };
 }
 
+/**
+ * เอาเรื่อง over กลับ (กด "คืนแล้ว" ผิด หรือคืนซ้ำ) — เปิดเรื่องใหม่ และยกเลิกรายการส่งคืนที่ผูกไว้ทุกรอบ
+ * ยกเลิกแบบไม่ลบ (B1) · ยอดคงคลังกลับมาเท่าที่คืนไป · คืน { rec, voids } — ผู้เรียกบันทึก voids ลงสมุดเอง
+ * ⚠️ เดิมไม่มีทางย้อน · ยกเลิกรายการส่งคืนที่แท็บ Log แล้วเรื่องยังขึ้น "คืนครบแล้ว" ค้างไว้
+ */
 export function reopenOver(row, entries = [], { by = '', at = '', follows = [] } = {}) {
   if (!row || row.kind !== 'over') throw new Error('ใช้ได้กับเรื่อง over เท่านั้น');
   if (row.voided) throw new Error('เรื่องนี้ถูกยกเลิกไปแล้ว เอากลับไม่ได้');
