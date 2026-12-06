@@ -1932,7 +1932,7 @@ console.log('\n=== W. ล้างเรื่องซ้ำที่ค้า�
      && /await db\.put\('entries', \[\.\.\.voids, \.\.\.fracs\]\)[\s\S]{0,300}await fsPut\(rec\)/.test(app));
   ok('จอ: การ์ดเรื่องซ้ำทั้งหน้า short และ over · ติ๊กไว้เป็นค่าตั้งต้น · ยกเลิกด้วย voidFollow ไม่ลบ',
      html.includes(`@click="dupVoid('short')"`) && html.includes(`@click="dupVoid('over')"`)
-     && html.includes(':checked="!dupSkip[d.row.id]"') && /voidFollow\(plain\(d\.row\)/.test(app) && html.includes('v-if="foDouble.length"')
+     && html.includes(':checked="!dupSkip[d.row.id]"') && /voidFollow\(plain\(d\.row\)/.test(app) && html.includes('v-if="foDoubleBad.length"')
      && !/d\.row\.eta/.test(html));
 }
 
@@ -3180,6 +3180,55 @@ console.log('\n=== PBB. ชี้ป้าย ได้มาบางส่ว�
      && htmlOver.includes('<th class="r">ยอดที่มาแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>')
      && htmlOver.includes('<th class="r">ยอดที่คืนแล้ว</th><th class="r">ยอดที่ยังค้าง</th></tr></thead>')
      && (htmlOver.match(/<td class="mono r"><b>\{\{ mrpNum\(remainOf\(s\)\) \}\}<\/b>/g) || []).length === 2);
+}
+
+console.log('\n=== DRV. คืนหลายเรื่อง: ตัดสินด้วยหลักฐาน รับมา − ตามสูตร เทียบคืนรวม · มีปุ่มเอากลับ (เจ้าของถาม 6 ธ.ค. 2026) ===');
+{
+  const E = 'TUE-H', PO = 'TM9269H790', at = '2026-12-02T03:00:00.000Z';
+  const rcv = (id, po, code, qty) => ({ id, kind: 'receive', entity: E, doc_ref: po, material_code: code, qty });
+  const sb = (id, po, code, qty) => ({ id, kind: 'sendback', entity: E, doc_ref: po, material_code: code, qty });
+  const st = (po, code, qty, created_at, ids) => ({ ...makeFollow({ kind: 'over', entity: E, po, code, qty, part_no: 'PN1' }),
+    id: `O-${po}-${code}-${created_at}`, created_at, date: created_at.slice(0, 10), return_entry_id: ids, done: true, done_qty: qty });
+  const headerOf = () => ({ pn: 'PN1', order: 10, since: '' });
+  const usage = { W1: 1.40004, W2: 1 };
+  const calc = entries => {
+    const m = new Map(overAll(entries, E, { headerOf, usageOf: (pn, code) => usage[code], min: -Infinity }).map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  // ของจริงหน้าจอเจ้าของ: เรื่องแรกคืนบางส่วน 9.1596 แล้วตั้งเรื่องใหม่ให้ส่วนที่เหลือ 6.84 · รวม = ที่เกินจริง 15.9996
+  const ent1 = [rcv('R1', PO, 'W1', 30), sb('S1', PO, 'W1', 9.1596), sb('S2', PO, 'W1', 6.84)];
+  const fol1 = [st(PO, 'W1', 6.84, '2026-12-04T03:00:00.000Z', 'S2'), st(PO, 'W1', 15.9996, '2026-12-02T03:00:00.000Z', 'S1')];
+  const g1 = doubleReturns(fol1, ent1, { entity: E, calcOf: calc(ent1) })[0];
+  ok('คืนบางส่วนแล้วตั้งเรื่องใหม่ให้ส่วนที่เหลือ = ไม่เกิน (ok) · หลักฐาน รับมา 30 − ตามสูตร 14.0004 = เกินจริง 15.9996 · คืนรวม 15.9996',
+     g1.verdict === 'ok' && g1.recv === 30 && g1.bom_qty === 14.0004 && g1.excess === 15.9996 && g1.sentBack === 15.9996
+     && g1.extra === 0 && g1.suspect === '', JSON.stringify(g1 && { v: g1.verdict, e: g1.excess, s: g1.sentBack, x: g1.extra }));
+  ok('เรื่องในคู่เรียงตามเวลาตั้ง (เก่าก่อน)', g1.rows.map(x => x.row.qty).join(',') === '15.9996,6.84');
+
+  // คืนซ้ำจริง: เกินจริง 10 แต่กดคืนสองเรื่อง ๆ ละ 10
+  const ent2 = [rcv('R2', PO, 'W2', 20), sb('S3', PO, 'W2', 10), sb('S4', PO, 'W2', 10)];
+  const fol2 = [st(PO, 'W2', 10, '2026-11-10T03:00:00.000Z', 'S3'), st(PO, 'W2', 10, '2026-12-02T03:00:00.000Z', 'S4')];
+  const g2 = doubleReturns(fol2, ent2, { entity: E, calcOf: calc(ent2) })[0];
+  ok('คืนรวมเกินยอดที่เกินจริง = over · ยอดที่คืนเกินไป = คืนรวม − เกินจริง · ชี้เรื่องล่าสุดที่ยอดคืนเท่ากับส่วนที่เกินพอดี',
+     g2.verdict === 'over' && g2.excess === 10 && g2.sentBack === 20 && g2.extra === 10 && g2.suspect === fol2[1].id,
+     JSON.stringify(g2 && { v: g2.verdict, x: g2.extra, s: g2.suspect }));
+  const ent3 = [rcv('R3', PO, 'W2', 20), sb('S5', PO, 'W2', 7), sb('S6', PO, 'W2', 6)];
+  const g3 = doubleReturns([st(PO, 'W2', 7, '2026-11-10T03:00:00.000Z', 'S5'), st(PO, 'W2', 6, '2026-12-02T03:00:00.000Z', 'S6')], ent3,
+    { entity: E, calcOf: calc(ent3) })[0];
+  ok('คืนเกิน 3 แต่ไม่มีเรื่องไหนคืน 3 พอดี = over แต่ไม่ชี้เรื่อง (ให้คนเลือก)', g3.verdict === 'over' && g3.extra === 3 && g3.suspect === '');
+
+  ok('คิดยอดเกินไม่ได้ (ไม่รู้ P/N) = unknown + เหตุผล · ไม่ส่ง calcOf = unknown (พฤติกรรมเดิม)',
+     doubleReturns(fol2, ent2, { entity: E, calcOf: () => ({ why: 'ยังไม่รู้ P/N ของใบนี้' }) })[0].verdict === 'unknown'
+     && doubleReturns(fol2, ent2, { entity: E, calcOf: () => ({ why: 'ยังไม่รู้ P/N ของใบนี้' }) })[0].why === 'ยังไม่รู้ P/N ของใบนี้'
+     && doubleReturns(fol2, ent2, { entity: E })[0].verdict === 'unknown' && doubleReturns(fol2, ent2, { entity: E })[0].excess === null);
+
+  const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: ส่งแถว overAll (foCalcRows) เป็นหลักฐาน · การ์ดขึ้นเฉพาะคู่ที่ไม่ใช่ ok · คู่ ok ดูได้ด้วยปุ่ม',
+     appN.includes("calcOf: (po, code) => foCalcRows.value.get(po + '|' + String(code).toUpperCase()) || null }));")
+     && appN.includes("const foDoubleBad = computed(() => foDouble.value.filter(g => g.verdict !== 'ok'));")
+     && htmlN.includes('<div class="card" v-if="foDoubleBad.length">') && htmlN.includes('@click="foDoubleOkShow = !foDoubleOkShow"'));
+  ok('จอ: หลักฐานครบ รับมา · ตามสูตร · เกินจริง · คืนไปรวม · คืนเกินไป + ปุ่มเอากลับรายเรื่อง (ใช้ foReopen ตัวเดิม)',
+     htmlN.includes('<th class="r">ยอดที่รับมา</th><th class="r">ยอดตามสูตร</th><th class="r">ยอดที่เกินจริง</th><th class="r">ยอดที่คืนไปรวม</th><th class="r">ยอดที่คืนเกินไป</th>')
+     && htmlN.includes('@click="foReopen(x.row)">เอากลับ</button>'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
