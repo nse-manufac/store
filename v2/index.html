@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.5">
+<meta name="app-version" content="2026-12-06.6">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -4389,8 +4389,9 @@ textarea{font:inherit}
                 <span v-if="chkGroup && m.story.id === chkGroup.suspect" class="tag bad">ยอดคืนเท่ากับที่คืนเกินพอดี</span></template>
                 <template v-else-if="m.gone"><span class="tag warn">เรื่องถูกยกเลิกแล้ว</span> เรื่องตั้ง {{ m.gone.date || '—' }} · แต่ใบส่งคืนยังนับอยู่</template>
                 <template v-else-if="m.kind === 'sendback'"><span class="tag warn">ไม่ผูกเรื่อง</span></template></td>
-              <td><button v-if="m.story && chkStep === 'return'" class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button>
-                <button v-else-if="m.kind === 'sendback' && chkStep === 'return'" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></td>
+              <!-- คิดยอดเกินไม่ได้ (over = null) ก็ต้องมีปุ่มให้กด — ไม่งั้นหน้าต่างบอกให้เทียบด้วยตาแล้วแก้ แต่ปุ่มหายทั้งคอลัมน์ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
+              <td><button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button>
+                <button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></td>
             </tr></tbody>
           </table>
           <div class="chk-todo" :class="chkStep">
@@ -4406,8 +4407,15 @@ textarea{font:inherit}
                 เรื่องตั้ง {{ s.date || '—' }} · ยอดที่ตั้งเรื่อง {{ mrpNum(Number(s.qty) || 0) }}
                 <button class="btn primary" :disabled="starting.has('fovoid|' + s.id)" @click="foVoid(s)">ยกเลิกเรื่อง</button></div>
             </template>
+            <!-- ระบบคิดยอดเกินไม่ได้ ห้ามขึ้นเขียว — ไม่มีทางรู้ว่าคืนเกินหรือไม่ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
+            <template v-else-if="!chkCalc || chkCalc.why">
+              <b>ต้องทำ: ระบบคิดยอดเกินไม่ได้{{ chkCalc && chkCalc.why ? ' (' + chkCalc.why + ')' : '' }}</b> —
+              เทียบตารางข้างบนกับใบส่งคืนจริงเอง ใบไหนเป็นของที่คืนซ้ำ กด <b>เอากลับ</b> / <b>ยกเลิกใบนี้</b> ที่แถวนั้น
+            </template>
             <template v-else>
-              <b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว ไม่มีเรื่องค้าง
+              <b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว<span v-if="!chkOpenRows.length"> ไม่มีเรื่องค้าง</span>
+              <div v-if="chkOpenRows.length" class="hint" style="margin-top:6px">ยังมีเรื่องของเกินเปิดอยู่
+                {{ chkOpenRows.length }} เรื่อง — ถูกต้องแล้ว เพราะยังมีของเกินเหลือให้คืน (ไปคืนที่ปุ่มกรอง <b>รอคืน</b>)</div>
               <button class="btn primary" style="margin-left:10px" @click="chk.open=false">ปิด กลับไปที่รายการ</button>
             </template>
           </div>

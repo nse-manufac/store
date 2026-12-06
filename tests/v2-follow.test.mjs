@@ -3267,7 +3267,7 @@ console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เด
      && appN.includes('pairMoves(entries.value, shorts.value, { entity: entity.value, po: chk.po, code: chk.code })')
      && appN.includes('const chkStep = computed(() => doubleFixStep({'));
   ok('จอ: แก้ในหน้าต่างเดียวกัน — เอากลับ (foReopen) ตอนขั้น return · ยกเลิกเรื่อง (foVoid) ตอนขั้น cancel · ช่องผู้บันทึกในหน้าต่าง',
-     htmlN.includes(`<button v-if="m.story && chkStep === 'return'"`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
+     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
      && htmlN.includes('@click="foVoid(s)">ยกเลิกเรื่อง</button>') && (htmlN.match(/v-model\.trim="fsBy"/g) || []).length >= 5);
   ok('จอ: ไปการ์ด PO ผ่าน trailGo (จำแท็บ ตัวกรอง ตำแหน่งจอ หน้าต่างตรวจ) · แถบกลับไปที่เดิมเรียก trailBack แล้วเปิดหน้าต่างตรวจคืน',
      /function chkGoCard\(\) \{[\s\S]{0,120}trailGo\(/.test(appN) && /y: window\.scrollY,\s*chk: chk\.open/.test(appN)
@@ -3294,7 +3294,7 @@ console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถ�
      && m[0].gone === null);
   const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
   ok('จอ: ใบที่ไม่มีเรื่องให้เอากลับ มีปุ่ม "ยกเลิกใบนี้" → กล่องยกเลิกตัวเดียวกับ Log (askVoid) แล้วเปิดหน้าต่างตรวจคืน',
-     htmlN.includes(`<button v-else-if="m.kind === 'sendback' && chkStep === 'return'" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
+     htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
      && /function chkVoid\(e\) \{[\s\S]{0,160}askVoid\(\{ \.\.\.e, kindLabel: 'ส่งคืน Delta' \}\)/.test(appN)
      && appN.includes('watch(() => voidBox.row, r => { if (!r && chkResume.value) {'));
   ok('จอ: กล่องคืนซ้ำบอกยอดใบส่งคืนที่ไม่อยู่ในเรื่องที่โชว์ (คืนไปรวม − ผลรวมของเรื่อง)',
@@ -3328,6 +3328,26 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
   ok('จอ: หัวกล่อง / ปุ่มดูอีก นับเป็น "รายการ" ไม่ใช่ "คู่"',
      htmlN.includes('<h2>ตรวจ: คืนของเกินยอดที่เกินจริง — {{ foDoubleBad.length }} รายการ</h2>')
      && htmlN.includes('อีก {{ foDoubleOk.length }} รายการที่คืนหลายเรื่อง') && !/foDouble(Bad|Ok)\.length \}\} คู่/.test(htmlN));
+
+  /* สายที่ระบบคิดยอดเกินไม่ได้ (ไม่รู้ P/N · ไม่รู้จำนวนสั่ง · ไม่มีรหัสนี้ในสูตร) — over เป็น null
+   * ตัวกัน `over < -0.00001` ของรอบ 1 ใช้ไม่ได้เลย: เอากลับเรื่องแรกแล้วเหลือเรื่องเดียว verdict ยัง unknown
+   * → คู่หลุดจากกล่องคืนซ้ำ (bad=false) → chkStep = done ทั้งที่ใบส่งคืนใบที่สองยังอยู่ในสมุด
+   * ขั้นสุดท้ายจึงห้ามขึ้น "เรียบร้อย ✓" และปุ่มแก้ต้องไม่หาย (ผู้ตรวจ #235 รอบ 2 ข้อ 1) */
+  const entU = [rcv(150), sb('U1', 60), sb('U2', 60)];
+  const noCalc = () => ({ why: 'ยังไม่รู้จำนวนสั่งของใบนี้' });
+  const gU = doubleReturns([st('OU1', 60, 'U1'), st('OU2', 60, 'U2')], entU, { entity: E, calcOf: noCalc });
+  const gU2 = doubleReturns([{ ...st('OU1', 60, 'U1'), voided: true }, st('OU2', 60, 'U2')],
+    entU.map(e => (e.id === 'U1' ? { ...e, voided: true } : e)), { entity: E, calcOf: noCalc });
+  ok('คิดยอดเกินไม่ได้: สองเรื่องขึ้นกล่อง (unknown) · เอากลับเรื่องแรกแล้วคู่หลุดจากกล่อง ทั้งที่ใบที่สองยังอยู่',
+     gU.length === 1 && gU[0].verdict === 'unknown' && gU[0].rows.length === 2 && gU2.length === 0,
+     JSON.stringify([gU.length, gU[0] && gU[0].verdict, gU2.length]));
+  ok('จอ: ขั้นสุดท้ายแยกสองกรณี — คิดยอดเกินไม่ได้ ห้ามขึ้นเขียว · "ไม่มีเรื่องค้าง" พูดเฉพาะตอนไม่มีเรื่องค้างจริง',
+     htmlN.includes('<template v-else-if="!chkCalc || chkCalc.why">')
+     && htmlN.includes('<b>ต้องทำ: ระบบคิดยอดเกินไม่ได้')
+     && htmlN.includes('<b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว<span v-if="!chkOpenRows.length"> ไม่มีเรื่องค้าง</span>'));
+  ok('จอ: ปุ่ม เอากลับ / ยกเลิกใบนี้ ไม่หายตอนคิดยอดเกินไม่ได้ (ไม่งั้นค้างในหน้าต่างที่บอกให้แก้ แต่ไม่มีปุ่มให้กด)',
+     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`)
+     && htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)"`));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
