@@ -3474,9 +3474,11 @@ createApp({
       over: chkCalc.value && !chkCalc.value.why ? chkCalc.value.over : null }));
     const trail = ref([]);
     function trailGo(label, go) {
+      // + ปุ่ม "กลับไป MRP" กับแถวที่ปักหมุด — watch(tab) ล้างสองตัวนี้ตอนออกจากแท็บ short / over (ผู้ตรวจ #227 รอบ 2 ข้อ 4 · #235 รอบ 1 ข้อ 2)
       trail.value = [...trail.value, { label, snap: { tab: tab.value, foSeg: foSeg.value, foSearch: foSearch.value,
         fsSeg: fsSeg.value, fsSearch: fsSearch.value, card: cardCode.value, cardPo: cardPo.value, y: window.scrollY,
-        chk: chk.open ? { po: chk.po, code: chk.code } : null } }];
+        chk: chk.open ? { po: chk.po, code: chk.code } : null,
+        mrp: mrpBack.value, pin: followPin.value } }];
       chk.open = false;
       go();
       nextTick(() => window.scrollTo(0, 0));
@@ -3488,6 +3490,7 @@ createApp({
       const s = t.snap;
       closeCard();
       tab.value = s.tab; foSeg.value = s.foSeg; foSearch.value = s.foSearch; fsSeg.value = s.fsSeg; fsSearch.value = s.fsSearch;
+      mrpBack.value = s.mrp; followPin.value = s.pin;   // ตั้งหลังย้ายแท็บ — watch(tab) เห็นแท็บ short / over แล้วไม่ล้าง
       if (s.card) { cardCode.value = s.card; cardPo.value = s.cardPo; }
       nextTick(() => { window.scrollTo(0, s.y); if (s.chk) Object.assign(chk, { open: true, ...s.chk }); });
     }

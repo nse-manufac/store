@@ -1487,9 +1487,13 @@ export function pairMoves(entries, follows, { entity, po, code } = {}) {
  *            = เรื่องที่เพิ่งเอากลับมา → กด ยกเลิกเรื่อง ไม่งั้นจะมีคนกดคืนของซ้ำอีก
  *   'done'   เรียบร้อย
  * bad = คู่นี้ยังอยู่ในกล่องคืนซ้ำ (verdict ไม่ใช่ ok) · open = เรื่องที่ยังเปิด · over = ยอดเกินตอนนี้ (null = คิดไม่ได้)
+ * ⚠️ ห้ามตัดสินด้วย bad อย่างเดียว — กล่องคืนซ้ำนับเฉพาะคู่ที่มีเรื่องคืนไปแล้วเกินหนึ่งเรื่อง (g.length > 1)
+ *    เอากลับไปเรื่องหนึ่งแล้วคู่หลุดจากกล่อง bad เป็น false ทั้งที่ over ยังติดลบ = ยังคืนออกไปเกินของที่เกินจริง
+ *    จะขึ้น "เรียบร้อย ✓" แล้วปุ่มแก้หายทั้งคอลัมน์ ของที่เหลือไม่ขึ้นที่ไหนอีก (ผู้ตรวจ #235 รอบ 1 ข้อ 1)
+ *    ค่าความคลาดเคลื่อน 0.00001 ตัวเดียวกับที่ doubleReturns ใช้ตัดสิน verdict
  */
 export function doubleFixStep({ bad = false, open = [], over = null } = {}) {
-  if (bad) return 'return';
+  if (bad || (over != null && over < -0.00001)) return 'return';
   if ((open || []).length && over != null && over < OVER_MIN) return 'cancel';
   return 'done';
 }

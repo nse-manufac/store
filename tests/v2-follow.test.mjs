@@ -3254,6 +3254,12 @@ console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เด
   ok('doubleFixStep: เรื่องเปิดที่ยังมีของเกินให้คืนจริง = done (เรื่องนั้นถูกต้อง)', doubleFixStep({ bad: false, open: [st2], over: 50 }) === 'done');
   ok('doubleFixStep: คิดยอดเกินไม่ได้ ไม่สั่งยกเลิกเรื่อง · ไม่มีเรื่องค้าง = done',
      doubleFixStep({ bad: false, open: [st2], over: null }) === 'done' && doubleFixStep({}) === 'done');
+  // เอากลับไปเรื่องเดียวแล้วคู่หลุดกล่องคืนซ้ำ (เหลือเรื่องที่คืนเรื่องเดียว) แต่ over ยังติดลบ = ยังคืนออกไปเกินของที่เกินจริง
+  // ห้ามขึ้น "เรียบร้อย ✓" และห้ามซ่อนปุ่มแก้ ไม่งั้นของที่เหลือไม่ขึ้นที่ไหนอีก (ผู้ตรวจ #235 รอบ 1 ข้อ 1)
+  ok('doubleFixStep: หลุดกล่องคืนซ้ำแล้ว (bad=false) แต่ over ยังติดลบ = return ไม่ใช่ cancel / done',
+     doubleFixStep({ bad: false, open: [st2], over: -10 }) === 'return'
+     && doubleFixStep({ bad: false, open: [], over: -10 }) === 'return'
+     && doubleFixStep({ bad: false, open: [st2], over: -0.000001 }) === 'cancel');
 
   const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
   ok('จอ: ปุ่ม "ตรวจ · แก้" ในกล่องคืนซ้ำเปิดหน้าต่างตรวจ · หน้าต่างใช้ pairMoves + doubleFixStep',
@@ -3267,6 +3273,11 @@ console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เด
      /function chkGoCard\(\) \{[\s\S]{0,120}trailGo\(/.test(appN) && /y: window\.scrollY,\s*chk: chk\.open/.test(appN)
      && /window\.scrollTo\(0, s\.y\); if \(s\.chk\) Object\.assign\(chk, \{ open: true, \.\.\.s\.chk \}\)/.test(appN)
      && htmlN.includes('<div v-if="trail.length" class="trail-bar noprint">') && htmlN.includes('@click="trailBack">‹ กลับไปที่เดิม</button>'));
+  // watch(tab) ล้าง mrpBack / followPin ตอนออกจากแท็บ short / over — trailGo ต้องเก็บไว้ และ trailBack ต้องคืนหลังย้ายแท็บ
+  // ไม่งั้นกลับมาแล้วปุ่ม "กลับไป MRP" หาย และแถวที่ปักหมุดหลุด sliceKeep (ทางเดิม rtGoStock / rtBackGo ทำไว้แล้ว · ผู้ตรวจ #227 รอบ 2 ข้อ 4 · #235 รอบ 1 ข้อ 2)
+  ok('จอ: trailGo เก็บปุ่ม "กลับไป MRP" + แถวที่ปักหมุด · trailBack คืนทั้งคู่หลังตั้ง tab (watch(tab) จะไม่ล้าง)',
+     /trail\.value = \[\.\.\.trail\.value,[\s\S]{0,400}mrp: mrpBack\.value, pin: followPin\.value \} \}\];/.test(appN)
+     && /tab\.value = s\.tab;[\s\S]{0,220}mrpBack\.value = s\.mrp; followPin\.value = s\.pin;/.test(appN));
 }
 
 console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถูกยกเลิกไปแล้ว — เห็นในหน้าต่างตรวจ + ยกเลิกใบตรง ๆ (ผู้ตรวจ #234 ข้อ ก · ข) ===');
