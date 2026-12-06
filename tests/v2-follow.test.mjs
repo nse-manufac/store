@@ -3231,5 +3231,176 @@ console.log('\n=== DRV. คืนหลายเรื่อง: ตัดสิ
      && htmlN.includes('@click="foReopen(x.row)">เอากลับ</button>'));
 }
 
+console.log('\n=== GFX. ตรวจ · แก้ · กลับที่เดิม — หน้าต่างตรวจคืนซ้ำ + แถบกลับไปที่เดิม (เจ้าของสั่ง 6 ธ.ค. 2026) ===');
+{
+  const { pairMoves, doubleFixStep } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H001';
+  const mv = (id, kind, at, qty, extra = {}) => ({ id, kind, entity: E, doc_ref: PO, material_code: 'c1', qty, at, ...extra });
+  const ents = [mv('S2', 'sendback', '2026-12-03T03:00:00.000Z', 100), mv('R1', 'receive', '2026-08-20T03:00:00.000Z', 1200),
+    mv('S1', 'sendback', '2026-11-20T03:00:00.000Z', 100), mv('S0', 'sendback', '2026-11-21T03:00:00.000Z', 5, { voided: true }),
+    mv('S9', 'sendback', '2026-11-22T03:00:00.000Z', 7, { entity: 'OTHER' }), mv('R9', 'receive', '2026-08-21T03:00:00.000Z', 9, { doc_ref: 'PO-X' }),
+    mv('I1', 'issue', '2026-09-01T03:00:00.000Z', 50)];
+  const st1 = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 100, part_no: 'PN' }), id: 'O1', return_entry_id: 'S1' };
+  const st2 = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 100, part_no: 'PN' }), id: 'O2', return_entry_id: 'S2' };
+  const m = pairMoves(ents, [st1, st2, { ...st1, id: 'OV', voided: true, return_entry_id: 'S2' }], { entity: E, po: PO, code: 'C1' });
+  ok('pairMoves: รับเข้า + ส่งคืนของคู่นี้เท่านั้น · ไม่เอาที่ยกเลิก / นิติบุคคลอื่น / PO อื่น / จ่ายออก · เรียงตามวันที่ · รหัสตัวเล็กใหญ่ไม่สน',
+     m.map(x => x.e.id).join(',') === 'R1,S1,S2', m.map(x => x.e.id).join(','));
+  ok('pairMoves: ส่งคืนบอกเรื่องที่ผูก (ไม่เอาเรื่องที่ยกเลิก) · รับเข้าไม่มีเรื่อง',
+     m[0].story === null && m[1].story.id === 'O1' && m[2].story.id === 'O2');
+  ok('pairMoves: ไม่มีนิติบุคคล = [] (A3)', pairMoves(ents, [st1], { entity: '', po: PO, code: 'C1' }).length === 0);
+
+  ok('doubleFixStep: ยังคืนเกิน = return', doubleFixStep({ bad: true, open: [st1], over: -100 }) === 'return');
+  ok('doubleFixStep: ไม่เกินแล้ว แต่มีเรื่องเปิดค้างที่ไม่มีของให้คืน = cancel', doubleFixStep({ bad: false, open: [st2], over: 0 }) === 'cancel');
+  ok('doubleFixStep: เรื่องเปิดที่ยังมีของเกินให้คืนจริง = done (เรื่องนั้นถูกต้อง)', doubleFixStep({ bad: false, open: [st2], over: 50 }) === 'done');
+  ok('doubleFixStep: คิดยอดเกินไม่ได้ ไม่สั่งยกเลิกเรื่อง · ไม่มีเรื่องค้าง = done',
+     doubleFixStep({ bad: false, open: [st2], over: null }) === 'done' && doubleFixStep({}) === 'done');
+  // เอากลับไปเรื่องเดียวแล้วคู่หลุดกล่องคืนซ้ำ (เหลือเรื่องที่คืนเรื่องเดียว) แต่ over ยังติดลบ = ยังคืนออกไปเกินของที่เกินจริง
+  // ห้ามขึ้น "เรียบร้อย ✓" และห้ามซ่อนปุ่มแก้ ไม่งั้นของที่เหลือไม่ขึ้นที่ไหนอีก (ผู้ตรวจ #235 รอบ 1 ข้อ 1)
+  ok('doubleFixStep: หลุดกล่องคืนซ้ำแล้ว (bad=false) แต่ over ยังติดลบ = return ไม่ใช่ cancel / done',
+     doubleFixStep({ bad: false, open: [st2], over: -10 }) === 'return'
+     && doubleFixStep({ bad: false, open: [], over: -10 }) === 'return'
+     && doubleFixStep({ bad: false, open: [st2], over: -0.000001 }) === 'cancel');
+
+  const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: ปุ่ม "ตรวจ · แก้" ในกล่องคืนซ้ำเปิดหน้าต่างตรวจ · หน้าต่างใช้ pairMoves + doubleFixStep',
+     htmlN.includes('@click="chkOpen(g)">ตรวจ · แก้ ›</button>') && htmlN.includes('<div class="modal" v-if="chk.open" @click.self="chk.open=false">')
+     && appN.includes('pairMoves(entries.value, shorts.value, { entity: entity.value, po: chk.po, code: chk.code })')
+     && appN.includes('const chkStep = computed(() => doubleFixStep({'));
+  ok('จอ: แก้ในหน้าต่างเดียวกัน — เอากลับ (foReopen) ตอนขั้น return · ยกเลิกเรื่อง (foVoid) ตอนขั้น cancel · ช่องผู้บันทึกในหน้าต่าง',
+     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`) && htmlN.includes('@click="foReopen(m.story)">เอากลับ</button>')
+     && htmlN.includes('@click="foVoid(s)">ยกเลิกเรื่อง</button>') && (htmlN.match(/v-model\.trim="fsBy"/g) || []).length >= 5);
+  ok('จอ: ไปการ์ด PO ผ่าน trailGo (จำแท็บ ตัวกรอง ตำแหน่งจอ หน้าต่างตรวจ) · แถบกลับไปที่เดิมเรียก trailBack แล้วเปิดหน้าต่างตรวจคืน',
+     /function chkGoCard\(\) \{[\s\S]{0,120}trailGo\(/.test(appN) && /y: window\.scrollY,\s*chk: chk\.open/.test(appN)
+     && /window\.scrollTo\(0, s\.y\); if \(s\.chk\) Object\.assign\(chk, \{ open: true, \.\.\.s\.chk \}\)/.test(appN)
+     && htmlN.includes('<div v-if="trail.length" class="trail-bar noprint">') && htmlN.includes('@click="trailBack">‹ กลับไปที่เดิม</button>'));
+  // watch(tab) ล้าง mrpBack / followPin ตอนออกจากแท็บ short / over — trailGo ต้องเก็บไว้ และ trailBack ต้องคืนหลังย้ายแท็บ
+  // ไม่งั้นกลับมาแล้วปุ่ม "กลับไป MRP" หาย และแถวที่ปักหมุดหลุด sliceKeep (ทางเดิม rtGoStock / rtBackGo ทำไว้แล้ว · ผู้ตรวจ #227 รอบ 2 ข้อ 4 · #235 รอบ 1 ข้อ 2)
+  ok('จอ: trailGo เก็บปุ่ม "กลับไป MRP" + แถวที่ปักหมุด · trailBack คืนทั้งคู่หลังตั้ง tab (watch(tab) จะไม่ล้าง)',
+     /trail\.value = \[\.\.\.trail\.value,[\s\S]{0,400}mrp: mrpBack\.value, pin: followPin\.value \} \}\];/.test(appN)
+     && /tab\.value = s\.tab;[\s\S]{0,220}mrpBack\.value = s\.mrp; followPin\.value = s\.pin;/.test(appN));
+}
+
+console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถูกยกเลิกไปแล้ว — เห็นในหน้าต่างตรวจ + ยกเลิกใบตรง ๆ (ผู้ตรวจ #234 ข้อ ก · ข) ===');
+{
+  const { pairMoves } = await import('../v2/master/follow.js');
+  const E = 'TUE-H', PO = 'TM9270H002';
+  const mv = (id, kind, qty) => ({ id, kind, entity: E, doc_ref: PO, material_code: 'C1', qty, at: '2026-11-0' + id.slice(-1) + 'T03:00:00.000Z' });
+  const ents = [mv('R1', 'receive', 20), mv('S1', 'sendback', 8), mv('S2', 'sendback', 5), mv('S3', 'sendback', 4)];
+  const A = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 10, part_no: 'PN' }), id: 'OA', return_entry_id: 'S1', voided: true };
+  const B = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 5, part_no: 'PN' }), id: 'OB', return_entry_id: 'S2' };
+  const m = pairMoves(ents, [A, B], { entity: E, po: PO, code: 'C1' });
+  ok('pairMoves: ใบส่งคืนของเรื่องที่ถูกยกเลิก = gone (ไม่ใช่ story) · ผูกเรื่องที่ยังอยู่ = story · ไม่ผูกอะไรเลย = ทั้งคู่ null',
+     m[1].story === null && m[1].gone.id === 'OA' && m[2].story.id === 'OB' && m[2].gone === null && m[3].story === null && m[3].gone === null
+     && m[0].gone === null);
+  const appN = appOver.replace(/\r\n/g, '\n'), htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: ใบที่ไม่มีเรื่องให้เอากลับ มีปุ่ม "ยกเลิกใบนี้" → กล่องยกเลิกตัวเดียวกับ Log (askVoid) แล้วเปิดหน้าต่างตรวจคืน',
+     htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button>`)
+     && /function chkVoid\(e\) \{[\s\S]{0,160}askVoid\(\{ \.\.\.e, kindLabel: 'ส่งคืน Delta' \}\)/.test(appN)
+     && appN.includes('watch(() => voidBox.row, r => { if (!r && chkResume.value) {'));
+  ok('จอ: กล่องคืนซ้ำบอกยอดใบส่งคืนที่ไม่อยู่ในเรื่องที่โชว์ (คืนไปรวม − ผลรวมของเรื่อง)',
+     htmlN.includes(`v-if="g.sentBack != null && g.sentBack - g.total > 0.00001"`));
+  ok('จอ: .r ชิดขวาได้ทุกตาราง (bubble #233 · กล่องคืนซ้ำ #234)', htmlN.includes('th.r,td.r{text-align:right}'));
+}
+
+console.log('\n=== GFX3. เรื่องเดียวแต่คืนเกินยอดที่เกินจริง ก็ขึ้นกล่อง · คำบนจอ "รายการ" แทน "คู่" (เจ้าของสั่ง 6 ธ.ค. 2026) ===');
+{
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const rcv = qty => ({ id: 'R-' + qty, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const sb = (id, qty) => ({ id, kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const st = (id, qty, ids) => ({ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty, part_no: 'PN1' }), id, return_entry_id: ids });
+  const calc = entries => {
+    const m = new Map(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 10, since: '' }), usageOf: () => 10, min: -Infinity })
+      .map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  // คีย์รับเข้า 160 → ตั้งเรื่องเกิน 60 → คืน 60 → แก้รับเข้าเหลือ 150 (เกินจริง 50) = คืนเกินไป 10 · มีเรื่องเดียว
+  const ent1 = [rcv(150), sb('S1', 60)];
+  const g1 = doubleReturns([st('O1', 60, 'S1')], ent1, { entity: E, calcOf: calc(ent1) });
+  ok('เรื่องเดียวแต่คืนไปรวมเกินยอดที่เกินจริง = ขึ้น (over · คืนเกินไป 10 · ชี้เรื่องไม่ได้เพราะยอดคืนไม่เท่า 10)',
+     g1.length === 1 && g1[0].verdict === 'over' && g1[0].extra === 10 && g1[0].rows.length === 1, JSON.stringify(g1.map(g => [g.verdict, g.extra])));
+  const ent2 = [rcv(150), sb('S2', 50)];
+  ok('เรื่องเดียวที่คืนไม่เกิน = ไม่ขึ้น (ไม่มีอะไรต้องทำ · ไม่ไปอยู่ใต้ปุ่ม "ดูอีก")',
+     doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E, calcOf: calc(ent2) }).length === 0);
+  ok('เรื่องเดียวที่คิดยอดเกินไม่ได้ = ไม่ขึ้น (พฤติกรรมเดิม)',
+     doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E, calcOf: () => ({ why: 'ยังไม่รู้ P/N ของใบนี้' }) }).length === 0
+     && doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E }).length === 0);
+  const htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: หัวกล่อง / ปุ่มดูอีก นับเป็น "รายการ" ไม่ใช่ "คู่"',
+     htmlN.includes('<h2>ตรวจ: คืนของเกินยอดที่เกินจริง — {{ foDoubleBad.length }} รายการ</h2>')
+     && htmlN.includes('อีก {{ foDoubleOk.length }} รายการที่คืนหลายเรื่อง') && !/foDouble(Bad|Ok)\.length \}\} คู่/.test(htmlN));
+
+  /* สายที่ระบบคิดยอดเกินไม่ได้ (ไม่รู้ P/N · ไม่รู้จำนวนสั่ง · ไม่มีรหัสนี้ในสูตร) — over เป็น null
+   * ตัวกัน `over < -0.00001` ของรอบ 1 ใช้ไม่ได้เลย: เอากลับเรื่องแรกแล้วเหลือเรื่องเดียว verdict ยัง unknown
+   * → คู่หลุดจากกล่องคืนซ้ำ (bad=false) → chkStep = done ทั้งที่ใบส่งคืนใบที่สองยังอยู่ในสมุด
+   * ขั้นสุดท้ายจึงห้ามขึ้น "เรียบร้อย ✓" และปุ่มแก้ต้องไม่หาย (ผู้ตรวจ #235 รอบ 2 ข้อ 1) */
+  const entU = [rcv(150), sb('U1', 60), sb('U2', 60)];
+  const noCalc = () => ({ why: 'ยังไม่รู้จำนวนสั่งของใบนี้' });
+  const gU = doubleReturns([st('OU1', 60, 'U1'), st('OU2', 60, 'U2')], entU, { entity: E, calcOf: noCalc });
+  const gU2 = doubleReturns([{ ...st('OU1', 60, 'U1'), voided: true }, st('OU2', 60, 'U2')],
+    entU.map(e => (e.id === 'U1' ? { ...e, voided: true } : e)), { entity: E, calcOf: noCalc });
+  ok('คิดยอดเกินไม่ได้: สองเรื่องขึ้นกล่อง (unknown) · เอากลับเรื่องแรกแล้วคู่หลุดจากกล่อง ทั้งที่ใบที่สองยังอยู่',
+     gU.length === 1 && gU[0].verdict === 'unknown' && gU[0].rows.length === 2 && gU2.length === 0,
+     JSON.stringify([gU.length, gU[0] && gU[0].verdict, gU2.length]));
+  ok('จอ: ขั้นสุดท้ายแยกสองกรณี — คิดยอดเกินไม่ได้ ห้ามขึ้นเขียว · "ไม่มีเรื่องค้าง" พูดเฉพาะตอนไม่มีเรื่องค้างจริง',
+     htmlN.includes('<template v-else-if="!chkCalc || chkCalc.why">')
+     && htmlN.includes('<b>ต้องทำ: ระบบคิดยอดเกินไม่ได้')
+     && htmlN.includes('<b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว<span v-if="!chkOpenRows.length"> ไม่มีเรื่องค้าง</span>'));
+  ok('จอ: ปุ่ม เอากลับ / ยกเลิกใบนี้ ไม่หายตอนคิดยอดเกินไม่ได้ (ไม่งั้นค้างในหน้าต่างที่บอกให้แก้ แต่ไม่มีปุ่มให้กด)',
+     htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`)
+     && htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)"`));
+
+  /* ── over ติดลบมีสองความหมาย: คืนออกไปเกินของที่เกินจริง · รับมายังไม่ถึงยอดตามสูตร (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
+   * ความหมายที่สองไม่เกี่ยวกับการคืนเลย เกิดได้แม้ไม่มีใบส่งคืนเหลือสักใบ
+   * ถ้าตัดสินขั้นด้วย over ดิบ หน้าต่างจะสั่ง "ยกเลิกใบส่งคืนที่ซ้ำ" ทั้งที่ไม่มีแถวส่งคืนให้กด = ทางตัน
+   * ยอดที่คืนเกินไปจริงจึงไม่มีทางเกินยอดที่คืนออกไปจริง = min(คืนไปรวม, −over) — ใช้ทั้งตัดสินขั้นและโชว์บนจอ */
+  const { doubleFixStep: dfs, overReturned } = await import('../v2/master/follow.js');
+  const stO = st('OZ', 60, '');
+  ok('doubleFixStep: ไม่มีใบส่งคืนเหลือแล้ว (คืนไปรวม 0) แต่ over ติดลบเพราะรับมายังไม่ถึงสูตร = cancel ไม่ใช่ return',
+     dfs({ bad: false, open: [stO], over: -50, sentBack: 0 }) === 'cancel', dfs({ bad: false, open: [stO], over: -50, sentBack: 0 }));
+  ok('doubleFixStep: เคสเดียวกันแต่ไม่มีเรื่องเปิดค้าง = done (ไม่มีอะไรให้ทำในหน้าต่างนี้)',
+     dfs({ bad: false, open: [], over: -50, sentBack: 0 }) === 'done', dfs({ bad: false, open: [], over: -50, sentBack: 0 }));
+  ok('doubleFixStep: ยังมีใบส่งคืนในสมุด (คืนไปรวม 60) + over ติดลบ = return เหมือนเดิม',
+     dfs({ bad: false, open: [stO], over: -110, sentBack: 60 }) === 'return');
+  ok('overReturned: ตัดเพดานด้วยยอดที่คืนไปรวม — คืนไป 60 · over -110 → 60 ไม่ใช่ 110',
+     overReturned({ sentBack: 60, over: -110 }) === 60, overReturned({ sentBack: 60, over: -110 }));
+  ok('overReturned: คืนไปรวม 0 → 0 · over ไม่ติดลบ → 0 · คิดยอดไม่ได้ (over null) → 0 · ไม่รู้ยอดคืน → ใช้ −over',
+     overReturned({ sentBack: 0, over: -50 }) === 0 && overReturned({ sentBack: 60, over: 5 }) === 0
+     && overReturned({}) === 0 && overReturned({ sentBack: null, over: -110 }) === 110
+     && overReturned({ sentBack: 200, over: -50 }) === 50);
+  // เคสที่หัว PR ยกเป็นตัวอย่างเอง: "จำนวนสั่งเปลี่ยนหลังคืน" — รับมา 150 · คืนไป 60 · แล้วจำนวนสั่งเพิ่มเป็น 20 ชิ้น (ตามสูตร 200)
+  const calc20 = entries => {
+    const m = new Map(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 20, since: '' }), usageOf: () => 10, min: -Infinity })
+      .map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  const entD = [rcv(150), sb('D1', 60)], stD = st('OD', 60, 'D1');
+  const cD0 = calc20(entD)(PO, 'C1'), gD0 = doubleReturns([stD], entD, { entity: E, calcOf: calc20(entD) });
+  ok('ทางตัน (ก่อนแก้): ตั้งต้นอยู่ขั้น return และยอดที่คืนเกินไปที่ควรโชว์ = 60 (เท่าที่คืนไปจริง) ไม่ใช่ 110',
+     gD0.length === 1 && dfs({ bad: true, open: [], over: cD0.over, sentBack: cD0.sentBack }) === 'return'
+     && overReturned({ sentBack: cD0.sentBack, over: cD0.over }) === 60, JSON.stringify([cD0.over, cD0.sentBack]));
+  const entD2 = [rcv(150), { ...sb('D1', 60), voided: true }], stD2 = { ...stD, return_entry_id: '' };
+  const cD1 = calc20(entD2)(PO, 'C1'), gD1 = doubleReturns([stD2], entD2, { entity: E, calcOf: calc20(entD2) });
+  ok('ทางตัน (หลังกด เอากลับ ตามที่หน้าต่างสั่ง): ไม่มีแถวส่งคืนเหลือ → ขั้นต้องเป็น cancel ไม่ใช่ return · ยอดที่คืนเกินไปโชว์ 0',
+     gD1.length === 0 && cD1.sentBack === 0 && cD1.over === -50
+     && dfs({ bad: false, open: [stD2], over: cD1.over, sentBack: cD1.sentBack }) === 'cancel'
+     && overReturned({ sentBack: cD1.sentBack, over: cD1.over }) === 0,
+     JSON.stringify([gD1.length, cD1.over, cD1.sentBack, dfs({ bad: false, open: [stD2], over: cD1.over, sentBack: cD1.sentBack })]));
+  const appN3 = appOver.replace(/\r\n/g, '\n');
+  ok('จอ: chkStep ส่งยอดที่คืนไปรวมเข้า doubleFixStep · ช่อง "ยอดที่คืนเกินไป" ใช้ค่าที่ตัดเพดานแล้ว (chkOver) ไม่ใช่ -chkCalc.over',
+     /const chkStep = computed\(\(\) => doubleFixStep\(\{[\s\S]{0,320}sentBack:/.test(appN3)
+     && appN3.includes('const chkOver = computed(') && appN3.includes('overReturned({ sentBack:')
+     && htmlN.includes('{{ chkOver > 0 ? mrpNum(chkOver) : \'0\' }}') && !/mrpNum\(-chkCalc\.over\)/.test(htmlN));
+
+  /* ── "จบจริง" ไม่ใช่ "ขั้น = done" — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ห้ามขึ้นเขียวทั้งกล่องและแถบขั้น
+   * รอบ 2 แก้ข้อความแล้ว แต่ :class="chkStep" ยังติด .chk-todo.done (กล่องเขียว) และ ③ ยังเขียว (ผู้ตรวจ #235 รอบ 3 ข้อ 2) */
+  ok('จอ: chkOk = จบจริง (ขั้น done + คิดยอดได้) และใช้ตัวเดียวกันทั้งสีกล่องกับแถบขั้น ② / ③',
+     /const chkOk = computed\(\(\) => chkStep\.value === 'done' && !!chkCalc\.value && !chkCalc\.value\.why\)/.test(appN3)
+     && /\bchkOk\b/.test(appN3.split('\n').find(l => l.includes('foDoubleOkShow, chk,')) || '')
+     && htmlN.includes('<div class="chk-todo" :class="{done: chkOk}">')
+     && htmlN.includes('<span :class="{on: !chkOk}">② แก้</span>')
+     && htmlN.includes('<span :class="{on: chkOk, ok: chkOk}">③ เรียบร้อย</span>')
+     && !/:class="chkStep"/.test(htmlN));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

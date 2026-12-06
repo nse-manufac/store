@@ -1419,7 +1419,10 @@ export function dupFollows(follows, { kind, entity } = {}) {
 }
 
 /**
- * คู่ over ที่คืนของไปแล้วมากกว่าหนึ่งเรื่อง — อาจตัดสต็อกซ้ำ ต้องให้คนดูเอง ไม่ตัดสินแทน
+ * PO + รหัสของ over ที่ต้องตรวจเรื่องคืนของ — อาจตัดสต็อกซ้ำ ต้องให้คนดูเอง ไม่ตัดสินแทน
+ * ขึ้นเมื่อ (1) คืนไปแล้วมากกว่าหนึ่งเรื่อง หรือ (2) มีเรื่องเดียวแต่คืนไปรวมเกินยอดที่เกินจริง (verdict 'over')
+ *   (2) เจ้าของสั่ง 6 ธ.ค. 2026 — เช่น คีย์รับเข้าเกินแล้วแก้ลงทีหลัง · สูตร / จำนวนสั่งเปลี่ยนหลังคืน · ใบส่งคืนของเรื่องที่ถูกยกเลิก
+ *   เดิมนับแค่ (1) ของที่คืนเกินจากเรื่องเดียวไม่ขึ้นที่ไหนเลย
  * นับเฉพาะรายการส่งคืนในสมุดที่ยังไม่ถูกยกเลิก · คืน [{ po, code, rows: [{ row, returned }], total, ...หลักฐาน }]
  *
  * หลักฐานตัดสิน (เจ้าของถาม 6 ธ.ค. 2026 "บอกให้ตรวจแต่ไม่บอกว่าแก้ยังไง") — calcOf(po, code) = แถว overAll ของคู่นั้น
@@ -1443,7 +1446,7 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
     groups.get(k).push({ row: f, returned });
   }
   const byTime = (a, b) => txt(a.row.created_at).localeCompare(txt(b.row.created_at)) || txt(a.row.id).localeCompare(txt(b.row.id));
-  return [...groups.values()].filter(g => g.length > 1).map(g => {
+  return [...groups.values()].map(g => {
     const rows = [...g].sort(byTime), po = txt(rows[0].row.po), code = txt(rows[0].row.code);
     const c = typeof calcOf === 'function' ? calcOf(po, code) : null;
     const known = !!(c && !c.why && c.bom_qty != null && c.over != null);
@@ -1454,7 +1457,68 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
              recv: known ? c.recv : null, bom_qty: known ? c.bom_qty : null,
              excess: known ? round5(c.recv - c.bom_qty) : null, sentBack: known ? c.sentBack : null,
              extra, verdict, why: c && c.why ? c.why : '', suspect: hit ? hit.row.id : '' };
-  });
+  }).filter(g => g.rows.length > 1 || g.verdict === 'over');
+}
+
+/**
+ * รายการเคลื่อนไหวของคู่ PO + รหัส ให้หน้าต่าง "ตรวจ · แก้" ของคืนซ้ำ (เจ้าของสั่ง 6 ธ.ค. 2026 — ตรวจ แก้ กลับที่เดิม ในที่เดียว ไม่ต้องสลับแท็บ)
+ * เฉพาะรับเข้า / ส่งคืนที่ยังไม่ยกเลิก ของนิติบุคคลนี้ (A3) · ส่งคืนบอกว่าผูกกับเรื่อง over ไหน · เรียงตามวันที่
+ * คืน [{ e, kind: 'receive' | 'sendback', story: เรื่องที่ผูก | null, gone: เรื่องที่ผูกแต่ถูกยกเลิกไปแล้ว | null }]
+ * ⚠️ gone — ยกเลิกเรื่องที่คืนไปบางส่วนแล้ว ใบส่งคืนยังอยู่ในสมุด (ยังนับในคืนไปรวม) แต่ไม่มีเรื่องให้กด เอากลับ
+ *    ต้องบอกให้เห็นและยกเลิกใบนั้นตรง ๆ ไม่งั้นคนไปเอากลับเรื่องที่ไม่ผิด (ผู้ตรวจ #234 ข้อ ก)
+ */
+export function pairMoves(entries, follows, { entity, po, code } = {}) {
+  if (!txt(entity)) return [];
+  const k = pairKey(po, code), byEntry = new Map(), goneBy = new Map();
+  for (const f of follows || []) {
+    if (!f || f.kind !== 'over' || f.entity !== entity) continue;
+    for (const id of idsOf(f.return_entry_id)) (f.voided ? goneBy : byEntry).set(id, f);
+  }
+  return (entries || []).filter(e => e && !e.voided && e.entity === entity && (e.kind === 'receive' || e.kind === 'sendback')
+      && pairKey(e.doc_ref, e.material_code) === k)
+    .map(e => {
+      const story = e.kind === 'sendback' ? byEntry.get(e.id) || null : null;
+      return { e, kind: e.kind, story, gone: e.kind === 'sendback' && !story ? goneBy.get(e.id) || null : null };
+    })
+    .sort((a, b) => txt(a.e.at).localeCompare(txt(b.e.at)) || txt(a.e.id).localeCompare(txt(b.e.id)));
+}
+
+/**
+ * หน้าต่างตรวจคืนซ้ำอยู่ขั้นไหน — คืน 'return' | 'cancel' | 'done'
+ *   'return' ยังคืนเกินยอดที่เกินจริง (หรือคิดไม่ได้) → กด เอากลับ ที่เรื่องของใบส่งคืนที่ซ้ำ
+ *   'cancel' ไม่คืนเกินแล้ว แต่ยังมีเรื่องเปิดค้าง ทั้งที่ไม่มีของเกินเหลือให้คืน (ยอดเกินตอนนี้ต่ำกว่า OVER_MIN)
+ *            = เรื่องที่เพิ่งเอากลับมา → กด ยกเลิกเรื่อง ไม่งั้นจะมีคนกดคืนของซ้ำอีก
+ *   'done'   เรียบร้อย
+ * bad = คู่นี้ยังอยู่ในกล่องคืนซ้ำ (verdict ไม่ใช่ ok) · open = เรื่องที่ยังเปิด · over = ยอดเกินตอนนี้ (null = คิดไม่ได้)
+ * sentBack = ยอดที่คืนไปรวมของคู่นี้ (null = ไม่รู้ = พฤติกรรมเดิม)
+ * ⚠️ ห้ามตัดสินด้วย bad อย่างเดียว — กล่องคืนซ้ำนับเฉพาะคู่ที่มีเรื่องคืนไปแล้วเกินหนึ่งเรื่อง (g.length > 1)
+ *    เอากลับไปเรื่องหนึ่งแล้วคู่หลุดจากกล่อง bad เป็น false ทั้งที่ over ยังติดลบ = ยังคืนออกไปเกินของที่เกินจริง
+ *    จะขึ้น "เรียบร้อย ✓" แล้วปุ่มแก้หายทั้งคอลัมน์ ของที่เหลือไม่ขึ้นที่ไหนอีก (ผู้ตรวจ #235 รอบ 1 ข้อ 1)
+ *    ค่าความคลาดเคลื่อน 0.00001 ตัวเดียวกับที่ doubleReturns ใช้ตัดสิน verdict
+ * ⚠️ และห้ามดู over ดิบ ๆ อย่างเดียวด้วย — over ติดลบมีสองความหมาย: คืนออกไปเกินของที่เกินจริง (ที่หน้าต่างนี้จับ)
+ *    กับ "รับมายังไม่ถึงยอดตามสูตร" ซึ่งไม่เกี่ยวกับการคืนเลย เกิดได้แม้ไม่มีใบส่งคืนแม้ใบเดียว
+ *    ไม่มีใบส่งคืนเหลือในสมุด = ไม่มีแถวไหนให้กด เอากลับ สั่ง 'return' ไปก็เป็นทางตัน (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
+ */
+export function doubleFixStep({ bad = false, open = [], over = null, sentBack = null } = {}) {
+  const backLeft = sentBack == null || sentBack > 0.00001;   // ไม่มีใบส่งคืนเหลือ = ไม่มีอะไรให้เอากลับ
+  if (bad || (over != null && over < -0.00001 && backLeft)) return 'return';
+  if ((open || []).length && over != null && over < OVER_MIN) return 'cancel';
+  return 'done';
+}
+
+/**
+ * ยอดที่คืนเกินไปจริงของคู่ PO + รหัส — ไม่มีทางเกินของที่คืนออกไปจริง (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
+ * = min(คืนไปรวม, −over) · 0 ถ้าไม่ได้คืนเกิน หรือคิดยอดไม่ได้ · sentBack = null (ไม่รู้ยอดคืน) → ใช้ −over เหมือนเดิม
+ * เหตุผล: over = รับมา − คืนไปรวม − ตามสูตร · ส่วนที่ติดลบเพราะ "ตามสูตร > รับมา" ไม่ใช่ของที่คืนออกไป
+ * โชว์ดิบ ๆ จะขัดกับช่อง "ยอดที่คืนไปรวม" ที่อยู่เหนือมัน (เช่น คืนไปรวม 0 แต่คืนเกินไป 50)
+ * ⚠️ ตัวเลขเดียวกันในการ์ดคืนซ้ำ (g.extra) ยังเป็น −over ดิบ — เป็นยอดของ #234 ที่เจ้าของรับไปแล้ว ห้ามแก้ในใบนี้
+ */
+export function overReturned({ sentBack = null, over = null } = {}) {
+  if (over == null || !(over < -0.00001)) return 0;
+  const x = round5(-over);
+  if (sentBack == null) return x;
+  const back = round5(Number(sentBack) || 0);
+  return back > 0 ? round5(Math.min(back, x)) : 0;
 }
 
 /**

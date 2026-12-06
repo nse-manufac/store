@@ -46,7 +46,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3458,6 +3458,64 @@ createApp({
     const foDoubleBad = computed(() => foDouble.value.filter(g => g.verdict !== 'ok'));
     const foDoubleOk = computed(() => foDouble.value.filter(g => g.verdict === 'ok'));
     const foDoubleOkShow = ref(false);
+
+    /* ── ตรวจ · แก้ · กลับที่เดิม (เจ้าของสั่ง 6 ธ.ค. 2026) ── พนักงานส่วนใหญ่ใช้คอมไม่คล่อง สลับแท็บหาข้อมูลหลายที่แล้วงง
+     * chk = หน้าต่างตรวจทับหน้าเดิม: หลักฐานครบ + ปุ่มแก้ + บอกขั้นถัดไป · ตรรกะอยู่ที่ pairMoves / doubleFixStep (follow.js)
+     * trail = ถ้าต้องไปหน้าอื่นจริง (เช่น การ์ด PO) จำหน้าเดิมไว้ แถบ "กลับไปที่เดิม" พากลับแท็บ ตัวกรอง ตำแหน่งจอ และเปิดหน้าต่างตรวจคืน */
+    const chk = reactive({ open: false, po: '', code: '' });
+    function chkOpen(g) { Object.assign(chk, { open: true, po: g.po, code: g.code }); }
+    const chkKey = () => chk.po + '|' + String(chk.code).toUpperCase();
+    const chkCalc = computed(() => (chk.open ? foCalcRows.value.get(chkKey()) || null : null));
+    const chkGroup = computed(() => (chk.open ? foDouble.value.find(g => g.po + '|' + String(g.code).toUpperCase() === chkKey()) || null : null));
+    const chkMoves = computed(() => (chk.open ? pairMoves(entries.value, shorts.value, { entity: entity.value, po: chk.po, code: chk.code }) : []));
+    const chkOpenRows = computed(() => (chk.open ? shorts.value.filter(s => s && s.kind === 'over' && s.entity === entity.value && !s.voided
+      && s.po + '|' + String(s.code).toUpperCase() === chkKey() && statusOf(s) !== 'done') : []));
+    const chkKnown = computed(() => (chkCalc.value && !chkCalc.value.why ? chkCalc.value : null));
+    const chkStep = computed(() => doubleFixStep({ bad: !!chkGroup.value && chkGroup.value.verdict !== 'ok', open: chkOpenRows.value,
+      over: chkKnown.value ? chkKnown.value.over : null,
+      sentBack: chkKnown.value ? chkKnown.value.sentBack : null }));
+    // ยอดที่คืนเกินไปที่โชว์ ต้องไม่เกินของที่คืนออกไปจริง — กฎอยู่ที่ overReturned (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
+    const chkOver = computed(() => (chkKnown.value ? overReturned({ sentBack: chkKnown.value.sentBack, over: chkKnown.value.over }) : 0));
+    // "จบจริง" ไม่ใช่ "ขั้น = done" — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ห้ามขึ้นเขียว (ผู้ตรวจ #235 รอบ 3 ข้อ 2)
+    const chkOk = computed(() => chkStep.value === 'done' && !!chkCalc.value && !chkCalc.value.why);
+    const trail = ref([]);
+    function trailGo(label, go) {
+      // + ปุ่ม "กลับไป MRP" กับแถวที่ปักหมุด — watch(tab) ล้างสองตัวนี้ตอนออกจากแท็บ short / over (ผู้ตรวจ #227 รอบ 2 ข้อ 4 · #235 รอบ 1 ข้อ 2)
+      trail.value = [...trail.value, { label, snap: { tab: tab.value, foSeg: foSeg.value, foSearch: foSearch.value,
+        fsSeg: fsSeg.value, fsSearch: fsSearch.value, card: cardCode.value, cardPo: cardPo.value, y: window.scrollY,
+        chk: chk.open ? { po: chk.po, code: chk.code } : null,
+        mrp: mrpBack.value, pin: followPin.value } }];
+      chk.open = false;
+      go();
+      nextTick(() => window.scrollTo(0, 0));
+    }
+    function trailBack() {
+      const t = trail.value[trail.value.length - 1];
+      if (!t) return;
+      trail.value = trail.value.slice(0, -1);
+      const s = t.snap;
+      closeCard();
+      tab.value = s.tab; foSeg.value = s.foSeg; foSearch.value = s.foSearch; fsSeg.value = s.fsSeg; fsSearch.value = s.fsSearch;
+      mrpBack.value = s.mrp; followPin.value = s.pin;   // ตั้งหลังย้ายแท็บ — watch(tab) เห็นแท็บ short / over แล้วไม่ล้าง
+      if (s.card) { cardCode.value = s.card; cardPo.value = s.cardPo; }
+      nextTick(() => { window.scrollTo(0, s.y); if (s.chk) Object.assign(chk, { open: true, ...s.chk }); });
+    }
+    /* ใบส่งคืนที่ไม่มีเรื่องให้เอากลับ (เรื่องถูกยกเลิกไปแล้ว / ไม่ผูกเรื่อง) — ยกเลิกใบตรง ๆ ด้วยกล่องยกเลิกตัวเดียวกับ Log
+     * (ล้างเศษ · คู่ทดแทน short · เรื่องที่ผูก ถอยตามครบ) · ปิดหน้าต่างตรวจไว้ก่อน กล่องยกเลิกปิดแล้วเปิดหน้าต่างตรวจคืนที่เดิม (ผู้ตรวจ #234 ข้อ ก) */
+    const chkResume = ref(null);
+    function chkVoid(e) {
+      chkResume.value = { po: chk.po, code: chk.code };
+      chk.open = false;
+      askVoid({ ...e, kindLabel: 'ส่งคืน Delta' });
+    }
+    watch(() => voidBox.row, r => { if (!r && chkResume.value) { Object.assign(chk, { open: true, ...chkResume.value }); chkResume.value = null; } });
+    function chkGoCard() {
+      const { po, code } = chk;
+      trailGo(`ตรวจคืนของ ${po} · ${code}`, () => {
+        openCard(code); cardPo.value = po;
+        if (fold.moves) toggleFold('moves');   // ส่วนความเคลื่อนไหวที่พับค้างไว้ต้องกาง ไม่งั้นเห็นแค่หัวข้อ (แบบ ciNegOpen)
+      });
+    }
     async function dupVoid(kind) {
       const list = dupPicked(kind);
       if (!list.length) return;
@@ -4719,7 +4777,7 @@ createApp({
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
       cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixLine, cdFixChk, cdFixWhy, cdFixSave,
-      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
+      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
              mkDelta, mkAfter, mkReady, onMkCode, onMkPo, saveMisc, fbm, fbmHead, fbmRows, fbmPlan, onFbmPo, fbmSave,

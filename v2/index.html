@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.2">
+<meta name="app-version" content="2026-12-06.7">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -91,6 +91,15 @@ tr.hit td{animation:hit 2.4s ease-out}
 button.tag.mrp-via{border:0;cursor:pointer;font-family:inherit}
 button.tag.mrp-via:hover{text-decoration:underline}
 .mrp-back{position:fixed;left:22px;bottom:22px;z-index:30;box-shadow:0 4px 14px rgba(18,32,44,.25)}
+.trail-bar{position:fixed;right:22px;bottom:22px;z-index:35;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;
+  background:var(--warnbg);border:1px solid #f0d799;border-left:5px solid var(--warn);border-radius:10px;box-shadow:0 4px 14px rgba(18,32,44,.25);font-size:15px}
+th.r,td.r{text-align:right}   /* ผู้ตรวจ #234 ข้อ ข — เดิม .r มีผลแค่ใต้ .mrp / .fol */
+.chk-steps{display:flex;gap:8px;margin:12px 0 0}
+.chk-steps span{padding:4px 12px;border-radius:99px;background:#eceff3;color:#5b6878;font-size:14px}
+.chk-steps span.on{background:var(--brand);color:#fff} .chk-steps span.ok{background:var(--ok)}
+.chk-hit td{background:var(--badbg)}
+.chk-todo{margin-top:14px;padding:12px 14px;border-radius:8px;border:1px solid #f0d799;background:var(--warnbg);line-height:1.7}
+.chk-todo.done{border-color:#bfe3cc;background:var(--okbg)}
 .mono{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
 .scroll{max-height:60vh;overflow:auto}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;
@@ -3289,10 +3298,9 @@ textarea{font:inherit}
         </div>
 
         <div class="card" v-if="foDoubleBad.length">
-          <h2>ตรวจ: คืนของไปแล้วมากกว่าหนึ่งเรื่อง — {{ foDoubleBad.length }} คู่</h2>
+          <h2>ตรวจ: คืนของเกินยอดที่เกินจริง — {{ foDoubleBad.length }} รายการ</h2>
           <p class="hint" style="margin:0 0 8px">เทียบ <b>ยอดที่คืนไปรวม</b> กับ <b>ยอดที่เกินจริง</b> (รับมา − ตามสูตร) ·
-            คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ → กด <b>เอากลับ</b> ที่เรื่องที่คืนซ้ำ (รายการส่งคืนถูกยกเลิก ยอดคงคลังกลับมา)
-            แล้วไปกด <b>ยกเลิกเรื่อง</b> ที่เรื่องนั้นในปุ่มกรอง <b>รอคืน</b></p>
+            คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ → กด <b>ตรวจ · แก้</b> ระบบพาดูหลักฐานและแก้ทีละขั้น</p>
           <table>
             <thead><tr><th style="width:125px">PO</th><th style="width:100px">วันที่ PO</th><th style="width:125px">รหัส</th><th style="width:105px">หมวดหมู่</th>
               <th class="r">ยอดที่รับมา</th><th class="r">ยอดตามสูตร</th><th class="r">ยอดที่เกินจริง</th><th class="r">ยอดที่คืนไปรวม</th><th class="r">ยอดที่คืนเกินไป</th></tr></thead>
@@ -3306,18 +3314,21 @@ textarea{font:inherit}
                 <td class="mono r"><b v-if="g.verdict === 'over'" style="color:var(--bad)">{{ mrpNum(g.extra) }}</b><span v-else-if="g.verdict === 'ok'" class="tag ok">ไม่เกิน</span><span v-else>—</span></td>
               </tr>
               <tr><td colspan="9" style="padding-top:0">
+                <button v-if="g.verdict !== 'ok'" class="btn primary" style="float:right;margin-top:2px" @click="chkOpen(g)">ตรวจ · แก้ ›</button>
                 <div v-for="x in g.rows" :key="x.row.id" class="hint" style="display:flex;gap:10px;align-items:center;padding:2px 0 2px 16px">
                   <span>เรื่องตั้ง {{ x.row.date || '—' }} · ยอดที่ตั้งเรื่อง <span class="mono">{{ mrpNum(Number(x.row.qty) || 0) }}</span> · คืนไป <span class="mono">{{ mrpNum(x.returned) }}</span></span>
                   <span v-if="x.row.id === g.suspect" class="tag bad">ยอดคืนเท่ากับที่คืนเกินพอดี</span>
                   <button v-if="g.verdict !== 'ok'" class="btn-q" :disabled="starting.has('foreopen|' + x.row.id)" @click="foReopen(x.row)">เอากลับ</button>
                 </div>
+                <div v-if="g.sentBack != null && g.sentBack - g.total > 0.00001" class="hint" style="padding:2px 0 2px 16px">
+                  <span class="tag warn">ใบส่งคืนที่ไม่อยู่ในเรื่องข้างบน {{ mrpNum(g.sentBack - g.total) }}</span> (เรื่องถูกยกเลิกไปแล้ว / ไม่ผูกเรื่อง) — ดูและยกเลิกได้ในปุ่ม <b>ตรวจ · แก้</b></div>
                 <div v-if="g.verdict === 'ok'" class="hint" style="padding:2px 0 6px 16px">คืนรวมไม่เกินยอดที่เกินจริง = แต่ละเรื่องคืนคนละส่วนของของเกิน · ไม่ต้องทำอะไร</div>
                 <div v-else-if="g.verdict === 'unknown'" class="hint" style="padding:2px 0 6px 16px">คิดยอดเกินไม่ได้{{ g.why ? ' (' + g.why + ')' : '' }} — เทียบกับใบส่งคืนจริงเอง ถ้าคืนของจริงครั้งเดียว กด เอากลับ ที่เรื่องที่เกิน</div>
               </td></tr>
             </tbody>
           </table>
           <button v-if="foDoubleOk.length" class="btn-q" style="margin-top:6px" @click="foDoubleOkShow = !foDoubleOkShow">
-            {{ foDoubleOkShow ? 'ซ่อน' : 'ดู' }}อีก {{ foDoubleOk.length }} คู่ที่คืนหลายเรื่องแต่รวมไม่เกินยอดที่เกินจริง</button>
+            {{ foDoubleOkShow ? 'ซ่อน' : 'ดู' }}อีก {{ foDoubleOk.length }} รายการที่คืนหลายเรื่องแต่รวมไม่เกินยอดที่เกินจริง</button>
         </div>
 
         <div class="card" v-if="dupLists.over.length">
@@ -4341,6 +4352,78 @@ textarea{font:inherit}
       <!-- ════════ คืนของ (over รอคืน · เจ้าของสั่ง 27 พ.ย. 2026) ════════
            ไม่มีคำอธิบายล่วงหน้า · ปัญหาขึ้นเป็นข้อความแดงตอนเกิดจริง และปุ่มบันทึกกดไม่ได้ (rtProblem ใน app.js)
            แบบ 3 PC return ตามมาใบถัดไป (ต้องอ่านหมายเหตุคอลัมน์ L ของไฟล์ PO รายวันก่อน) -->
+      <!-- ตรวจ · แก้ คืนซ้ำ (เจ้าของสั่ง 6 ธ.ค. 2026) — หลักฐาน ปุ่มแก้ และขั้นถัดไปในหน้าต่างเดียว ไม่ต้องสลับแท็บ -->
+      <div class="modal" v-if="chk.open" @click.self="chk.open=false">
+        <div class="modal-box" style="width:min(960px,100%)">
+          <div class="row" style="align-items:flex-start">
+            <div class="grow">
+              <h2 style="margin:0;font-size:22px">ตรวจคืนของ · <span class="mono">{{ chk.code }}</span> {{ mrpName(chk.code) }}</h2>
+              <div class="hint">PO <b class="mono">{{ chk.po }}</b> · วันที่ PO <span class="mono">{{ poDateOf(chk.po) || '—' }}</span> · หมวดหมู่ {{ catOf(chk.code) || '—' }}</div>
+            </div>
+            <label class="hint" style="margin-right:8px">ผู้บันทึก <input v-model.trim="fsBy" placeholder="ชื่อคนที่กด" @change="saveFsBy" style="width:140px"></label>
+            <button class="btn-q" style="font-size:20px" aria-label="ปิด" @click="chk.open=false">✕</button>
+          </div>
+          <div class="chk-steps">
+            <span :class="{on: true}">① ดูหลักฐาน</span>
+            <!-- สีเดินตาม chkOk (จบจริง) ไม่ใช่ขั้น done — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ยังไม่จบ (ผู้ตรวจ #235 รอบ 3 ข้อ 2) -->
+            <span :class="{on: !chkOk}">② แก้</span>
+            <span :class="{on: chkOk, ok: chkOk}">③ เรียบร้อย</span>
+          </div>
+          <div class="rt-ev" v-if="chkCalc && !chkCalc.why">
+            <div><span class="hint">ยอดที่รับมา</span><b class="mono">{{ mrpNum(chkCalc.recv) }}</b></div>
+            <div><span class="hint">ยอดตามสูตร</span><b class="mono">{{ mrpNum(chkCalc.bom_qty) }}</b></div>
+            <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkCalc.recv - chkCalc.bom_qty) }}</b></div>
+            <div><span class="hint">ยอดที่คืนไปรวม</span><b class="mono">{{ mrpNum(chkCalc.sentBack) }}</b></div>
+            <!-- ตัดเพดานด้วยยอดที่คืนไปรวม — over ติดลบเพราะรับมายังไม่ถึงสูตรก็มี ไม่ใช่ของที่คืนออกไป (ผู้ตรวจ #235 รอบ 3 ข้อ 1) -->
+            <div :class="{key: chkOver > 0}"><span class="hint">ยอดที่คืนเกินไป</span>
+              <b class="mono" :style="chkOver > 0 ? 'color:var(--bad)' : ''">{{ chkOver > 0 ? mrpNum(chkOver) : '0' }}</b></div>
+          </div>
+          <p v-else class="hint">คิดยอดเกินไม่ได้{{ chkCalc && chkCalc.why ? ' (' + chkCalc.why + ')' : '' }} — เทียบกับใบส่งคืนจริงด้วยตา</p>
+          <h3 style="margin:14px 0 4px">รายการรับเข้า · ส่งคืน ของ PO นี้ รหัสนี้</h3>
+          <table>
+            <thead><tr><th>วันที่</th><th>รายการ</th><th class="r">ยอด</th><th>คนคีย์</th><th>ผูกกับเรื่อง</th><th></th></tr></thead>
+            <tbody><tr v-for="m in chkMoves" :key="m.e.id" :class="{'chk-hit': m.story && chkGroup && m.story.id === chkGroup.suspect}">
+              <td class="mono">{{ localDate(m.e.at) }}</td>
+              <td>{{ m.kind === 'receive' ? 'รับเข้า' : 'ส่งคืน Delta' }}</td>
+              <td class="mono r">{{ m.kind === 'receive' ? '+' : '−' }}{{ mrpNum(m.e.qty) }}</td>
+              <td>{{ m.e.person || '—' }}</td>
+              <td class="hint"><template v-if="m.story">เรื่องตั้ง {{ m.story.date || '—' }} · ยอดที่ตั้งเรื่อง {{ mrpNum(Number(m.story.qty) || 0) }}
+                <span v-if="chkGroup && m.story.id === chkGroup.suspect" class="tag bad">ยอดคืนเท่ากับที่คืนเกินพอดี</span></template>
+                <template v-else-if="m.gone"><span class="tag warn">เรื่องถูกยกเลิกแล้ว</span> เรื่องตั้ง {{ m.gone.date || '—' }} · แต่ใบส่งคืนยังนับอยู่</template>
+                <template v-else-if="m.kind === 'sendback'"><span class="tag warn">ไม่ผูกเรื่อง</span></template></td>
+              <!-- คิดยอดเกินไม่ได้ (over = null) ก็ต้องมีปุ่มให้กด — ไม่งั้นหน้าต่างบอกให้เทียบด้วยตาแล้วแก้ แต่ปุ่มหายทั้งคอลัมน์ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
+              <td><button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button>
+                <button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></td>
+            </tr></tbody>
+          </table>
+          <div class="chk-todo" :class="{done: chkOk}">
+            <template v-if="chkStep === 'return'">
+              <b>ต้องทำ: ยกเลิกใบส่งคืนที่ซ้ำ</b> — ดูว่าใบไหนเป็นของที่คืนซ้ำ แล้วกด <b>เอากลับ</b> ที่แถวนั้น
+              (ใบส่งคืนถูกยกเลิก ยอดคงคลังกลับมา) · ใบที่ไม่มีเรื่องให้เอากลับ กด <b>ยกเลิกใบนี้</b>
+              <div class="hint" style="margin-top:6px">ถ้าใบส่งคืนทุกใบเป็นของที่คืนจริง แปลว่าคีย์รับเข้ายังไม่ครบ หรือสูตรผิด —
+                <button class="btn" @click="chkGoCard">ดูการ์ดของ PO นี้ ›</button> (มีปุ่มพากลับมาที่นี่)</div>
+            </template>
+            <template v-else-if="chkStep === 'cancel'">
+              <b>ต้องทำต่อ: ยกเลิกเรื่องที่เอากลับมา</b> — ไม่มีของเกินเหลือให้คืนแล้ว ถ้าปล่อยไว้จะมีคนกดคืนของซ้ำอีก
+              <div v-for="s in chkOpenRows" :key="s.id" style="margin-top:6px">
+                เรื่องตั้ง {{ s.date || '—' }} · ยอดที่ตั้งเรื่อง {{ mrpNum(Number(s.qty) || 0) }}
+                <button class="btn primary" :disabled="starting.has('fovoid|' + s.id)" @click="foVoid(s)">ยกเลิกเรื่อง</button></div>
+            </template>
+            <!-- ระบบคิดยอดเกินไม่ได้ ห้ามขึ้นเขียว — ไม่มีทางรู้ว่าคืนเกินหรือไม่ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
+            <template v-else-if="!chkCalc || chkCalc.why">
+              <b>ต้องทำ: ระบบคิดยอดเกินไม่ได้{{ chkCalc && chkCalc.why ? ' (' + chkCalc.why + ')' : '' }}</b> —
+              เทียบตารางข้างบนกับใบส่งคืนจริงเอง ใบไหนเป็นของที่คืนซ้ำ กด <b>เอากลับ</b> / <b>ยกเลิกใบนี้</b> ที่แถวนั้น
+            </template>
+            <template v-else>
+              <b>เรียบร้อย ✓</b> — ยอดที่คืนไปรวมไม่เกินยอดที่เกินจริงแล้ว<span v-if="!chkOpenRows.length"> ไม่มีเรื่องค้าง</span>
+              <div v-if="chkOpenRows.length" class="hint" style="margin-top:6px">ยังมีเรื่องของเกินเปิดอยู่
+                {{ chkOpenRows.length }} เรื่อง — ถูกต้องแล้ว เพราะยังมีของเกินเหลือให้คืน (ไปคืนที่ปุ่มกรอง <b>รอคืน</b>)</div>
+              <button class="btn primary" style="margin-left:10px" @click="chk.open=false">ปิด กลับไปที่รายการ</button>
+            </template>
+          </div>
+        </div>
+      </div>
+
       <div class="modal" v-if="rt.row" @click.self="rt.row=null">
         <div class="modal-box rt-pop" style="width:min(920px,100%)">
           <div class="row" style="align-items:flex-start">
@@ -4462,8 +4545,14 @@ textarea{font:inherit}
           </div>
         </div>
       </div>
+      <div v-if="trail.length" style="height:90px" aria-hidden="true"></div>   <!-- ที่ว่างท้ายหน้า แถบกลับไปที่เดิมไม่บังปุ่มแถวล่างสุด -->
     </main>
 
+    <!-- เส้นทางตรวจ (เจ้าของสั่ง 6 ธ.ค. 2026) — ไปดู / แก้ที่หน้าอื่นแล้ว กดกลับไปที่เดิม (แท็บ ตัวกรอง ตำแหน่งจอ หน้าต่างตรวจ) -->
+    <div v-if="trail.length" class="trail-bar noprint">
+      <span>กำลังตรวจ: <b>{{ trail[trail.length - 1].label }}</b></span>
+      <button class="btn primary" @click="trailBack">‹ กลับไปที่เดิม</button>
+    </div>
     <div class="toast" :class="{bad:toast.bad}" v-if="toast.show">{{ toast.text }}</div>
     <!-- มาจากป้าย "จบเรื่องแล้ว" ในแท็บ MRP — กดกลับไปใบเดิม แถวเดิม -->
     <button v-if="mrpBack && (tab === 'fshort' || tab === 'fover')" class="btn primary mrp-back" @click="mrpGoBack">
