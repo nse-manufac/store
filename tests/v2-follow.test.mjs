@@ -3302,5 +3302,33 @@ console.log('\n=== GFX2. ใบส่งคืนที่เรื่องถ�
   ok('จอ: .r ชิดขวาได้ทุกตาราง (bubble #233 · กล่องคืนซ้ำ #234)', htmlN.includes('th.r,td.r{text-align:right}'));
 }
 
+console.log('\n=== GFX3. เรื่องเดียวแต่คืนเกินยอดที่เกินจริง ก็ขึ้นกล่อง · คำบนจอ "รายการ" แทน "คู่" (เจ้าของสั่ง 6 ธ.ค. 2026) ===');
+{
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const rcv = qty => ({ id: 'R-' + qty, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const sb = (id, qty) => ({ id, kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', qty });
+  const st = (id, qty, ids) => ({ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty, part_no: 'PN1' }), id, return_entry_id: ids });
+  const calc = entries => {
+    const m = new Map(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 10, since: '' }), usageOf: () => 10, min: -Infinity })
+      .map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  // คีย์รับเข้า 160 → ตั้งเรื่องเกิน 60 → คืน 60 → แก้รับเข้าเหลือ 150 (เกินจริง 50) = คืนเกินไป 10 · มีเรื่องเดียว
+  const ent1 = [rcv(150), sb('S1', 60)];
+  const g1 = doubleReturns([st('O1', 60, 'S1')], ent1, { entity: E, calcOf: calc(ent1) });
+  ok('เรื่องเดียวแต่คืนไปรวมเกินยอดที่เกินจริง = ขึ้น (over · คืนเกินไป 10 · ชี้เรื่องไม่ได้เพราะยอดคืนไม่เท่า 10)',
+     g1.length === 1 && g1[0].verdict === 'over' && g1[0].extra === 10 && g1[0].rows.length === 1, JSON.stringify(g1.map(g => [g.verdict, g.extra])));
+  const ent2 = [rcv(150), sb('S2', 50)];
+  ok('เรื่องเดียวที่คืนไม่เกิน = ไม่ขึ้น (ไม่มีอะไรต้องทำ · ไม่ไปอยู่ใต้ปุ่ม "ดูอีก")',
+     doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E, calcOf: calc(ent2) }).length === 0);
+  ok('เรื่องเดียวที่คิดยอดเกินไม่ได้ = ไม่ขึ้น (พฤติกรรมเดิม)',
+     doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E, calcOf: () => ({ why: 'ยังไม่รู้ P/N ของใบนี้' }) }).length === 0
+     && doubleReturns([st('O2', 50, 'S2')], ent2, { entity: E }).length === 0);
+  const htmlN = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: หัวกล่อง / ปุ่มดูอีก นับเป็น "รายการ" ไม่ใช่ "คู่"',
+     htmlN.includes('<h2>ตรวจ: คืนของเกินยอดที่เกินจริง — {{ foDoubleBad.length }} รายการ</h2>')
+     && htmlN.includes('อีก {{ foDoubleOk.length }} รายการที่คืนหลายเรื่อง') && !/foDouble(Bad|Ok)\.length \}\} คู่/.test(htmlN));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

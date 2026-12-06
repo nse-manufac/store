@@ -3505,7 +3505,7 @@ createApp({
     watch(() => voidBox.row, r => { if (!r && chkResume.value) { Object.assign(chk, { open: true, ...chkResume.value }); chkResume.value = null; } });
     function chkGoCard() {
       const { po, code } = chk;
-      trailGo(`ตรวจคืนซ้ำ ${po} · ${code}`, () => {
+      trailGo(`ตรวจคืนของ ${po} · ${code}`, () => {
         openCard(code); cardPo.value = po;
         if (fold.moves) toggleFold('moves');   // ส่วนความเคลื่อนไหวที่พับค้างไว้ต้องกาง ไม่งั้นเห็นแค่หัวข้อ (แบบ ciNegOpen)
       });

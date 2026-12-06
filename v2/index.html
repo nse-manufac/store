@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.4">
+<meta name="app-version" content="2026-12-06.5">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3298,10 +3298,9 @@ textarea{font:inherit}
         </div>
 
         <div class="card" v-if="foDoubleBad.length">
-          <h2>ตรวจ: คืนของไปแล้วมากกว่าหนึ่งเรื่อง — {{ foDoubleBad.length }} คู่</h2>
+          <h2>ตรวจ: คืนของเกินยอดที่เกินจริง — {{ foDoubleBad.length }} รายการ</h2>
           <p class="hint" style="margin:0 0 8px">เทียบ <b>ยอดที่คืนไปรวม</b> กับ <b>ยอดที่เกินจริง</b> (รับมา − ตามสูตร) ·
-            คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ → กด <b>เอากลับ</b> ที่เรื่องที่คืนซ้ำ (รายการส่งคืนถูกยกเลิก ยอดคงคลังกลับมา)
-            แล้วไปกด <b>ยกเลิกเรื่อง</b> ที่เรื่องนั้นในปุ่มกรอง <b>รอคืน</b></p>
+            คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ → กด <b>ตรวจ · แก้</b> ระบบพาดูหลักฐานและแก้ทีละขั้น</p>
           <table>
             <thead><tr><th style="width:125px">PO</th><th style="width:100px">วันที่ PO</th><th style="width:125px">รหัส</th><th style="width:105px">หมวดหมู่</th>
               <th class="r">ยอดที่รับมา</th><th class="r">ยอดตามสูตร</th><th class="r">ยอดที่เกินจริง</th><th class="r">ยอดที่คืนไปรวม</th><th class="r">ยอดที่คืนเกินไป</th></tr></thead>
@@ -3329,7 +3328,7 @@ textarea{font:inherit}
             </tbody>
           </table>
           <button v-if="foDoubleOk.length" class="btn-q" style="margin-top:6px" @click="foDoubleOkShow = !foDoubleOkShow">
-            {{ foDoubleOkShow ? 'ซ่อน' : 'ดู' }}อีก {{ foDoubleOk.length }} คู่ที่คืนหลายเรื่องแต่รวมไม่เกินยอดที่เกินจริง</button>
+            {{ foDoubleOkShow ? 'ซ่อน' : 'ดู' }}อีก {{ foDoubleOk.length }} รายการที่คืนหลายเรื่องแต่รวมไม่เกินยอดที่เกินจริง</button>
         </div>
 
         <div class="card" v-if="dupLists.over.length">
@@ -4358,7 +4357,7 @@ textarea{font:inherit}
         <div class="modal-box" style="width:min(960px,100%)">
           <div class="row" style="align-items:flex-start">
             <div class="grow">
-              <h2 style="margin:0;font-size:22px">ตรวจคืนซ้ำ · <span class="mono">{{ chk.code }}</span> {{ mrpName(chk.code) }}</h2>
+              <h2 style="margin:0;font-size:22px">ตรวจคืนของ · <span class="mono">{{ chk.code }}</span> {{ mrpName(chk.code) }}</h2>
               <div class="hint">PO <b class="mono">{{ chk.po }}</b> · วันที่ PO <span class="mono">{{ poDateOf(chk.po) || '—' }}</span> · หมวดหมู่ {{ catOf(chk.code) || '—' }}</div>
             </div>
             <label class="hint" style="margin-right:8px">ผู้บันทึก <input v-model.trim="fsBy" placeholder="ชื่อคนที่กด" @change="saveFsBy" style="width:140px"></label>

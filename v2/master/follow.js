@@ -1419,7 +1419,10 @@ export function dupFollows(follows, { kind, entity } = {}) {
 }
 
 /**
- * คู่ over ที่คืนของไปแล้วมากกว่าหนึ่งเรื่อง — อาจตัดสต็อกซ้ำ ต้องให้คนดูเอง ไม่ตัดสินแทน
+ * PO + รหัสของ over ที่ต้องตรวจเรื่องคืนของ — อาจตัดสต็อกซ้ำ ต้องให้คนดูเอง ไม่ตัดสินแทน
+ * ขึ้นเมื่อ (1) คืนไปแล้วมากกว่าหนึ่งเรื่อง หรือ (2) มีเรื่องเดียวแต่คืนไปรวมเกินยอดที่เกินจริง (verdict 'over')
+ *   (2) เจ้าของสั่ง 6 ธ.ค. 2026 — เช่น คีย์รับเข้าเกินแล้วแก้ลงทีหลัง · สูตร / จำนวนสั่งเปลี่ยนหลังคืน · ใบส่งคืนของเรื่องที่ถูกยกเลิก
+ *   เดิมนับแค่ (1) ของที่คืนเกินจากเรื่องเดียวไม่ขึ้นที่ไหนเลย
  * นับเฉพาะรายการส่งคืนในสมุดที่ยังไม่ถูกยกเลิก · คืน [{ po, code, rows: [{ row, returned }], total, ...หลักฐาน }]
  *
  * หลักฐานตัดสิน (เจ้าของถาม 6 ธ.ค. 2026 "บอกให้ตรวจแต่ไม่บอกว่าแก้ยังไง") — calcOf(po, code) = แถว overAll ของคู่นั้น
@@ -1443,7 +1446,7 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
     groups.get(k).push({ row: f, returned });
   }
   const byTime = (a, b) => txt(a.row.created_at).localeCompare(txt(b.row.created_at)) || txt(a.row.id).localeCompare(txt(b.row.id));
-  return [...groups.values()].filter(g => g.length > 1).map(g => {
+  return [...groups.values()].map(g => {
     const rows = [...g].sort(byTime), po = txt(rows[0].row.po), code = txt(rows[0].row.code);
     const c = typeof calcOf === 'function' ? calcOf(po, code) : null;
     const known = !!(c && !c.why && c.bom_qty != null && c.over != null);
@@ -1454,7 +1457,7 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
              recv: known ? c.recv : null, bom_qty: known ? c.bom_qty : null,
              excess: known ? round5(c.recv - c.bom_qty) : null, sentBack: known ? c.sentBack : null,
              extra, verdict, why: c && c.why ? c.why : '', suspect: hit ? hit.row.id : '' };
-  });
+  }).filter(g => g.rows.length > 1 || g.verdict === 'over');
 }
 
 /**
