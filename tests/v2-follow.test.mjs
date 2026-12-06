@@ -3348,6 +3348,58 @@ console.log('\n=== GFX3. เรื่องเดียวแต่คืนเ�
   ok('จอ: ปุ่ม เอากลับ / ยกเลิกใบนี้ ไม่หายตอนคิดยอดเกินไม่ได้ (ไม่งั้นค้างในหน้าต่างที่บอกให้แก้ แต่ไม่มีปุ่มให้กด)',
      htmlN.includes(`<button v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)"`)
      && htmlN.includes(`<button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)"`));
+
+  /* ── over ติดลบมีสองความหมาย: คืนออกไปเกินของที่เกินจริง · รับมายังไม่ถึงยอดตามสูตร (ผู้ตรวจ #235 รอบ 3 ข้อ 1)
+   * ความหมายที่สองไม่เกี่ยวกับการคืนเลย เกิดได้แม้ไม่มีใบส่งคืนเหลือสักใบ
+   * ถ้าตัดสินขั้นด้วย over ดิบ หน้าต่างจะสั่ง "ยกเลิกใบส่งคืนที่ซ้ำ" ทั้งที่ไม่มีแถวส่งคืนให้กด = ทางตัน
+   * ยอดที่คืนเกินไปจริงจึงไม่มีทางเกินยอดที่คืนออกไปจริง = min(คืนไปรวม, −over) — ใช้ทั้งตัดสินขั้นและโชว์บนจอ */
+  const { doubleFixStep: dfs, overReturned } = await import('../v2/master/follow.js');
+  const stO = st('OZ', 60, '');
+  ok('doubleFixStep: ไม่มีใบส่งคืนเหลือแล้ว (คืนไปรวม 0) แต่ over ติดลบเพราะรับมายังไม่ถึงสูตร = cancel ไม่ใช่ return',
+     dfs({ bad: false, open: [stO], over: -50, sentBack: 0 }) === 'cancel', dfs({ bad: false, open: [stO], over: -50, sentBack: 0 }));
+  ok('doubleFixStep: เคสเดียวกันแต่ไม่มีเรื่องเปิดค้าง = done (ไม่มีอะไรให้ทำในหน้าต่างนี้)',
+     dfs({ bad: false, open: [], over: -50, sentBack: 0 }) === 'done', dfs({ bad: false, open: [], over: -50, sentBack: 0 }));
+  ok('doubleFixStep: ยังมีใบส่งคืนในสมุด (คืนไปรวม 60) + over ติดลบ = return เหมือนเดิม',
+     dfs({ bad: false, open: [stO], over: -110, sentBack: 60 }) === 'return');
+  ok('overReturned: ตัดเพดานด้วยยอดที่คืนไปรวม — คืนไป 60 · over -110 → 60 ไม่ใช่ 110',
+     overReturned({ sentBack: 60, over: -110 }) === 60, overReturned({ sentBack: 60, over: -110 }));
+  ok('overReturned: คืนไปรวม 0 → 0 · over ไม่ติดลบ → 0 · คิดยอดไม่ได้ (over null) → 0 · ไม่รู้ยอดคืน → ใช้ −over',
+     overReturned({ sentBack: 0, over: -50 }) === 0 && overReturned({ sentBack: 60, over: 5 }) === 0
+     && overReturned({}) === 0 && overReturned({ sentBack: null, over: -110 }) === 110
+     && overReturned({ sentBack: 200, over: -50 }) === 50);
+  // เคสที่หัว PR ยกเป็นตัวอย่างเอง: "จำนวนสั่งเปลี่ยนหลังคืน" — รับมา 150 · คืนไป 60 · แล้วจำนวนสั่งเพิ่มเป็น 20 ชิ้น (ตามสูตร 200)
+  const calc20 = entries => {
+    const m = new Map(overAll(entries, E, { headerOf: () => ({ pn: 'PN1', order: 20, since: '' }), usageOf: () => 10, min: -Infinity })
+      .map(r => [r.po + '|' + r.code, r]));
+    return (po, code) => m.get(po + '|' + String(code).toUpperCase()) || null;
+  };
+  const entD = [rcv(150), sb('D1', 60)], stD = st('OD', 60, 'D1');
+  const cD0 = calc20(entD)(PO, 'C1'), gD0 = doubleReturns([stD], entD, { entity: E, calcOf: calc20(entD) });
+  ok('ทางตัน (ก่อนแก้): ตั้งต้นอยู่ขั้น return และยอดที่คืนเกินไปที่ควรโชว์ = 60 (เท่าที่คืนไปจริง) ไม่ใช่ 110',
+     gD0.length === 1 && dfs({ bad: true, open: [], over: cD0.over, sentBack: cD0.sentBack }) === 'return'
+     && overReturned({ sentBack: cD0.sentBack, over: cD0.over }) === 60, JSON.stringify([cD0.over, cD0.sentBack]));
+  const entD2 = [rcv(150), { ...sb('D1', 60), voided: true }], stD2 = { ...stD, return_entry_id: '' };
+  const cD1 = calc20(entD2)(PO, 'C1'), gD1 = doubleReturns([stD2], entD2, { entity: E, calcOf: calc20(entD2) });
+  ok('ทางตัน (หลังกด เอากลับ ตามที่หน้าต่างสั่ง): ไม่มีแถวส่งคืนเหลือ → ขั้นต้องเป็น cancel ไม่ใช่ return · ยอดที่คืนเกินไปโชว์ 0',
+     gD1.length === 0 && cD1.sentBack === 0 && cD1.over === -50
+     && dfs({ bad: false, open: [stD2], over: cD1.over, sentBack: cD1.sentBack }) === 'cancel'
+     && overReturned({ sentBack: cD1.sentBack, over: cD1.over }) === 0,
+     JSON.stringify([gD1.length, cD1.over, cD1.sentBack, dfs({ bad: false, open: [stD2], over: cD1.over, sentBack: cD1.sentBack })]));
+  const appN3 = appOver.replace(/\r\n/g, '\n');
+  ok('จอ: chkStep ส่งยอดที่คืนไปรวมเข้า doubleFixStep · ช่อง "ยอดที่คืนเกินไป" ใช้ค่าที่ตัดเพดานแล้ว (chkOver) ไม่ใช่ -chkCalc.over',
+     /const chkStep = computed\(\(\) => doubleFixStep\(\{[\s\S]{0,320}sentBack:/.test(appN3)
+     && appN3.includes('const chkOver = computed(') && appN3.includes('overReturned({ sentBack:')
+     && htmlN.includes('{{ chkOver > 0 ? mrpNum(chkOver) : \'0\' }}') && !/mrpNum\(-chkCalc\.over\)/.test(htmlN));
+
+  /* ── "จบจริง" ไม่ใช่ "ขั้น = done" — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ห้ามขึ้นเขียวทั้งกล่องและแถบขั้น
+   * รอบ 2 แก้ข้อความแล้ว แต่ :class="chkStep" ยังติด .chk-todo.done (กล่องเขียว) และ ③ ยังเขียว (ผู้ตรวจ #235 รอบ 3 ข้อ 2) */
+  ok('จอ: chkOk = จบจริง (ขั้น done + คิดยอดได้) และใช้ตัวเดียวกันทั้งสีกล่องกับแถบขั้น ② / ③',
+     /const chkOk = computed\(\(\) => chkStep\.value === 'done' && !!chkCalc\.value && !chkCalc\.value\.why\)/.test(appN3)
+     && /\bchkOk\b/.test(appN3.split('\n').find(l => l.includes('foDoubleOkShow, chk,')) || '')
+     && htmlN.includes('<div class="chk-todo" :class="{done: chkOk}">')
+     && htmlN.includes('<span :class="{on: !chkOk}">② แก้</span>')
+     && htmlN.includes('<span :class="{on: chkOk, ok: chkOk}">③ เรียบร้อย</span>')
+     && !/:class="chkStep"/.test(htmlN));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);

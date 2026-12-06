@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.6">
+<meta name="app-version" content="2026-12-06.7">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -4365,16 +4365,18 @@ textarea{font:inherit}
           </div>
           <div class="chk-steps">
             <span :class="{on: true}">① ดูหลักฐาน</span>
-            <span :class="{on: chkStep !== 'done'}">② แก้</span>
-            <span :class="{on: chkStep === 'done', ok: chkStep === 'done'}">③ เรียบร้อย</span>
+            <!-- สีเดินตาม chkOk (จบจริง) ไม่ใช่ขั้น done — คิดยอดเกินไม่ได้ก็ได้ขั้น done แต่ยังไม่จบ (ผู้ตรวจ #235 รอบ 3 ข้อ 2) -->
+            <span :class="{on: !chkOk}">② แก้</span>
+            <span :class="{on: chkOk, ok: chkOk}">③ เรียบร้อย</span>
           </div>
           <div class="rt-ev" v-if="chkCalc && !chkCalc.why">
             <div><span class="hint">ยอดที่รับมา</span><b class="mono">{{ mrpNum(chkCalc.recv) }}</b></div>
             <div><span class="hint">ยอดตามสูตร</span><b class="mono">{{ mrpNum(chkCalc.bom_qty) }}</b></div>
             <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkCalc.recv - chkCalc.bom_qty) }}</b></div>
             <div><span class="hint">ยอดที่คืนไปรวม</span><b class="mono">{{ mrpNum(chkCalc.sentBack) }}</b></div>
-            <div :class="{key: chkCalc.over < 0}"><span class="hint">ยอดที่คืนเกินไป</span>
-              <b class="mono" :style="chkCalc.over < 0 ? 'color:var(--bad)' : ''">{{ chkCalc.over < 0 ? mrpNum(-chkCalc.over) : '0' }}</b></div>
+            <!-- ตัดเพดานด้วยยอดที่คืนไปรวม — over ติดลบเพราะรับมายังไม่ถึงสูตรก็มี ไม่ใช่ของที่คืนออกไป (ผู้ตรวจ #235 รอบ 3 ข้อ 1) -->
+            <div :class="{key: chkOver > 0}"><span class="hint">ยอดที่คืนเกินไป</span>
+              <b class="mono" :style="chkOver > 0 ? 'color:var(--bad)' : ''">{{ chkOver > 0 ? mrpNum(chkOver) : '0' }}</b></div>
           </div>
           <p v-else class="hint">คิดยอดเกินไม่ได้{{ chkCalc && chkCalc.why ? ' (' + chkCalc.why + ')' : '' }} — เทียบกับใบส่งคืนจริงด้วยตา</p>
           <h3 style="margin:14px 0 4px">รายการรับเข้า · ส่งคืน ของ PO นี้ รหัสนี้</h3>
@@ -4394,7 +4396,7 @@ textarea{font:inherit}
                 <button v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)" class="btn" @click="chkVoid(m.e)">ยกเลิกใบนี้</button></td>
             </tr></tbody>
           </table>
-          <div class="chk-todo" :class="chkStep">
+          <div class="chk-todo" :class="{done: chkOk}">
             <template v-if="chkStep === 'return'">
               <b>ต้องทำ: ยกเลิกใบส่งคืนที่ซ้ำ</b> — ดูว่าใบไหนเป็นของที่คืนซ้ำ แล้วกด <b>เอากลับ</b> ที่แถวนั้น
               (ใบส่งคืนถูกยกเลิก ยอดคงคลังกลับมา) · ใบที่ไม่มีเรื่องให้เอากลับ กด <b>ยกเลิกใบนี้</b>
