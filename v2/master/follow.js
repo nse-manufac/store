@@ -1450,7 +1450,9 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
     const rows = [...g].sort(byTime), po = txt(rows[0].row.po), code = txt(rows[0].row.code);
     const c = typeof calcOf === 'function' ? calcOf(po, code) : null;
     const known = !!(c && !c.why && c.bom_qty != null && c.over != null);
-    const extra = known ? round5(-c.over) : null;
+    // ยอดที่คืนเกินไป ไม่เกินของที่คืนออกไปจริง (รับยังไม่ถึงสูตร ≠ คืนเกิน) — ตัวเดียวกับหน้าต่างตรวจ
+    //   เจ้าของสั่ง 6 ธ.ค. 2026 หลัง #235: การ์ดกับหน้าต่างต้องพูดเลขเดียวกัน (เดิมการ์ดใช้ −over ดิบ เช่น รับ 150 · สูตร 200 · คืน 60 ขึ้น 110)
+    const extra = known ? overReturned({ sentBack: c.sentBack, over: c.over }) : null;
     const verdict = !known ? 'unknown' : extra > 0.00001 ? 'over' : 'ok';
     const hit = verdict === 'over' ? [...rows].reverse().find(x => Math.abs(x.returned - extra) <= 0.00001) : null;
     return { po, code, rows, total: round5(rows.reduce((s, x) => s + x.returned, 0)),
