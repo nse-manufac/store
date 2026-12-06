@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-06.1">
+<meta name="app-version" content="2026-12-06.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3288,20 +3288,36 @@ textarea{font:inherit}
           <p class="hint" style="margin:8px 0 0" v-if="!entity">ยังไม่ได้เลือกนิติบุคคลที่หัวจอ — คิดยอดเกินไม่ได้</p>
         </div>
 
-        <div class="card" v-if="foDouble.length">
-          <h2>ตรวจด้วยตา: คืนของไปแล้วมากกว่าหนึ่งเรื่อง — {{ foDouble.length }} คู่</h2>
-          <p class="hint" style="margin:0 0 8px">PO + รหัสเดียวกันมีหลายเรื่องที่กด <b>คืนแล้ว</b> ไปแล้ว — อาจตัดสต็อกซ้ำ ·
-            ถ้าคืนของจริงครั้งเดียว ให้กด <b>เอากลับ</b> ที่เรื่องที่เกิน (ปุ่มกรอง <b>คืนแล้ว</b> ข้างบน)
-            รายการส่งคืนจะถูกยกเลิก ยอดคงคลังกลับมา แล้วกด <b>ยกเลิกเรื่อง</b> ที่เรื่องนั้นต่อ</p>
+        <div class="card" v-if="foDoubleBad.length">
+          <h2>ตรวจ: คืนของไปแล้วมากกว่าหนึ่งเรื่อง — {{ foDoubleBad.length }} คู่</h2>
+          <p class="hint" style="margin:0 0 8px">เทียบ <b>ยอดที่คืนไปรวม</b> กับ <b>ยอดที่เกินจริง</b> (รับมา − ตามสูตร) ·
+            คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ → กด <b>เอากลับ</b> ที่เรื่องที่คืนซ้ำ (รายการส่งคืนถูกยกเลิก ยอดคงคลังกลับมา)
+            แล้วไปกด <b>ยกเลิกเรื่อง</b> ที่เรื่องนั้นในปุ่มกรอง <b>รอคืน</b></p>
           <table>
-            <thead><tr><th style="width:125px">PO</th><th style="width:100px">วันที่ PO</th><th style="width:125px">รหัส</th><th style="width:105px">หมวดหมู่</th><th>เรื่องที่คืนแล้ว</th><th style="width:110px">คืนรวม</th></tr></thead>
-            <tbody><tr v-for="g in foDouble" :key="g.po + '|' + g.code">
-              <td class="mono">{{ g.po }}</td><td class="mono hint">{{ poDateOf(g.po) || '—' }}</td><td class="mono">{{ g.code }}</td><td class="hint">{{ catOf(g.code) || '—' }}</td>
-              <td class="hint"><span v-for="x in g.rows" :key="x.row.id" style="margin-right:12px">
-                ตั้ง {{ x.row.date }} · ยอด {{ x.row.qty }} · คืน {{ x.returned }}</span></td>
-              <td class="mono"><b>{{ g.total }}</b></td>
-            </tr></tbody>
+            <thead><tr><th style="width:125px">PO</th><th style="width:100px">วันที่ PO</th><th style="width:125px">รหัส</th><th style="width:105px">หมวดหมู่</th>
+              <th class="r">ยอดที่รับมา</th><th class="r">ยอดตามสูตร</th><th class="r">ยอดที่เกินจริง</th><th class="r">ยอดที่คืนไปรวม</th><th class="r">ยอดที่คืนเกินไป</th></tr></thead>
+            <tbody v-for="g in (foDoubleOkShow ? [...foDoubleBad, ...foDoubleOk] : foDoubleBad)" :key="g.po + '|' + g.code">
+              <tr>
+                <td class="mono"><b>{{ g.po }}</b></td><td class="mono hint">{{ poDateOf(g.po) || '—' }}</td><td class="mono">{{ g.code }}</td><td class="hint">{{ catOf(g.code) || '—' }}</td>
+                <td class="mono r">{{ g.recv != null ? mrpNum(g.recv) : '—' }}</td>
+                <td class="mono r">{{ g.bom_qty != null ? mrpNum(g.bom_qty) : '—' }}</td>
+                <td class="mono r">{{ g.excess != null ? mrpNum(g.excess) : '—' }}</td>
+                <td class="mono r">{{ g.sentBack != null ? mrpNum(g.sentBack) : mrpNum(g.total) }}</td>
+                <td class="mono r"><b v-if="g.verdict === 'over'" style="color:var(--bad)">{{ mrpNum(g.extra) }}</b><span v-else-if="g.verdict === 'ok'" class="tag ok">ไม่เกิน</span><span v-else>—</span></td>
+              </tr>
+              <tr><td colspan="9" style="padding-top:0">
+                <div v-for="x in g.rows" :key="x.row.id" class="hint" style="display:flex;gap:10px;align-items:center;padding:2px 0 2px 16px">
+                  <span>เรื่องตั้ง {{ x.row.date || '—' }} · ยอดที่ตั้งเรื่อง <span class="mono">{{ mrpNum(Number(x.row.qty) || 0) }}</span> · คืนไป <span class="mono">{{ mrpNum(x.returned) }}</span></span>
+                  <span v-if="x.row.id === g.suspect" class="tag bad">ยอดคืนเท่ากับที่คืนเกินพอดี</span>
+                  <button v-if="g.verdict !== 'ok'" class="btn-q" :disabled="starting.has('foreopen|' + x.row.id)" @click="foReopen(x.row)">เอากลับ</button>
+                </div>
+                <div v-if="g.verdict === 'ok'" class="hint" style="padding:2px 0 6px 16px">คืนรวมไม่เกินยอดที่เกินจริง = แต่ละเรื่องคืนคนละส่วนของของเกิน · ไม่ต้องทำอะไร</div>
+                <div v-else-if="g.verdict === 'unknown'" class="hint" style="padding:2px 0 6px 16px">คิดยอดเกินไม่ได้{{ g.why ? ' (' + g.why + ')' : '' }} — เทียบกับใบส่งคืนจริงเอง ถ้าคืนของจริงครั้งเดียว กด เอากลับ ที่เรื่องที่เกิน</div>
+              </td></tr>
+            </tbody>
           </table>
+          <button v-if="foDoubleOk.length" class="btn-q" style="margin-top:6px" @click="foDoubleOkShow = !foDoubleOkShow">
+            {{ foDoubleOkShow ? 'ซ่อน' : 'ดู' }}อีก {{ foDoubleOk.length }} คู่ที่คืนหลายเรื่องแต่รวมไม่เกินยอดที่เกินจริง</button>
         </div>
 
         <div class="card" v-if="dupLists.over.length">

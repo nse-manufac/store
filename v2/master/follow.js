@@ -1420,9 +1420,15 @@ export function dupFollows(follows, { kind, entity } = {}) {
 
 /**
  * คู่ over ที่คืนของไปแล้วมากกว่าหนึ่งเรื่อง — อาจตัดสต็อกซ้ำ ต้องให้คนดูเอง ไม่ตัดสินแทน
- * นับเฉพาะรายการส่งคืนในสมุดที่ยังไม่ถูกยกเลิก · คืน [{ po, code, rows: [{ row, returned }], total }]
+ * นับเฉพาะรายการส่งคืนในสมุดที่ยังไม่ถูกยกเลิก · คืน [{ po, code, rows: [{ row, returned }], total, ...หลักฐาน }]
+ *
+ * หลักฐานตัดสิน (เจ้าของถาม 6 ธ.ค. 2026 "บอกให้ตรวจแต่ไม่บอกว่าแก้ยังไง") — calcOf(po, code) = แถว overAll ของคู่นั้น
+ *   เกินจริง = รับมา − ตามสูตร · คืนเกินไป = คืนรวมทุกรายการของคู่นี้ − เกินจริง (= −over ของ overAll)
+ *   verdict 'ok'      คืนรวมไม่เกินยอดที่เกินจริง = แต่ละเรื่องคืนคนละส่วนของของเกิน ไม่ได้ตัดซ้ำ (เช่น คืนบางส่วนแล้วตั้งเรื่องใหม่ให้ส่วนที่เหลือ)
+ *           'over'    คืนไปมากกว่าที่เกินจริง = ตัดสต็อกซ้ำ · suspect = เรื่องที่ยอดคืนเท่ากับยอดที่คืนเกินพอดี (ล่าสุดก่อน) ถ้ามี
+ *           'unknown' คิดยอดเกินไม่ได้ (ไม่ส่ง calcOf · ไม่รู้ P/N / จำนวนสั่ง / สูตร) — ต้องให้คนดูเหมือนเดิม
  */
-export function doubleReturns(follows, entries, { entity } = {}) {
+export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) {
   if (!txt(entity)) return [];
   const live = new Map();
   // กรองนิติบุคคลอีกชั้น — เลขที่รายการไม่ชนข้ามนิติบุคคลอยู่แล้ว แต่ไม่ฝากความปลอดภัยไว้ที่ตรงนั้น (A3 · ผู้ตรวจ #131)
@@ -1436,10 +1442,19 @@ export function doubleReturns(follows, entries, { entity } = {}) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push({ row: f, returned });
   }
-  return [...groups.values()].filter(g => g.length > 1).map(g => ({
-    po: txt(g[0].row.po), code: txt(g[0].row.code), rows: g,
-    total: round5(g.reduce((s, x) => s + x.returned, 0))
-  }));
+  const byTime = (a, b) => txt(a.row.created_at).localeCompare(txt(b.row.created_at)) || txt(a.row.id).localeCompare(txt(b.row.id));
+  return [...groups.values()].filter(g => g.length > 1).map(g => {
+    const rows = [...g].sort(byTime), po = txt(rows[0].row.po), code = txt(rows[0].row.code);
+    const c = typeof calcOf === 'function' ? calcOf(po, code) : null;
+    const known = !!(c && !c.why && c.bom_qty != null && c.over != null);
+    const extra = known ? round5(-c.over) : null;
+    const verdict = !known ? 'unknown' : extra > 0.00001 ? 'over' : 'ok';
+    const hit = verdict === 'over' ? [...rows].reverse().find(x => Math.abs(x.returned - extra) <= 0.00001) : null;
+    return { po, code, rows, total: round5(rows.reduce((s, x) => s + x.returned, 0)),
+             recv: known ? c.recv : null, bom_qty: known ? c.bom_qty : null,
+             excess: known ? round5(c.recv - c.bom_qty) : null, sentBack: known ? c.sentBack : null,
+             extra, verdict, why: c && c.why ? c.why : '', suspect: hit ? hit.row.id : '' };
+  });
 }
 
 /**

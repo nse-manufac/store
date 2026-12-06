@@ -914,7 +914,7 @@ console.log('\n=== รายการหน้ารายรหัสกลั�
       'all: true, tolOf: fracTolAt });', 'usageOf: bomUsageOf, min: -Infinity });',
       'stoppedShorts(shorts.value, { entity: entity.value }));', 'stoppedOvers(shorts.value, { entity: entity.value }));',
       "...followCounts(shorts.value, { kind: 'short'", "...followCounts(shorts.value, { kind: 'over'",
-      'const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value }));',
+      'const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value,',
       'planMatFollow(rows, shorts.value, { by: fsBy.value, now: new Date().toISOString() });',
       'keepPo: bpClosed.value ? null : bpOpenPos.value });'].every(x => appN.includes(x)));
 
