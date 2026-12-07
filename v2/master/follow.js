@@ -1018,6 +1018,65 @@ export function overStopEvidence(row, calc) {
   return { bom: round5(Number(calc.bom_qty)), recv, back, over, stopAt, moved: Math.abs(over - stopAt) >= 1e-4 };
 }
 
+/** ที่มาของเรื่อง — บรรทัดเล็กใต้ "ตั้งเรื่อง" ในไทม์ไลน์ (storyLog) */
+export const SOURCE_LABEL = { file: 'จากไฟล์ PO', delta: 'จากไฟล์ Delta', auto: 'จากยอดที่ระบบคำนวณ', manual: 'คีย์เอง' };
+
+/**
+ * ไทม์ไลน์ทั้งเรื่องของคู่ PO + รหัส — ปุ่ม ? ในปุ่มกรอง "ยกเลิกแล้ว / ไม่ติดตามแล้ว" ของ short และ over (เจ้าของขอ 8 ธ.ค. 2026)
+ * เหตุผลที่พนักงานพิมพ์ไว้สั้นจนอ่านไม่ออกว่าทำไมยกเลิก — เจ้าของอยากเห็น log ทั้งเรื่องเป็นหลักฐาน
+ * แทนตัวหนังสือเล็ก ๆ บนแถว (คนไม่ถนัดคอมอ่านไม่ได้)
+ *
+ * รวมสองแหล่ง เรียงตามเวลาที่เกิดจริงในระบบ:
+ *   สมุดคลัง — รับเข้า / ส่งคืนของคู่นี้ทุกใบ (รวมที่ยกเลิกแล้ว: ลงตอนสร้าง แล้วลงอีกแถวตอนยกเลิก พร้อมเหตุผล)
+ *   เรื่อง   — ตั้งเรื่อง · กลับมาติดตาม · ปิดเรื่อง · ยกเลิกเรื่อง / ไม่ติดตาม ทุกรอบของคู่นี้
+ * กรอง entity ตรง ๆ (A3) · ไม่นับจ่ายออก (ไม่เข้าสูตรขาด / เกิน)
+ * ⚠️ เวลาใช้ created_at ไม่ใช่ at — at ของใบรับเข้าคีย์ย้อนวันได้ แต่ void_at / created_at ของเรื่องเป็นเวลาจริงตอนกด
+ *    เรียงปนกันแล้วลำดับเหตุการณ์จะสลับ
+ * ⚠️ "ไม่ติดตาม" ตั้งเรื่องแล้วยกเลิกทันทีในก้าวเดียว (skipOver / skipShort) — ไม่ลงแถวตั้งเรื่องให้ซ้ำ
+ *
+ * bom = ยอดตามสูตรของคู่นี้ตอนนี้ (null = ไม่รู้)
+ * คืน [{ at, act, qty, by, why, note, sid, net, left }]
+ *   act: 'recv' 'void-recv' 'back' 'void-back' | 'set' 'restart' 'done' 'cancel' 'skip' 'void'
+ *   qty บวกเสมอ (act บอกทิศ) · แถวเรื่องใช้ยอดของเรื่อง (ตั้ง = qty · หยุด = ยอดค้างตอนหยุด · ปิด = done_qty)
+ *   net  = รับเข้าสุทธิ (รับ − คืน) หลังแถวนี้ — แถวสุดท้ายเท่ากับที่ overAll / shortAll คิดได้ตอนนี้
+ *   left = ยอดเกิน (over: net − bom) / ยอดขาด (short: bom − net ไม่ต่ำกว่า 0) หลังแถวนี้ · null = ไม่รู้ bom
+ *   sid  = เลขเรื่อง (แถวเรื่องเท่านั้น) ให้จอไฮไลต์แถวที่หยุดของเรื่องที่เปิดดู
+ */
+export function storyLog(follows, entries, { kind, entity, po, code, bom = null } = {}) {
+  if (!txt(entity) || (kind !== 'short' && kind !== 'over')) return [];
+  const k = pairKey(po, code), ev = [];
+  for (const e of entries || []) {
+    if (!e || e.entity !== entity || (e.kind !== 'receive' && e.kind !== 'sendback') || pairKey(e.doc_ref, e.material_code) !== k) continue;
+    const q = round5(Number(e.qty) || 0), recv = e.kind === 'receive';
+    ev.push({ at: txt(e.created_at) || txt(e.at), act: recv ? 'recv' : 'back', qty: q, d: recv ? q : -q,
+              by: txt(e.person), why: '', note: txt(e.note), sid: '' });
+    if (e.voided) ev.push({ at: txt(e.void_at), act: recv ? 'void-recv' : 'void-back', qty: q, d: recv ? -q : q,
+                            by: txt(e.void_by), why: txt(e.void_reason), note: '', sid: '' });
+  }
+  const mine = (follows || []).filter(f => f && f.kind === kind && f.entity === entity && pairKey(f.po, f.code) === k);
+  for (const f of mine) {
+    const mark = stopMarkOf(f), at = txt(f.created_at);
+    if (mark !== 'skip') {
+      const back = mine.some(p => p !== f && stopMarkOf(p) && txt(p.void_at) && txt(p.void_at) <= at);
+      ev.push({ at, act: back ? 'restart' : 'set', qty: round5(Number(f.qty) || 0), d: 0, by: txt(f.created_by),
+                why: '', note: SOURCE_LABEL[txt(f.source)] || '', sid: f.id });
+    }
+    if (f.done && txt(f.done_at)) ev.push({ at: txt(f.done_at), act: 'done', qty: round5(Number(f.done_qty) || 0), d: 0,
+                                           by: txt(f.done_by), why: '', note: '', sid: f.id });
+    if (f.voided) ev.push({ at: txt(f.void_at), act: mark || 'void', qty: remainOf(f), d: 0, by: txt(f.void_by),
+                            why: mark ? stopWhy(f) : txt(f.void_reason), note: '', sid: f.id });
+  }
+  ev.forEach((x, i) => { x.i = i; });
+  ev.sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i);
+  const b = bom == null || bom === '' || !isFinite(Number(bom)) ? null : round5(Number(bom));
+  let net = 0;
+  return ev.map(({ d, i, ...x }) => {
+    net = round5(net + d);
+    const left = b == null ? null : kind === 'over' ? round5(net - b) : round5(Math.max(0, b - net));
+    return { ...x, net, left };
+  });
+}
+
 /**
  * คำเตือนก่อน "ยกเลิกเรื่อง" — คืน '' ถ้าไม่ต้องเตือน (เจ้าของเลือกแบบ ก 4 พ.ย. 2026 · ผู้ตรวจ #146 รอบ 5)
  * เพดาน "ไม่ขึ้นอีก" = ยอดที่ค้างในเรื่องตอนกด · ถ้าระบบคิดได้ว่าขาดไม่เท่านั้น (เช่น คีย์รับเข้าที่หน้ารับเข้า

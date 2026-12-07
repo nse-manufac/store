@@ -3536,5 +3536,65 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
      && /const foFixOf = \(x, g\) => doubleFixOf\(\{[\s\S]{0,160}blocked: trimBlockOf\(x\.row, entries\.value\) \}\)/.test(appN4));
 }
 
+/* ── ไทม์ไลน์ทั้งเรื่อง (ปุ่ม ? ในปุ่มกรอง ยกเลิกแล้ว / ไม่ติดตามแล้ว · เจ้าของขอ 8 ธ.ค. 2026) ── */
+{
+  const { storyLog, SOURCE_LABEL } = await import('../v2/master/follow.js');
+  const E = 'NSE', PO = 'TM9270H900', C = '3220700001';
+  const t = n => `2026-12-07T0${n}:00:00.000Z`;
+  const rcv = (id, qty, at, more = {}) => ({ id, kind: 'receive', entity: E, doc_ref: PO, material_code: C, qty, person: 'สมชาย',
+                                              at, created_at: at, note: '', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const story = (id, more = {}) => ({ id, kind: 'over', entity: E, po: PO, code: C, qty: 1822, done_qty: 0, done: false, source: 'auto',
+                                      created_at: t(3), created_by: 'TP', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const ents = [rcv('R1', 3040, t(1)),
+                rcv('R2', 1822, t(2), { voided: true, void_at: t(5), void_by: 'kyaw', void_reason: 'คีย์รับเข้าซ้ำ' })];
+  const s1 = story('S1', { voided: true, void_at: t(4), void_by: 'kyaw', void_reason: 'ยกเลิกเรื่อง — 2time' });
+  const log = storyLog([s1], ents, { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });
+  ok('ไทม์ไลน์ over: รับ 3,040 → รับ 1,822 → ตั้งเรื่อง → ยกเลิกเรื่อง → ยกเลิกรับเข้า เรียงตามเวลา',
+     JSON.stringify(log.map(r => r.act)) === JSON.stringify(['recv', 'recv', 'set', 'cancel', 'void-recv']), JSON.stringify(log.map(r => r.act)));
+  ok('ไทม์ไลน์ over: รับเข้ารวม / ยอดเกินหลังแต่ละแถว = 3040/0 · 4862/1822 ×3 · 3040/0 (แถวสุดท้ายตรงกับยอดตอนนี้)',
+     JSON.stringify(log.map(r => [r.net, r.left])) === JSON.stringify([[3040, 0], [4862, 1822], [4862, 1822], [4862, 1822], [3040, 0]]),
+     JSON.stringify(log.map(r => [r.net, r.left])));
+  ok('ไทม์ไลน์ over: แถวหยุดมีเหตุผลไม่มีคำนำหน้าปุ่ม + คน + ยอดค้าง · แถวยกเลิกรับเข้ามีเหตุผล + คนยกเลิก · แถวตั้งเรื่องบอกที่มา',
+     log[3].why === '2time' && log[3].by === 'kyaw' && log[3].qty === 1822 && log[3].sid === 'S1'
+     && log[4].why === 'คีย์รับเข้าซ้ำ' && log[4].by === 'kyaw' && log[4].qty === 1822 && log[4].sid === ''
+     && log[2].note === SOURCE_LABEL.auto && log[2].by === 'TP' && log[0].by === 'สมชาย', JSON.stringify(log));
+
+  // A3 + คู่อื่น + ชนิดอื่น ไม่ปน · ส่งคืนหักรับเข้ารวม · bom ไม่รู้ = left null
+  const noise = [rcv('X1', 99, t(1), { entity: 'OTHER' }), rcv('X2', 99, t(1), { material_code: 'ZZZ' }),
+                 rcv('X3', 99, t(1), { doc_ref: 'TM000' }), rcv('X4', 99, t(1), { kind: 'issue' }),
+                 rcv('B1', 100, t(6), { kind: 'sendback' })];
+  const log2 = storyLog([s1, { ...s1, id: 'S9', entity: 'OTHER' }], [...ents, ...noise], { kind: 'over', entity: E, po: PO, code: C.toLowerCase() });
+  ok('ไทม์ไลน์: นิติบุคคลอื่น · รหัสอื่น · PO อื่น · จ่ายออก ไม่ปน (A3) · ส่งคืนหักรับเข้ารวม · ไม่รู้ BOM = ยอดเกิน null',
+     log2.length === 6 && log2[5].act === 'back' && log2[5].net === 2940 && log2.every(r => r.left === null)
+     && !log2.some(r => r.sid === 'S9'), JSON.stringify(log2.map(r => [r.act, r.net])));
+  ok('ไทม์ไลน์: ไม่มีนิติบุคคล / ชนิดอื่น = ว่าง',
+     storyLog([s1], ents, { kind: 'over', entity: '', po: PO, code: C }).length === 0
+     && storyLog([s1], ents, { kind: 'buy', entity: E, po: PO, code: C }).length === 0);
+
+  // เรียงด้วย created_at ไม่ใช่ at — ใบรับเข้าคีย์ย้อนวัน (at เก่า) แต่คีย์หลังยกเลิกเรื่อง ต้องอยู่หลังแถวยกเลิก
+  const late = rcv('R3', 10, '2026-12-01T00:00:00.000Z', { created_at: t(7) });
+  const log3 = storyLog([s1], [...ents, late], { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });
+  ok('ไทม์ไลน์: เรียงตามเวลาที่คีย์จริง (created_at) ไม่ใช่วันที่ของที่เลือกย้อนได้ (at)',
+     log3[log3.length - 1].act === 'recv' && log3[log3.length - 1].qty === 10, JSON.stringify(log3.map(r => r.act)));
+
+  // short: ไม่ติดตาม (ตั้งแล้วยกเลิกในก้าวเดียว) ไม่มีแถวตั้งเรื่องซ้ำ · กลับมาติดตาม = restart · ปิดเรื่อง · ยอดขาดไม่ต่ำกว่า 0
+  const sh = (id, more) => ({ ...story(id, more), kind: 'short', qty: 40 });
+  const k1 = sh('K1', { created_at: t(2), voided: true, void_at: t(2), void_by: 'TP', void_reason: 'ไม่ติดตาม — ยอดน้อย' });
+  const k2 = sh('K2', { created_at: t(3), done: true, done_qty: 40, done_at: t(4), done_by: 'TP' });
+  const log4 = storyLog([k2, k1], [rcv('R1', 60, t(1)), rcv('R5', 50, t(4))], { kind: 'short', entity: E, po: PO, code: C, bom: 100 });
+  ok('ไทม์ไลน์ short: ไม่ติดตามไม่มีแถวตั้งเรื่อง · ตั้งใหม่หลังหยุด = กลับมาติดตาม · ปิดเรื่อง · ยอดขาด 40 → 0 (ไม่ติดลบ)',
+     JSON.stringify(log4.map(r => r.act)) === JSON.stringify(['recv', 'skip', 'restart', 'recv', 'done'])
+     && log4[1].why === SKIP_WHY && JSON.stringify(log4.map(r => r.left)) === JSON.stringify([40, 40, 40, 0, 0]),
+     JSON.stringify(log4.map(r => [r.act, r.left, r.why])));
+
+  // จอ: ปุ่ม ? ทั้ง short และ over · หน้าต่างใช้ storyLog · บรรทัด "ตอนหยุด" ตัวเล็กใต้ยอดเกินเอาออก (เจ้าของ: ตัวเล็กอ่านไม่ได้)
+  const appL = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlL = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ปุ่ม ? ในปุ่มกรองหยุดของ short และ over · หน้าต่างอ่านจาก storyLog · ไม่มี "ตอนหยุด" ใต้ยอดเกินแล้ว',
+     htmlL.includes(`@click="slogOpen('short', x.s)" data-slog`) && htmlL.includes(`@click="slogOpen('over', x.s)" data-slog`)
+     && /const slogRows = computed\(\(\) => \(slog\.open && slog\.s \? storyLog\(shorts\.value, entries\.value,/.test(appL)
+     && /v-for="\(r, i\) in slogRows"/.test(htmlL) && !htmlL.includes('ตอนหยุด {{'));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
