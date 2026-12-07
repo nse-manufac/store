@@ -3490,20 +3490,22 @@ createApp({
       const cut = chkOver.value, po = chk.po, code = chk.code;
       try {
         await startOnce(starting, 'chktrim|' + x.id, async () => {
-          const { rec, voids, entry } = trimReturn(plain(x), entries.value, { cut, by: fsBy.value, device: device.value });
-          if (!confirm(`ลดยอดคืน ${po} · ${code} จาก ${chkRetOf(x)} เหลือ ${entry.qty}`
-              + `\n\n• ยกเลิกใบส่งคืนเดิม (${voids.map(v => v.qty).join(', ')}) — ไม่ลบ ยังดูย้อนหลังได้`
-              + `\n• ลงใบส่งคืนใหม่ ${entry.qty} วันที่เดิม คนคืนเดิม`
+          const { rec, voids, entry, kept } = trimReturn(plain(x), entries.value, { cut, by: fsBy.value, device: device.value });
+          const keep = round5(chkRetOf(x) - cut);
+          if (!confirm(`ลดยอดคืน ${po} · ${code} จาก ${chkRetOf(x)} เหลือ ${keep}`
+              + `\n\n• ยกเลิกใบส่งคืน (${voids.map(v => v.qty).join(', ')}) — ไม่ลบ ยังดูย้อนหลังได้`
+              + (entry ? `\n• ลงใบส่งคืนใหม่ ${entry.qty} แทน วันที่ คนคืน ล็อต เดิมของใบนั้น` : '')
+              + (kept.length ? `\n• ใบส่งคืนอื่น (${kept.map(e => e.qty).join(', ')}) ไม่แตะ` : '')
               + `\n• ยอดคงคลังกลับมา ${cut}`
               + (rec ? `\n• เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่องเป็น ${rec.qty}` : '')
               + '\n\nทำต่อไหม')) return;
           // ลงสมุดก่อน แล้วค่อยบันทึกเรื่อง (แบบ saveReturnPop)
-          await db.put('entries', [...voids, entry]);
+          await db.put('entries', [...voids, ...(entry ? [entry] : [])]);
           for (const v of voids) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
-          entries.value.push(entry);
+          if (entry) entries.value.push(entry);
           db.announce('entries');
           if (rec) await fsPut(rec);
-          flash(`ลดยอดคืน ${po} · ${code} เหลือ ${entry.qty} แล้ว · คงคลังกลับมา ${cut}`);
+          flash(`ลดยอดคืน ${po} · ${code} เหลือ ${keep} แล้ว · คงคลังกลับมา ${cut}`);
         });
       } catch (err) { flash(err.message, true); }
     }

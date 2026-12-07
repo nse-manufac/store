@@ -3484,7 +3484,8 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
      && /async function chkTrim\(x\) \{[\s\S]{0,300}trimReturn\(plain\(x\), entries\.value, \{ cut, by: fsBy\.value/.test(appN4)
      && /chkFixOf, chkKeepOf, chkTrim, foFixOf/.test(appN4));
 
-  // ผู้ตรวจ #237 ข้อ 1: เรื่องที่คืนบางส่วนหลายใบ ต่างวัน ต่างล็อต → ห้ามลดยอดคืน (ยุบเป็นใบเดียว = ล็อต L2 ติดลบ 30 ที่ lotsOf ซ่อนไว้)
+  /* เรื่องที่คืนบางส่วนหลายใบ ต่างวัน ต่างล็อต (ผู้ตรวจ #237 ข้อ 1 → เจ้าของสั่ง 7 ธ.ค. 2026)
+   * ลดยอดคืนจากใบล่าสุดย้อนขึ้นไป ใบที่ไม่แตะคงล็อต / วันที่ของตัวเอง · ห้ามยุบเป็นใบเดียว (L2 ติดลบ 30 ที่ lotsOf ซ่อนไว้) */
   const { trimBlockOf } = await import('../v2/master/follow.js');
   const { lotsOf } = await import('../v2/core/lots.js');
   const rcvL = (id, lot, qty, at) => ({ id, kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty, lot, at });
@@ -3495,20 +3496,42 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   // ตัดสินแบบเดียวกับจอเป๊ะ (chkFixOf / foFixOf) — ยอดที่คืนไป + เหตุที่ลดไม่ได้จาก trimBlockOf ตัวเดียวกับที่ trimReturn ใช้
   const fixOf = (x, bk, extra) => doubleFixOf({ returned: x.kind === 'over' ? returnedOf(x, bk) : round5(Number(x.qty) || 0),
                                                 extra, blocked: trimBlockOf(x, bk) });
-  ok('คืนหลายใบ: trimBlockOf บอกเหตุ · doubleFixOf ได้ reopen ไม่ใช่ trim (ปุ่มลดยอดคืนไม่ขึ้น) · ใบเดียวยังได้ trim',
-     /หลายใบ/.test(trimBlockOf(OM, entsM)) && returnedOf(OM, entsM) === 60 && fixOf(OM, entsM, 10) === 'reopen'
-     && trimBlockOf(O1, ents) === '' && fixOf(O1, ents, 10) === 'trim' && fixOf(OM, entsM, 0) === '',
-     JSON.stringify([trimBlockOf(OM, entsM), fixOf(OM, entsM, 10), fixOf(O1, ents, 10)]));
-  ok('คืนหลายใบ: trimReturn ปฏิเสธด้วยข้อความเดียวกับที่จอใช้ และบอกทางออก (เอากลับ แล้วคืนใหม่)', (() => {
-    try { trimReturn(OM, entsM, { cut: 10, by: 'TP' }); return false; }
-    catch (e) { return e.message === trimBlockOf(OM, entsM) && /เอากลับ/.test(e.message); } })());
-  const roM = reopenOver(OM, entsM, { by: 'TP' });
-  const entsM2 = entsM.map(e => roM.voids.find(v => v.id === e.id) || e);
+  ok('คืนหลายใบ: ไม่ถูกกั้นแล้ว · doubleFixOf ได้ trim (ปุ่มลดยอดคืนขึ้น) · คืนไม่เกินที่คืนเกิน = reopen',
+     trimBlockOf(OM, entsM) === '' && returnedOf(OM, entsM) === 60 && fixOf(OM, entsM, 10) === 'trim'
+     && fixOf(OM, entsM, 60) === 'reopen' && fixOf(OM, entsM, 0) === '',
+     JSON.stringify([trimBlockOf(OM, entsM), fixOf(OM, entsM, 10)]));
   const lotSum = es => round5(lotsOf(es, E, 'C1').reduce((t, l) => t + l.qty, 0));
-  ok('คืนหลายใบ: ทางที่เสนอ (เอากลับ) ไม่ทำล็อตไหนติดลบ — ยอดรายล็อตรวมเท่าคงเหลือ ก่อน 90 หลัง 150',
-     lotSum(entsM) === 90 && lotSum(entsM2) === 150
-     && JSON.stringify(lotsOf(entsM2, E, 'C1').map(l => [l.lot, l.qty]).sort()) === '[["L1",130],["L2",20]]',
-     JSON.stringify(lotsOf(entsM2, E, 'C1').map(l => [l.lot, l.qty])));
+  const lotTxt = es => JSON.stringify(lotsOf(es, E, 'C1').map(l => [l.lot, l.qty]).sort());
+  const apply = (bk, r) => [...bk.map(e => r.voids.find(v => v.id === e.id) || e), ...(r.entry ? [r.entry] : [])];
+  // หัก 10 < ใบล่าสุด 20 → ใบ M2 เหลือ 10 (L2 · 20 พ.ย.) · ใบ M1 40 (L1 · 1 พ.ย.) ไม่แตะ
+  const t10 = trimReturn(OM, entsM, { cut: 10, by: 'TP' }), e10 = apply(entsM, t10);
+  ok('คืนหลายใบ หัก 10: ยกเลิกแค่ใบล่าสุด ลงใหม่ 10 ล็อต L2 วันที่ 20 พ.ย. · ใบ 1 พ.ย. ไม่แตะ · เรื่องปิดที่ 50 ผูกสองใบ',
+     t10.voids.map(v => v.id).join() === 'M2' && t10.entry.qty === 10 && t10.entry.lot === 'L2' && t10.entry.at === M2.at
+     && t10.kept.map(e => e.id).join() === 'M1' && t10.rec.qty === 50 && t10.rec.done_qty === 50 && statusOf(t10.rec) === 'done'
+     && t10.rec.return_entry_id === 'M1 ' + t10.entry.id && returnedOf(t10.rec, e10) === 50
+     && lotTxt(e10) === '[["L1",90],["L2",10]]' && lotSum(e10) === 100,
+     JSON.stringify([t10.voids.map(v => v.id), t10.entry && t10.entry.qty, t10.rec.return_entry_id, lotTxt(e10)]));
+  // หัก 20 = ใบล่าสุดพอดี → ยกเลิกใบนั้นทั้งใบ ไม่มีใบใหม่
+  const t20 = trimReturn(OM, entsM, { cut: 20, by: 'TP' }), e20 = apply(entsM, t20);
+  ok('คืนหลายใบ หัก 20 (เท่าใบล่าสุด): ยกเลิกใบล่าสุดทั้งใบ ไม่ลงใบใหม่ · เรื่องปิดที่ 40 ผูกใบ 1 พ.ย.',
+     t20.entry === null && t20.voids.map(v => v.id).join() === 'M2' && t20.rec.qty === 40 && t20.rec.return_entry_id === 'M1'
+     && returnedOf(t20.rec, e20) === 40 && lotTxt(e20) === '[["L1",90],["L2",20]]',
+     JSON.stringify([t20.entry, t20.rec.return_entry_id, lotTxt(e20)]));
+  // หัก 30 > ใบล่าสุด → ยกเลิกใบล่าสุดทั้งใบ แล้วหักต่อที่ใบ 1 พ.ย. เหลือ 30 (ล็อต L1 · วันที่ 1 พ.ย.)
+  const t30 = trimReturn(OM, entsM, { cut: 30, by: 'TP' }), e30 = apply(entsM, t30);
+  ok('คืนหลายใบ หัก 30: ยกเลิกใบล่าสุดทั้งใบ + ใบก่อนหน้าเหลือ 30 ล็อต L1 วันที่ 1 พ.ย. · ไม่มีล็อตติดลบ',
+     t30.voids.map(v => v.id).join() === 'M2,M1' && t30.entry.qty === 30 && t30.entry.lot === 'L1' && t30.entry.at === M1.at
+     && t30.kept.length === 0 && t30.rec.qty === 30 && t30.rec.return_entry_id === t30.entry.id
+     && lotTxt(e30) === '[["L1",100],["L2",20]]' && lotSum(e30) === 120,
+     JSON.stringify([t30.voids.map(v => v.id), t30.entry && [t30.entry.qty, t30.entry.lot], lotTxt(e30)]));
+  ok('คืนหลายใบ: หลังลดยอดคืน ยอดเกินเหลือ 0 · ไม่ขึ้นให้ตั้งเรื่อง · ไม่ขึ้นกล่องคืนเกิน',
+     calc(e10).over === 0 && calc(e10).sentBack === 50 && pend(e10, [t10.rec]).length === 0
+     && doubleReturns([t10.rec], e10, { entity: E, calcOf: () => calc(e10) }).length === 0,
+     JSON.stringify([calc(e10).over, calc(e10).sentBack]));
+  ok('จอ: confirm บอกใบที่ไม่แตะ · ไม่มีใบใหม่ไม่บันทึก null ลงสมุด',
+     appN4.includes("+ (kept.length ? `\\n• ใบส่งคืนอื่น (${kept.map(e => e.qty).join(', ')}) ไม่แตะ` : '')")
+     && appN4.includes("await db.put('entries', [...voids, ...(entry ? [entry] : [])]);")
+     && appN4.includes('if (entry) entries.value.push(entry);'));
 
   /* ผู้ตรวจ #237 รอบ 2 ข้อ 1: ใบส่งคืนที่มีล้างเศษผูกอยู่ — trimReturn ทำไม่ได้ (ยกเลิกใบเดิมแล้วเศษเพี้ยน)
    * ปุ่มต้องไม่โชว์ ทั้งแถวเรื่องและแถวใบที่ไม่ผูกเรื่อง ไม่ใช่โชว์แล้วกดแดง · เอากลับ / ยกเลิกใบนี้ ยกเลิกล้างเศษให้ด้วยอยู่แล้ว */
