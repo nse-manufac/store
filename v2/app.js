@@ -2656,10 +2656,9 @@ createApp({
       const c = wkCheck.value;
       if (!wkH.person) { flash('ยังไม่ได้ใส่ชื่อผู้รับ', true); return; }
       if (futureBlocked(wkH.date)) return;
-      if (!c.ready.length) { flash('ยังไม่มีบรรทัดที่กรอกครบ', true); return; }
+      if (!c.ready.length) { flash('ไม่มีบรรทัดที่ไฟล์บอกครบทั้งรหัส · PO · ยอด — นำเข้าไฟล์ของรอบนี้ก่อน', true); return; }
       if (wkSkip.value.length && !confirm(
-        [`มี ${wkSkip.value.length} บรรทัดที่ยังกรอกไม่ครบ จะไม่ถูกบันทึก`,
-         'ต้องมีครบทั้งรหัส · PO · จำนวนที่รับจริง ถึงจะบันทึกได้',
+        [`มี ${wkSkip.value.length} บรรทัดที่ไฟล์บอกไม่ครบ (รหัส · PO · ยอด) จะไม่ถูกบันทึก`,   // แก้มือไม่ได้แล้ว (7 ธ.ค. 2026)
          'บันทึกแล้วตารางจะถูกล้าง บรรทัดพวกนี้หายไปด้วย',
          '', 'บันทึกต่อไหม'].join('\n'))) return;
 

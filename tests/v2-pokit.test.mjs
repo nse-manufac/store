@@ -1041,6 +1041,9 @@ console.log('\n=== เก็บ Kit List จากการรับเข้า
   ok('รับเข้ารวมรายรอบ: ไม่มีปุ่มเพิ่มบรรทัด · แถวไม่มีช่องพิมพ์รหัส PO P/N ยอด · Total ในไฟล์ไม่ใช่ช่องพิมพ์',
      wkT.length > 100 && !/wkAdd\(/.test(wkT) && wkRows.length > 100
      && !/v-model(\.\w+)*="l\.(code|po|pn|orderQty|req|s41|qty)"/.test(wkRows) && !/v-model="wkTotals/.test(wkT));
+  const sw = appSrc.slice(appSrc.indexOf('async function saveWeekly'), appSrc.indexOf('async function saveWeekly') + 1200);
+  ok('saveWeekly: ข้อความไม่บอกให้ไปกรอก (ช่องในแถวแก้ไม่ได้แล้ว · ผู้ตรวจ #239 ข้อ 1)',
+     sw.length > 500 && !/กรอก/.test(sw.slice(0, sw.indexOf('INVARIANTS A4'))));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
