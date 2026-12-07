@@ -1546,6 +1546,15 @@ function trimSlipsOf(target, entries = []) {
 }
 
 /**
+ * id ของใบส่งคืนที่ trimReturn หักก่อน (ใบล่าสุด) — จอวางปุ่ม "ลดยอดคืน" ไว้แถวนี้แถวเดียว
+ * เรื่องที่คืนหลายใบ ถ้าปุ่มขึ้นทุกแถว แถวใบเก่าจะดูเหมือนกดแล้วแก้ใบนั้น ทั้งที่ไปหักใบล่าสุด (ผู้ตรวจ #238 ข้อสังเกต 2)
+ */
+export function trimFirstOf(target, entries = []) {
+  const hit = trimSlipsOf(target, entries);
+  return hit.length ? hit[hit.length - 1].id : '';
+}
+
+/**
  * เหตุที่ลดยอดคืน (trimReturn) ให้ไม่ได้ — คืนข้อความเหตุผล หรือ '' ถ้าลดได้
  * ⚠️ ตัวกั้นชุดเดียวที่ trimReturn (โยน) และฝั่งจอ (doubleFixOf → ซ่อนปุ่ม) ใช้ร่วมกัน ห้ามเขียนกฎนี้ซ้ำที่อื่น
  *    แยกกันเขียนแล้วปุ่มจะโผล่ในเคสที่กดแล้วแดงทุกครั้ง = ทางตัน (G3 · ผู้ตรวจ #237 รอบ 1 ข้อ 1 · รอบ 2 ข้อ 1)
@@ -1584,7 +1593,7 @@ export function doubleFixOf({ returned = 0, extra = null, blocked = '' } = {}) {
  * target = เรื่อง over (ใบส่งคืนทุกใบที่ผูกไว้) หรือใบส่งคืนใบเดียวที่ไม่มีเรื่อง
  * เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่อง = ยอดใหม่ ผูกใบที่ไม่แตะ + ใบใหม่ (ไม่มียอดค้าง)
  * คืน { rec (null ถ้า target เป็นใบ), voids, entry (null ถ้าหักพอดีทั้งใบ), kept (ใบที่ไม่แตะ) }
- * ⚠️ เคสที่ลดยอดคืนให้ไม่ได้ (คืนหลายใบ · คู่ทดแทน short · ล้างเศษ) อยู่ที่ trimBlockOf ตัวเดียว — จอใช้ตัวเดียวกันซ่อนปุ่ม
+ * ⚠️ เคสที่ลดยอดคืนให้ไม่ได้ (คู่ทดแทน short · ล้างเศษ) อยู่ที่ trimBlockOf ตัวเดียว — จอใช้ตัวเดียวกันซ่อนปุ่ม
  */
 export function trimReturn(target, entries = [], { cut, by = '', at = '', device = '' } = {}) {
   if (!target) throw new Error('ไม่มีรายการให้แก้');
@@ -1601,12 +1610,15 @@ export function trimReturn(target, entries = [], { cut, by = '', at = '', device
   const keep = round5(returned - c), now = txt(at) || new Date().toISOString();
   const why = `แก้ยอดคืน ${returned} → ${keep} (คืนเกินยอดที่เกินจริง ${c})`;
   const voids = [];
+  // ยอดทุกตัวผ่าน round5 แล้ว ห่างกันทีละ 0.00001 → เทียบที่ครึ่งขั้น
+  // เดิมเทียบที่ 0.00001 เต็มขั้น เศษขั้นสุดท้ายหลุด: เรื่องบอก 1.99999 แต่สมุดยังนับ 2 (ผู้ตรวจ #238 ข้อสังเกต 1)
+  const half = 0.000005;
   let left = c, entry = null;
   for (const e of [...hit].reverse()) {            // ใบล่าสุดก่อน
-    if (!(left > 0.00001)) break;
+    if (!(left > half)) break;
     const q = round5(Number(e.qty) || 0);
     voids.push(voidEntry(e, { by: txt(by), reason: why }));
-    if (q - left > 0.00001) {                      // ใบนี้เหลือบางส่วน → ใบใหม่ ล็อต · วันที่ · คนคืน ของใบนี้
+    if (q - left > half) {                      // ใบนี้เหลือบางส่วน → ใบใหม่ ล็อต · วันที่ · คนคืน ของใบนี้
       entry = makeEntry({
         kind: 'sendback', entity: e.entity, material_code: e.material_code, qty: round5(q - left), lot: e.lot,
         doc_kind: 'po', doc_ref: e.doc_ref, part_no: e.part_no, person: e.person, device, at: e.at,

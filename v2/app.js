@@ -46,7 +46,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimReturn, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3486,6 +3486,7 @@ createApp({
     const chkKeepOf = x => round5(chkRetOf(x) - chkOver.value);
     const foFixOf = (x, g) => doubleFixOf({ returned: x.returned, extra: g.verdict === 'over' ? g.extra : null,
                                             blocked: trimBlockOf(x.row, entries.value) });
+    const chkTrimRow = m => trimFirstOf(plain(m.story), entries.value) === m.e.id;   // ปุ่มลดยอดคืนแถวเดียว = ใบที่ถูกหักก่อน
     async function chkTrim(x) {
       const cut = chkOver.value, po = chk.po, code = chk.code;
       try {
@@ -4808,7 +4809,7 @@ createApp({
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
       cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixLine, cdFixChk, cdFixWhy, cdFixSave,
-      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, chkFixOf, chkKeepOf, chkTrim, foFixOf, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
+      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, chkFixOf, chkKeepOf, chkTrim, chkTrimRow, foFixOf, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
              mkDelta, mkAfter, mkReady, onMkCode, onMkPo, saveMisc, fbm, fbmHead, fbmRows, fbmPlan, onFbmPo, fbmSave,
