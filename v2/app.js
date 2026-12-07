@@ -27,7 +27,7 @@ import { TABLES, dirtyRows, mergeIncoming, settlePushed, chunk, toWire,
          normalizeScriptUrl, syncBadge, syncTick, dirtyTables, sinceBySheet, askPlan,
          ASK_MS, PUSH_DELAY_MS, API_TIMEOUT_MS } from './core/sync.js';
 import { versionFromHtml, isStale, filesToBust, NOTICE_ID, noticeDue, noticeCanClose, atScrollEnd } from './core/version.js';
-import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
+import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, toggleLineArrived, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos, importPlan as importPlanKit } from './master/po-kit.js';
 import { readIncomeBook, pickLatest, conflictsWithinPn, peerOutliers, flaggedKeys,
          makeIncomeRows, summarizeIncome, incomePlan, parseDataSheet } from './master/income-bom.js';
@@ -1429,11 +1429,11 @@ createApp({
       // ⚠️ PO อยู่รายบรรทัดเมื่อกางจากไฟล์ · ทางคีย์เองใช้ของหัวจอเหมือนเดิม
       const noPo = inReady.value.filter(l => !(l.po || inH.po));
       if (noPo.length) {
-        // G3 — บอกทางออกด้วย ช่องเลข PO อยู่หลังปุ่ม "คีย์เอง (ไฟล์ยังไม่มา)"
+        // G3 — บอกทางออกด้วย · ปุ่มเปิดทางคีย์เองซ่อนแล้ว (7 ธ.ค. 2026) ห้ามบอกให้ไปกด
         // ทางคีย์เองเปิดอยู่แล้ว ปุ่ม "คีย์เอง" จะหายไป — ห้ามบอกให้ไปกดปุ่มที่ไม่มีบนจอ (ผู้ตรวจ #104)
         flash(`มี ${noPo.length} บรรทัดที่ยังไม่รู้ว่าเป็นของ PO ไหน`
           + (inManual.value ? ' — ใส่เลข PO ที่ช่องบนหัวจอ'
-                            : ' — กด "คีย์เอง (ไฟล์ยังไม่มา)" เพื่อใส่เลข PO'), true);
+                            : ' — ไฟล์ไม่บอกเลข PO ของบรรทัดนั้น กด ✕ เอาออกก่อนบันทึก'), true);   // ปุ่มคีย์เองซ่อนแล้ว (7 ธ.ค. 2026)
         return;
       }
       // นิติบุคคลรายบรรทัด — ไฟล์ใบเดียวมีของสองโรงงานปนกันได้ (A3 เหมือนหน้ารับเข้ารวมรายรอบ)
@@ -4769,7 +4769,7 @@ createApp({
              csRows, csFilled, csPlanRows, ci, ciOpen, ciFile, ciAt, ciPlan, ciErr, ciNoMatch, ciTicked, ciTickAll, ciApply, localDateTime, todayLocal, csSum,
              startCount, saveCount, postCountNow, printSheet,
              pick, pickQ, pickResults, openPick, choosePick, pickInput, poPickInput,
-             inH, inLines, bomHint, onInFile, inFile, inBusy, inManual, inFileMsg, inFileTone, inPos,
+             inH, inLines, bomHint, onInFile, inFile, inBusy, inManual, toggleLineArrived, inFileMsg, inFileTone, inPos,
              notice, noticeBox, noticeScroll, openNotice, closeNotice, noticeCanClose,
              lg, lgRows, lgShown, lgToday, lgExport, LG_MAX,
              fx, fxRows, fxDraw, fxOther, fxDraft, fxReady, saveExpiry,
