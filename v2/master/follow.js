@@ -1524,7 +1524,7 @@ export function overReturned({ sentBack = null, over = null } = {}) {
   return back > 0 ? round5(Math.min(back, x)) : 0;
 }
 
-// ใบส่งคืนที่เรื่อง over นี้ผูกไว้และยังไม่ยกเลิก — ฐานร่วมของ returnedOf / returnSlipsOf
+// ใบส่งคืนที่เรื่อง over นี้ผูกไว้และยังไม่ยกเลิก — ฐานร่วมของ returnedOf / trimSlipsOf
 function liveReturnsOf(row, entries = []) {
   const ids = idsOf(row && row.return_entry_id);
   return (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id));
@@ -1537,11 +1537,29 @@ export function returnedOf(row, entries = []) {
   return round5(liveReturnsOf(row, entries).reduce((s, e) => s + (Number(e.qty) || 0), 0));
 }
 
+// ใบส่งคืนที่ยังนับอยู่ของ target — เรื่อง over = ทุกใบที่ผูกไว้ · ใบส่งคืน = ใบนั้นใบเดียว · เรียงตามวันที่
+function trimSlipsOf(target, entries = []) {
+  if (!target) return [];
+  const hit = target.kind === 'over' ? liveReturnsOf(target, entries)
+    : (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && e.id === target.id);
+  return hit.sort((a, b) => txt(a.at).localeCompare(txt(b.at)) || txt(a.id).localeCompare(txt(b.id)));
+}
+
 /**
- * จำนวนใบส่งคืนที่เรื่อง over นี้ผูกไว้และยังไม่ยกเลิก (คืนบางส่วนหลายรอบ = หลายใบ)
+ * เหตุที่ลดยอดคืน (trimReturn) ให้ไม่ได้ — คืนข้อความเหตุผล หรือ '' ถ้าลดได้
+ * ⚠️ ตัวกั้นชุดเดียวที่ trimReturn (โยน) และฝั่งจอ (doubleFixOf → ซ่อนปุ่ม) ใช้ร่วมกัน ห้ามเขียนกฎนี้ซ้ำที่อื่น
+ *    แยกกันเขียนแล้วปุ่มจะโผล่ในเคสที่กดแล้วแดงทุกครั้ง = ทางตัน (G3 · ผู้ตรวจ #237 รอบ 1 ข้อ 1 · รอบ 2 ข้อ 1)
+ *   หลายใบ    ลดยอดคืนต้องยุบเป็นใบเดียว → ล็อตกับวันที่ของใบอื่นเพี้ยน (ล็อตติดลบที่ lotsOf ซ่อนไว้)
+ *   คู่ทดแทน / ล้างเศษ   ยกเลิกใบเดิมแล้วอีกฝั่งเพี้ยน · ทางที่ทำได้คือ เอากลับ / ยกเลิกใบนี้ ซึ่งยกเลิกคู่ให้ด้วย
+ *   ไม่มีใบเหลือ   ไม่มีใบให้ลด (ใบถูกยกเลิกไปแล้ว) — ทุกข้อความบอกทางออกที่มีปุ่มให้กดจริง (G3)
  */
-export function returnSlipsOf(row, entries = []) {
-  return liveReturnsOf(row, entries).length;
+export function trimBlockOf(target, entries = []) {
+  const hit = trimSlipsOf(target, entries);
+  if (!hit.length) return 'ไม่มีใบส่งคืนที่ยังนับอยู่ให้แก้ — ใช้ เอากลับ / ยกเลิกใบนี้ แทน';
+  if (hit.length > 1) return 'เรื่องนี้คืนไปหลายใบหลายวัน — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ แล้วคืนใหม่ยอดที่ถูก';
+  if (hit.some(e => pairTwins(entries, e).length)) return 'ใบส่งคืนนี้เป็นคู่ทดแทน short — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ / ยกเลิกใบนี้ ที่ยกเลิกคู่ให้ด้วย';
+  if (fracTwinsOf(entries, hit).length) return 'ใบส่งคืนนี้มีล้างเศษผูกอยู่ — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ / ยกเลิกใบนี้ ที่ยกเลิกล้างเศษให้ด้วย';
+  return '';
 }
 
 /**
@@ -1551,12 +1569,12 @@ export function returnSlipsOf(row, entries = []) {
  *              เอากลับทั้งก้อนแล้วยกเลิกเรื่อง = ของที่เกินจริงกลับมาค้างในคลังโดยไม่มีเรื่องคืน
  *              และปุ่ม "ต้องตั้งเรื่อง" ไม่ขึ้นให้ เพราะยอดเกินไม่ถึงยอดค้างตอนยกเลิก (stopGate)
  *   ''       = ไม่ได้คืนเกิน / คิดยอดไม่ได้
- * slips = จำนวนใบส่งคืนของเรื่อง (returnSlipsOf) · มากกว่า 1 ใบ = 'reopen' เสมอ
- *   ลดยอดคืนต้องยุบหลายใบเป็นใบเดียว → ล็อตกับวันที่ของใบอื่นเพี้ยน (ล็อตติดลบที่ lotsOf ซ่อนไว้ · ผู้ตรวจ #237)
+ * blocked = เหตุที่ลดยอดคืนให้ไม่ได้ (trimBlockOf) · ไม่ว่าง = 'reopen' เสมอ
+ *   ตัวกั้นทุกตัวของ trimReturn ต้องมาถึงที่นี่ ไม่งั้นปุ่ม "ลดยอดคืน" โชว์แล้วกดแดงทุกครั้ง (ผู้ตรวจ #237)
  */
-export function doubleFixOf({ returned = 0, extra = null, slips = 1 } = {}) {
+export function doubleFixOf({ returned = 0, extra = null, blocked = '' } = {}) {
   if (extra == null || !(round5(extra) > 0.00001)) return '';
-  if (slips > 1) return 'reopen';
+  if (txt(blocked)) return 'reopen';
   return round5(returned) - round5(extra) > 0.00001 ? 'trim' : 'reopen';
 }
 
@@ -1565,7 +1583,7 @@ export function doubleFixOf({ returned = 0, extra = null, slips = 1 } = {}) {
  * target = เรื่อง over (ใบส่งคืนทุกใบที่ผูกไว้) หรือใบส่งคืนใบเดียวที่ไม่มีเรื่อง
  * ใบใหม่ใช้วันที่ · คนคืน · ล็อต ของใบล่าสุดเดิม (ของออกจากคลังวันนั้นจริง) · คนแก้อยู่ที่ void_by ของใบเดิมและหมายเหตุ
  * เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่อง = ยอดใหม่ (ไม่มียอดค้าง) · คืน { rec (null ถ้า target เป็นใบ), voids, entry }
- * ⚠️ ใบคู่ทดแทน short / ล้างเศษที่ผูกกับใบเดิม ไม่แก้ให้ — ยกเลิกใบเดิมแล้วอีกฝั่งเพี้ยน ให้แก้ทีละใบที่แท็บ Log
+ * ⚠️ เคสที่ลดยอดคืนให้ไม่ได้ (คืนหลายใบ · คู่ทดแทน short · ล้างเศษ) อยู่ที่ trimBlockOf ตัวเดียว — จอใช้ตัวเดียวกันซ่อนปุ่ม
  */
 export function trimReturn(target, entries = [], { cut, by = '', at = '', device = '' } = {}) {
   if (!target) throw new Error('ไม่มีรายการให้แก้');
@@ -1573,13 +1591,9 @@ export function trimReturn(target, entries = [], { cut, by = '', at = '', device
   if (!story && target.kind !== 'sendback') throw new Error('แก้ยอดคืนได้เฉพาะเรื่อง over หรือใบส่งคืน');
   if (target.voided) throw new Error('รายการนี้ถูกยกเลิกไปแล้ว');
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอดคืน');
-  const ids = story ? idsOf(story.return_entry_id) : [target.id];
-  const hit = (entries || []).filter(e => e && e.kind === 'sendback' && !e.voided && ids.includes(e.id))
-    .sort((a, b) => txt(a.at).localeCompare(txt(b.at)) || txt(a.id).localeCompare(txt(b.id)));
-  if (!hit.length) throw new Error('ไม่มีใบส่งคืนที่ยังนับอยู่ให้แก้');
-  if (hit.length > 1) throw new Error('เรื่องนี้คืนไปหลายใบหลายวัน — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ แล้วคืนใหม่ยอดที่ถูก');
-  if (hit.some(e => pairTwins(entries, e).length)) throw new Error('ใบส่งคืนนี้เป็นคู่ทดแทน short — แก้ทีละใบที่แท็บ Log');
-  if (fracTwinsOf(entries, hit).length) throw new Error('ใบส่งคืนนี้มีล้างเศษผูกอยู่ — แก้ทีละใบที่แท็บ Log');
+  const hit = trimSlipsOf(target, entries);
+  const blocked = trimBlockOf(target, entries);   // ชุดเดียวกับที่จอใช้ซ่อนปุ่ม — ห้ามเช็กซ้ำที่นี่เอง
+  if (blocked) throw new Error(blocked);
   const returned = round5(hit.reduce((s, e) => s + (Number(e.qty) || 0), 0)), c = round5(Number(cut));
   if (!isFinite(c) || c <= 0) throw new Error('ยอดที่จะลดต้องมากกว่าศูนย์');
   if (!(returned - c > 0.00001)) throw new Error('ยอดที่จะลดไม่น้อยกว่ายอดที่คืนไป — ใช้ปุ่ม เอากลับ / ยกเลิกใบนี้ แทน');
