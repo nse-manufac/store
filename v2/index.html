@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-07.1">
+<meta name="app-version" content="2026-12-08.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -4377,7 +4377,8 @@ textarea{font:inherit}
               <!-- คิดยอดเกินไม่ได้ (over = null) ก็ต้องมีปุ่มให้กด — ไม่งั้นหน้าต่างบอกให้เทียบด้วยตาแล้วแก้ แต่ปุ่มหายทั้งคอลัมน์ (ผู้ตรวจ #235 รอบ 2 ข้อ 1) -->
               <!-- คืนไปมากกว่าที่คืนเกิน → ลดยอดคืน (ใบใหม่เท่าที่ควรคืน) · ไม่เกิน → ทั้งก้อนคือของคืนซ้ำ เอากลับ / ยกเลิกใบนี้ (เจ้าของแจ้ง 6 ธ.ค. 2026) -->
               <td><template v-if="m.story && (chkStep === 'return' || !chkCalc || chkCalc.why)">
-                  <button v-if="chkFixOf(m.story) === 'trim'" class="btn primary" :disabled="starting.has('chktrim|' + m.story.id)" @click="chkTrim(m.story)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.story)) }}</button>
+                  <!-- ปุ่มลดยอดคืนขึ้นแถวเดียว = ใบล่าสุดที่ถูกหักก่อน · แถวใบอื่นของเรื่องเดียวกันเว้นว่าง (ผู้ตรวจ #238) -->
+                  <template v-if="chkFixOf(m.story) === 'trim'"><button v-if="chkTrimRow(m)" class="btn primary" :disabled="starting.has('chktrim|' + m.story.id)" @click="chkTrim(m.story)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.story)) }}</button></template>
                   <button v-else class="btn" :disabled="starting.has('foreopen|' + m.story.id)" @click="foReopen(m.story)">เอากลับ</button></template>
                 <template v-else-if="m.kind === 'sendback' && (chkStep === 'return' || !chkCalc || chkCalc.why)">
                   <button v-if="chkFixOf(m.e) === 'trim'" class="btn primary" :disabled="starting.has('chktrim|' + m.e.id)" @click="chkTrim(m.e)">ลดยอดคืนเหลือ {{ mrpNum(chkKeepOf(m.e)) }}</button>
