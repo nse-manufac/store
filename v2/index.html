@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-08.2">
+<meta name="app-version" content="2026-12-09.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1717,11 +1717,11 @@ textarea{font:inherit}
                                           <td class="mono hint">{{ m.e.lot || '' }}</td><td>{{ m.e.person || '' }}</td>
                                           <!-- ปุ่มยกเลิกตัวเดียวกับหน้า Log (askVoid → doVoid · voidBundle + เรื่อง short / over ถอยตาม) ไม่ต้องสลับหน้า (เจ้าของสั่ง 3 ธ.ค. 2026)
                                                เฉพาะชนิดที่หน้า Log มีปุ่ม (รับเข้า · จ่ายออก · ส่งคืน Delta) — ล้างเศษไม่มีปุ่ม (ระบบทำเอง ยกเลิกตามใบจ่ายที่คู่กัน) -->
-                                          <!-- แก้ไข: รับเข้า = กล่องแก้ยอดรับเข้า (rvFix) · จ่ายออก = กล่องแก้จ่ายเดิม (bpFix) เลือกใบนี้ให้เลย (เจ้าของสั่ง 3 ธ.ค. 2026) -->
+                                          <!-- แก้ไข: จ่ายออกเท่านั้น = กล่องแก้จ่ายเดิม (bpFix) เลือกใบนี้ให้เลย (เจ้าของสั่ง 3 ธ.ค. 2026) · รับเข้าไม่มีปุ่มแก้ไขแล้ว ดูข้างล่าง -->
                                           <td class="noprint" style="white-space:nowrap"><button v-if="m.e.kind === 'receive' || m.e.kind === 'issue' || m.e.kind === 'sendback'" class="btn void-soft"
-                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button><button
-                                              v-if="m.e.kind === 'receive'" class="btn edit-soft" style="padding:2px 10px;margin-left:6px" :data-rvfix="m.e.id"
-                                              @click.stop="rvFixOpen(r.pn, p.po, l.code, m.e.id)">แก้ไข</button><button
+                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button><!--
+                                              แก้ยอดรับเข้า: เจ้าของสั่งตัด 7 ธ.ค. 2026 (ยอดรับเข้ามาจากไฟล์เท่านั้น · รับผิด = ยกเลิกแล้วรับจากไฟล์ใหม่)
+                                              ⚠️ หนี้: กล่อง rvFix + rvFixSave ยังอยู่ ไม่มีทางเข้าแล้ว ลบจริงทีหลัง --><button
                                               v-if="m.e.kind === 'issue'" class="btn edit-soft" style="padding:2px 10px;margin-left:6px" :data-bpfix-mv="m.e.id"
                                               @click.stop="bpFixOpen(r.pn, p.po, l.code); bpFix.id = m.e.id">แก้ไข</button></td>
                                         </tr>
