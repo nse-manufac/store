@@ -1546,17 +1546,24 @@ function trimSlipsOf(target, entries = []) {
 }
 
 /**
+ * id ของใบส่งคืนที่ trimReturn หักก่อน (ใบล่าสุด) — จอวางปุ่ม "ลดยอดคืน" ไว้แถวนี้แถวเดียว
+ * เรื่องที่คืนหลายใบ ถ้าปุ่มขึ้นทุกแถว แถวใบเก่าจะดูเหมือนกดแล้วแก้ใบนั้น ทั้งที่ไปหักใบล่าสุด (ผู้ตรวจ #238 ข้อสังเกต 2)
+ */
+export function trimFirstOf(target, entries = []) {
+  const hit = trimSlipsOf(target, entries);
+  return hit.length ? hit[hit.length - 1].id : '';
+}
+
+/**
  * เหตุที่ลดยอดคืน (trimReturn) ให้ไม่ได้ — คืนข้อความเหตุผล หรือ '' ถ้าลดได้
  * ⚠️ ตัวกั้นชุดเดียวที่ trimReturn (โยน) และฝั่งจอ (doubleFixOf → ซ่อนปุ่ม) ใช้ร่วมกัน ห้ามเขียนกฎนี้ซ้ำที่อื่น
  *    แยกกันเขียนแล้วปุ่มจะโผล่ในเคสที่กดแล้วแดงทุกครั้ง = ทางตัน (G3 · ผู้ตรวจ #237 รอบ 1 ข้อ 1 · รอบ 2 ข้อ 1)
- *   หลายใบ    ลดยอดคืนต้องยุบเป็นใบเดียว → ล็อตกับวันที่ของใบอื่นเพี้ยน (ล็อตติดลบที่ lotsOf ซ่อนไว้)
  *   คู่ทดแทน / ล้างเศษ   ยกเลิกใบเดิมแล้วอีกฝั่งเพี้ยน · ทางที่ทำได้คือ เอากลับ / ยกเลิกใบนี้ ซึ่งยกเลิกคู่ให้ด้วย
  *   ไม่มีใบเหลือ   ไม่มีใบให้ลด (ใบถูกยกเลิกไปแล้ว) — ทุกข้อความบอกทางออกที่มีปุ่มให้กดจริง (G3)
  */
 export function trimBlockOf(target, entries = []) {
   const hit = trimSlipsOf(target, entries);
   if (!hit.length) return 'ไม่มีใบส่งคืนที่ยังนับอยู่ให้แก้ — ใช้ เอากลับ / ยกเลิกใบนี้ แทน';
-  if (hit.length > 1) return 'เรื่องนี้คืนไปหลายใบหลายวัน — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ แล้วคืนใหม่ยอดที่ถูก';
   if (hit.some(e => pairTwins(entries, e).length)) return 'ใบส่งคืนนี้เป็นคู่ทดแทน short — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ / ยกเลิกใบนี้ ที่ยกเลิกคู่ให้ด้วย';
   if (fracTwinsOf(entries, hit).length) return 'ใบส่งคืนนี้มีล้างเศษผูกอยู่ — ลดยอดคืนให้ไม่ได้ ใช้ เอากลับ / ยกเลิกใบนี้ ที่ยกเลิกล้างเศษให้ด้วย';
   return '';
@@ -1579,11 +1586,14 @@ export function doubleFixOf({ returned = 0, extra = null, blocked = '' } = {}) {
 }
 
 /**
- * ลดยอดคืนลง cut — ยกเลิกใบส่งคืนเดิม (ไม่ลบ B1) แล้วลงใบส่งคืนใหม่ยอด = คืนไป − cut
+ * ลดยอดคืนลง cut — หักจากใบส่งคืนล่าสุดก่อน แล้วย้อนขึ้นไปทีละใบ (เจ้าของสั่ง 7 ธ.ค. 2026)
+ *   ใบที่ยอด ≤ ยอดที่ยังต้องหัก → ยกเลิกทั้งใบ (ไม่ลบ B1) · ใบที่ยอดมากกว่า → ยกเลิก แล้วลงใบใหม่ = ยอดเดิม − ส่วนที่เหลือต้องหัก
+ *   ใบที่ไม่ต้องแตะ ไม่แตะเลย — ทุกใบที่เหลือคงล็อต · วันที่ · คนคืน ของตัวเอง
+ *   ⚠️ ห้ามยุบหลายใบเป็นใบเดียว: ล็อตของใบเก่าไปหักจากล็อตใบล่าสุด = ล็อตติดลบที่ lotsOf ซ่อนไว้ · วันที่เลื่อน (ผู้ตรวจ #237)
  * target = เรื่อง over (ใบส่งคืนทุกใบที่ผูกไว้) หรือใบส่งคืนใบเดียวที่ไม่มีเรื่อง
- * ใบใหม่ใช้วันที่ · คนคืน · ล็อต ของใบล่าสุดเดิม (ของออกจากคลังวันนั้นจริง) · คนแก้อยู่ที่ void_by ของใบเดิมและหมายเหตุ
- * เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่อง = ยอดใหม่ (ไม่มียอดค้าง) · คืน { rec (null ถ้า target เป็นใบ), voids, entry }
- * ⚠️ เคสที่ลดยอดคืนให้ไม่ได้ (คืนหลายใบ · คู่ทดแทน short · ล้างเศษ) อยู่ที่ trimBlockOf ตัวเดียว — จอใช้ตัวเดียวกันซ่อนปุ่ม
+ * เรื่องยังปิดอยู่ ยอดที่ตั้งเรื่อง = ยอดใหม่ ผูกใบที่ไม่แตะ + ใบใหม่ (ไม่มียอดค้าง)
+ * คืน { rec (null ถ้า target เป็นใบ), voids, entry (null ถ้าหักพอดีทั้งใบ), kept (ใบที่ไม่แตะ) }
+ * ⚠️ เคสที่ลดยอดคืนให้ไม่ได้ (คู่ทดแทน short · ล้างเศษ) อยู่ที่ trimBlockOf ตัวเดียว — จอใช้ตัวเดียวกันซ่อนปุ่ม
  */
 export function trimReturn(target, entries = [], { cut, by = '', at = '', device = '' } = {}) {
   if (!target) throw new Error('ไม่มีรายการให้แก้');
@@ -1597,17 +1607,31 @@ export function trimReturn(target, entries = [], { cut, by = '', at = '', device
   const returned = round5(hit.reduce((s, e) => s + (Number(e.qty) || 0), 0)), c = round5(Number(cut));
   if (!isFinite(c) || c <= 0) throw new Error('ยอดที่จะลดต้องมากกว่าศูนย์');
   if (!(returned - c > 0.00001)) throw new Error('ยอดที่จะลดไม่น้อยกว่ายอดที่คืนไป — ใช้ปุ่ม เอากลับ / ยกเลิกใบนี้ แทน');
-  const keep = round5(returned - c), last = hit[hit.length - 1], now = txt(at) || new Date().toISOString();
+  const keep = round5(returned - c), now = txt(at) || new Date().toISOString();
   const why = `แก้ยอดคืน ${returned} → ${keep} (คืนเกินยอดที่เกินจริง ${c})`;
-  const voids = hit.map(e => voidEntry(e, { by: txt(by), reason: why }));
-  const entry = makeEntry({
-    kind: 'sendback', entity: last.entity, material_code: last.material_code, qty: keep, lot: last.lot,
-    doc_kind: 'po', doc_ref: last.doc_ref, part_no: last.part_no, person: last.person, device, at: last.at,
-    reason_code: last.reason_code, note: joinNote(last.note, `${why} แทนใบที่ยกเลิก · แก้โดย ${txt(by)}`)
-  });
-  const rec = story ? { ...story, qty: keep, done_qty: keep, done: true, return_entry_id: entry.id, updated_at: now,
+  const voids = [];
+  // ยอดทุกตัวผ่าน round5 แล้ว ห่างกันทีละ 0.00001 → เทียบที่ครึ่งขั้น
+  // เดิมเทียบที่ 0.00001 เต็มขั้น เศษขั้นสุดท้ายหลุด: เรื่องบอก 1.99999 แต่สมุดยังนับ 2 (ผู้ตรวจ #238 ข้อสังเกต 1)
+  const half = 0.000005;
+  let left = c, entry = null;
+  for (const e of [...hit].reverse()) {            // ใบล่าสุดก่อน
+    if (!(left > half)) break;
+    const q = round5(Number(e.qty) || 0);
+    voids.push(voidEntry(e, { by: txt(by), reason: why }));
+    if (q - left > half) {                      // ใบนี้เหลือบางส่วน → ใบใหม่ ล็อต · วันที่ · คนคืน ของใบนี้
+      entry = makeEntry({
+        kind: 'sendback', entity: e.entity, material_code: e.material_code, qty: round5(q - left), lot: e.lot,
+        doc_kind: 'po', doc_ref: e.doc_ref, part_no: e.part_no, person: e.person, device, at: e.at,
+        reason_code: e.reason_code, note: joinNote(e.note, `${why} · ใบนี้ ${q} → ${round5(q - left)} แทนใบที่ยกเลิก · แก้โดย ${txt(by)}`)
+      });
+      left = 0;
+    } else left = round5(left - q);
+  }
+  const kept = hit.filter(e => !voids.some(v => v.id === e.id));
+  const rec = story ? { ...story, qty: keep, done_qty: keep, done: true, updated_at: now,
+                        return_entry_id: [...kept.map(e => e.id), ...(entry ? [entry.id] : [])].join(' '),
                         note: joinNote(story.note, `${why} ${localDate(now)} โดย ${txt(by)}`) } : null;
-  return { rec, voids, entry };
+  return { rec, voids, entry, kept };
 }
 
 /**
