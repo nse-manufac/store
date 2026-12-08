@@ -578,8 +578,12 @@ const pairKey = (po, code) => txt(po) + '|' + txt(code).toUpperCase();
  *    ถ้าเงียบไปเลย PO พวกนั้นจะหายจากจอโดยไม่มีใครรู้ว่าตกหล่น
  *
  * คืน [{ po, pn, code, recv, sentBack, bom_qty, over, order, why }] เรียงตาม PO แล้วรหัส
+ *
+ * withVoided = เก็บคู่ที่รับเข้าถูกยกเลิกหมดทุกใบด้วย (รับเข้า 0 · เกินติดลบ) — ให้ตัวจับ "ยอดเกินลดลง" (overDrops)
+ *   เห็นเรื่องที่ยกเลิกรับเข้าจนไม่เหลือ ไม่งั้นคู่นั้นหายจากผลไปเลยแล้วถูกอ่านว่า "คิดไม่ได้" (เจ้าของสั่ง 8 ธ.ค. 2026)
+ *   คู่พวกนี้ที่คิดไม่ได้ (why) ไม่คืนออกมา — ไม่มีของเหลือให้ตามแล้ว การ์ด "คำนวณไม่ได้" ไม่ต้องขึ้น
  */
-export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } = {}) {
+export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN, withVoided = false } = {}) {
   if (!txt(entity)) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
   if (typeof headerOf !== 'function') throw new Error('ต้องส่ง headerOf เข้ามา');
   if (typeof usageOf !== 'function') throw new Error('ต้องส่ง usageOf เข้ามา');
@@ -587,8 +591,12 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
   /* เดินสมุดรอบเดียวแล้วเก็บเป็น Map — ถ้าเรียก movedOfDoc ทีละใบ
    * จะเดินสมุดทั้งเล่มซ้ำทุก PO และหน้านี้คิดใหม่ทุกครั้งที่จอรีเฟรช
    * เงื่อนไขการนับต้องตรงกับ movedOfDoc ของ balance.js เป๊ะ (มีเทสยืนยันไว้) */
-  const recvOf = new Map(), backOf = new Map();
+  const recvOf = new Map(), backOf = new Map(), live = new Set();
   for (const e of entries || []) {
+    if (withVoided && e && e.entity === entity && e.voided && e.kind === 'receive' && txt(e.doc_ref)) {
+      const k = pairKey(txt(e.doc_ref), e.material_code);
+      if (!recvOf.has(k)) recvOf.set(k, 0);
+    }
     if (!e || e.entity !== entity || e.voided) continue;
     if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
     const po = txt(e.doc_ref);
@@ -596,6 +604,7 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
     const k = pairKey(po, e.material_code);
     const box = e.kind === 'receive' ? recvOf : backOf;
     box.set(k, round5((box.get(k) || 0) + (Number(e.qty) || 0)));
+    if (e.kind === 'receive') live.add(k);
   }
 
   const out = [];
@@ -608,13 +617,14 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN } =
     const row = { po, pn, code, recv: round5(recv), sentBack: round5(sentBack),
                   bom_qty: null, over: null, order, why: '' };
 
-    if (!head || !pn) { row.why = 'ยังไม่รู้ P/N ของใบนี้'; out.push(row); continue; }
-    if (!order)       { row.why = 'ยังไม่รู้จำนวนสั่งของใบนี้'; out.push(row); continue; }
+    const gone = !live.has(k);   // withVoided: รับเข้าถูกยกเลิกหมด — คิดไม่ได้ก็ไม่ต้องขึ้น
+    if (!head || !pn) { row.why = 'ยังไม่รู้ P/N ของใบนี้'; if (!gone) out.push(row); continue; }
+    if (!order)       { row.why = 'ยังไม่รู้จำนวนสั่งของใบนี้'; if (!gone) out.push(row); continue; }
 
-    const usage = usageOf(pn, code, head.since, c => recvOf.has(pairKey(po, c)));
+    const usage = usageOf(pn, code, head.since, c => live.has(pairKey(po, c)));
     if (usage == null || !isFinite(Number(usage))) {
       row.why = 'ไม่มีรหัสนี้ในสูตรของ ' + pn;
-      out.push(row); continue;
+      if (!gone) out.push(row); continue;
     }
 
     row.bom_qty = round5(Number(usage) * order);
@@ -890,7 +900,7 @@ function stopGate(follows, kind) {
     const k = pairKey(po, code), f = stopped.get(k);
     if (!f) return null;
     if (txt(liveAt.get(k) || '') > txt(f.void_at)) return null;
-    return (Number(qty) || 0) <= remainOf(f) + 5e-4 ? f : null;
+    return (Number(qty) || 0) <= stopRemainOf(f) + 5e-4 ? f : null;
   };
 }
 
@@ -1059,9 +1069,10 @@ export function storyLog(follows, entries, { kind, entity, po, code, bom = null 
   for (const f of mine) {
     const mark = stopMarkOf(f), at = txt(f.created_at);
     if (mark !== 'skip') {
-      const back = mine.some(p => p !== f && stopMarkOf(p) && txt(p.void_at) && txt(p.void_at) <= at);
+      // เรื่องที่ปุ่มลดยอดตั้งให้ = ตั้งเรื่องใหม่ ไม่ใช่กลับมาติดตาม แม้จะมีเรื่องที่หยุดไว้ก่อนหน้า
+      const back = txt(f.note) !== DROP_NEW_NOTE && mine.some(p => p !== f && stopMarkOf(p) && txt(p.void_at) && txt(p.void_at) <= at);
       ev.push({ at, act: back ? 'restart' : 'set', qty: round5(Number(f.qty) || 0), d: 0, by: txt(f.created_by),
-                why: '', note: SOURCE_LABEL[txt(f.source)] || '', sid: f.id });
+                why: '', note: txt(f.note) === DROP_NEW_NOTE ? DROP_NEW_NOTE : SOURCE_LABEL[txt(f.source)] || '', sid: f.id });
     }
     if (f.done && txt(f.done_at)) ev.push({ at: txt(f.done_at), act: 'done', qty: round5(Number(f.done_qty) || 0), d: 0,
                                            by: txt(f.done_by), why: '', note: '', sid: f.id });
@@ -1179,13 +1190,14 @@ function stoppedOf(follows, kind, { entity } = {}) {
 export function restartOver(rec, { by = '', date = '', at = '', follows = null } = {}) {
   if (!rec || rec.kind !== 'over' || !stopMarkOf(rec)) throw new Error('ใช้ได้กับเรื่อง over ที่ยกเลิก / ไม่ติดตามไว้เท่านั้น');
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน');
-  if (!(remainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่มียอดค้าง — ตั้งเรื่องใหม่จากการ์ด "ของเกินที่ระบบคำนวณได้"');
+  if (dropToOf(rec) === 0) throw new Error('เรื่องนี้ปิดไปตอนยอดเกินจริงเหลือ 0 — ถ้าตอนนี้เกินขึ้นมาใหม่ จะขึ้นที่ปุ่มกรอง "ต้องตั้งเรื่อง" เอง');
+  if (!(stopRemainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่มียอดค้าง — ตั้งเรื่องใหม่จากการ์ด "ของเกินที่ระบบคำนวณได้"');
   if (follows && openPairFor(follows, 'over', rec.entity, rec.po, rec.code)) {
     throw new Error(`PO ${txt(rec.po)} · ${txt(rec.code)} มีเรื่องคืนเปิดอยู่แล้ว`);
   }
   return makeFollow({
     kind: 'over', entity: rec.entity, source: txt(rec.source) || 'manual',
-    code: rec.code, po: rec.po, part_no: rec.part_no, unit: rec.unit, qty: remainOf(rec),
+    code: rec.code, po: rec.po, part_no: rec.part_no, unit: rec.unit, qty: stopRemainOf(rec),
     order_qty: rec.order_qty, bom_qty: rec.bom_qty, recv_qty: rec.recv_qty,
     note: splitNoteTrace(rec.note).base, by, now: at, date
   });
@@ -2065,14 +2077,13 @@ export function storiesOfVoid(voided, follows, { by = '', at = '' } = {}) {
 }
 
 /**
- * คำเตือนก่อนคืนแบบกดทีเดียว — ข้อเดียวกับที่กล่องคืนของเดิมโชว์ · คืน '' ถ้าไม่ต้องเตือน
- * ⚠️ เตือนได้ ห้ามบล็อก (INVARIANTS A4) · "ไม่มีคำเตือน" ต้องไม่แปลว่า "ตรวจแล้ว" — เทียบไม่ได้ก็ต้องบอก
+ * คำเตือนในกล่องคืนของ · คืน '' ถ้าไม่ต้องเตือน
+ * ⚠️ ข้อพวกนี้เตือนได้ ห้ามบล็อก (INVARIANTS A4) · "ไม่มีคำเตือน" ต้องไม่แปลว่า "ตรวจแล้ว" — เทียบไม่ได้ก็ต้องบอก
+ *    คืนเกินยอดที่เกินจริง ไม่อยู่ที่นี่แล้ว — บล็อกที่ returnOverProblem (เจ้าของสั่ง 8 ธ.ค. 2026)
  * after = ยอดคงคลังหลังคืน · short = shortOfPo(...) · shortWhy = shortWhyOf(...) (ว่าง = เทียบได้)
  */
-export function returnOverWarn({ after = 0, short = [], shortWhy = '', qty = 0, over = null } = {}) {
+export function returnOverWarn({ after = 0, short = [], shortWhy = '' } = {}) {
   const out = [];
-  const ex = overExceedWarn(qty, over);
-  if (ex) out.push(ex);
   if (Number(after) < 0) out.push(`ยอดคงคลังจะติดลบเป็น ${round5(Number(after))} — ตรวจก่อนว่ายอดรับเข้าครบหรือยัง`);
   if ((short || []).length) {
     out.push(`PO ใบนี้ยังรับมาไม่ครบตามสูตรอีก ${short.length} รหัส (`
@@ -2090,16 +2101,125 @@ function overTxt(o) {
   return n < 0 ? `${n} (คืนไปเกินแล้ว ${round5(-n)})` : String(n);
 }
 
-/** จะคืนมากกว่ายอดเกินที่ระบบคิดได้ตอนนี้ — เตือนได้ ไม่บล็อก (A4) · เจ้าของเคาะ 5 พ.ย. 2026 (ข้อสังเกตผู้ตรวจ #148)
- *  เกิดได้เมื่อยอดเกินจริงลดลงหลังตั้งเรื่อง/หยุดไว้ โดยไม่มีใครคืน เช่น ยกเลิกรับเข้าที่คีย์ผิด · นำเข้า PO/BOM ใหม่
- *  แล้วกด "กลับมาติดตาม" → เรื่องใหม่ได้ยอดค้างเดิม → กด "คืนแล้ว" = ตัดสต็อกเกินของจริง
- *  over = null (ระบบคิดไม่ได้) = ไม่พูด · ข้อ "เทียบไม่ได้" ของ returnOverWarn บอกอยู่แล้ว */
-export function overExceedWarn(qty, over) {
+/* ══════════ over: ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) ══════════
+ * พนักงานตั้งเรื่อง over แล้วไปยกเลิกรับเข้า (คีย์ซ้ำ · คีย์ผิด PO) → ของเกินจริงน้อยกว่ายอดที่ค้างในเรื่อง
+ * เดิมจอไม่บอก (เรื่องที่เปิดอยู่ซ่อนแถวคำนวณของคู่นั้น) และกล่องคืนแค่เตือน → คืนตามยอดเรื่อง = ตัดสต็อกเกินของจริง
+ * เจ้าของเลือก 4 ข้อ: โชว์ยอดที่เกินจริงข้างยอดค้าง + ป้าย · ปุ่มลดยอด / ปิดเรื่อง · ปุ่มกรอง · บล็อกคืนเกินยอดที่เกินจริง
+ *
+ * ลดยอด = ยกเลิกเรื่องเดิม (ไม่ลบ B1 · ระบบเขียนเหตุผลให้) แล้วตั้งเรื่องใหม่ด้วยยอดที่เกินจริง — ประวัติอยู่ครบในไทม์ไลน์ ?
+ * ⚠️ เหตุผลขึ้นต้นด้วย DROP_WHY + "จาก X เหลือ N" ตายตัว — stopGate / restartOver อ่าน N เป็นเพดานแทนยอดค้าง X
+ *    ไม่งั้นเรื่องที่ปิดตอนเกินจริง 0 จะกันการ์ด "ต้องตั้งเรื่อง" ไว้จนเกินถึง X (ของเกินก้อนใหม่หายเงียบ)
+ *    และ "กลับมาติดตาม" จะได้ยอดเก่า X กลับมา · ไม่ต้องเพิ่มช่องในชีต (ไม่แตะ Apps Script)
+ */
+export const DROP_WHY = 'ยอดเกินลดลงจาก';
+export const DROP_NEW_NOTE = 'ตั้งใหม่ตามยอดจริง';
+const DROP_RE = /^ยอดเกินลดลงจาก (-?[\d.]+) เหลือ ([\d.]+)/;
+/** ยอดเกินจริงตอนกดลดยอด (N) ของเรื่องที่ปิดด้วยปุ่มลดยอด · null = ไม่ใช่เรื่องแบบนั้น */
+export function dropToOf(f) {
+  if (stopMarkOf(f) !== 'cancel') return null;
+  const m = DROP_RE.exec(stopWhy(f));
+  return m ? round5(Number(m[2])) : null;
+}
+/** เพดาน "ไม่ขึ้นอีก" / ยอดกลับมาติดตาม ของเรื่องที่หยุดไว้ — ลดยอดแล้ว = N · ที่เหลือ = ยอดค้างตอนกด */
+function stopRemainOf(f) {
+  const to = dropToOf(f);
+  return to == null ? remainOf(f) : to;
+}
+
+/**
+ * เรื่อง over ที่ยอดเกินจริงตอนนี้น้อยกว่ายอดที่ยังค้าง — คืน Map(id → { remain, real, to })
+ * calcOf(po, code) = แถว overAll (withVoided) ของคู่นั้น · null / why = คิดไม่ได้ ไม่จับ
+ *   real = รับเข้า − คืนไปแล้ว − ตาม BOM (ติดลบได้) · to = ยอดที่ควรค้าง (ไม่ต่ำกว่า 0)
+ * ⚠️ คู่ที่มีเรื่องเปิดซ้อนกันหลายเรื่องไม่จับ — แบ่งยอดเกินให้เรื่องไหนไม่ได้ · การ์ด "เรื่องซ้ำที่ค้างอยู่" จัดการก่อน
+ * ⚠️ ยอดเกิน "เพิ่มขึ้น" หลังตั้งเรื่องไม่อยู่ในนี้ (เจ้าของยังไม่ได้สั่ง)
+ */
+export function overDrops(follows, calcOf, { entity } = {}) {
+  const out = new Map();
+  if (!txt(entity) || typeof calcOf !== 'function') return out;
+  const open = (follows || []).filter(f => f && f.kind === 'over' && f.entity === entity && !f.voided
+                                           && ['open', 'partial'].includes(statusOf(f)));
+  const n = new Map();
+  for (const f of open) { const k = pairKey(f.po, f.code); n.set(k, (n.get(k) || 0) + 1); }
+  for (const f of open) {
+    if (n.get(pairKey(f.po, f.code)) > 1) continue;
+    const c = calcOf(f.po, f.code);
+    if (!c || c.why || c.over == null || !isFinite(Number(c.over))) continue;
+    const remain = remainOf(f), real = round5(Number(c.over));
+    if (real > remain - 5e-4) continue;
+    out.set(f.id, { remain, real, to: Math.max(0, real) });
+  }
+  return out;
+}
+
+/**
+ * เหตุที่ยอดเกินลดลง — รับเข้า / ยกเลิกรับเข้า / ส่งคืนที่ไม่ใช่ของเรื่องนี้ หลังตั้งเรื่อง + ยอดตาม BOM ที่เปลี่ยน
+ * คืน [{ at, act: 'recv' | 'void-recv' | 'back' | 'bom', qty, by, why, from }] เรียงตามเวลาที่คีย์จริง (created_at)
+ * calc = แถว overAll ตอนนี้ (ใช้เทียบ BOM กับที่แช่ไว้ตอนตั้งเรื่อง)
+ */
+export function overDropCauses(row, entries, calc = null) {
+  if (!row) return [];
+  const k = pairKey(row.po, row.code), at = txt(row.created_at), out = [];
+  const own = new Set(idsOf(row.return_entry_id));
+  for (const e of entries || []) {
+    if (!e || e.entity !== row.entity || pairKey(e.doc_ref, e.material_code) !== k) continue;
+    if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
+    const q = round5(Number(e.qty) || 0), made = txt(e.created_at) || txt(e.at);
+    if (e.kind === 'sendback') {
+      if (!e.voided && !own.has(e.id) && made > at) out.push({ at: made, act: 'back', qty: q, by: txt(e.person), why: '' });
+      continue;
+    }
+    if (made > at) out.push({ at: made, act: 'recv', qty: q, by: txt(e.person), why: '' });
+    if (e.voided && txt(e.void_at) > at) out.push({ at: txt(e.void_at), act: 'void-recv', qty: q, by: txt(e.void_by), why: txt(e.void_reason) });
+  }
+  out.sort((a, b) => a.at.localeCompare(b.at));
+  const was = row.bom_qty == null || row.bom_qty === '' ? null : Number(row.bom_qty);
+  if (calc && calc.bom_qty != null && was != null && isFinite(was) && Math.abs(round5(was) - round5(Number(calc.bom_qty))) >= 5e-4) {
+    out.push({ at: '', act: 'bom', qty: round5(Number(calc.bom_qty)), by: '', why: '', from: round5(was) });
+  }
+  return out;
+}
+const CAUSE_TXT = { recv: 'รับเข้า', 'void-recv': 'ยกเลิกรับเข้า', back: 'ส่งคืน' };
+function causeLine(c) {
+  if (c.act === 'bom') return `ยอดตาม BOM ${c.from} → ${c.qty}`;
+  return `${CAUSE_TXT[c.act]} ${c.qty}` + (c.why ? ` (${c.why})` : '');
+}
+
+/**
+ * ลดยอดเรื่องให้เท่ายอดที่เกินจริง — คืน { old, fresh } ให้ผู้เรียกบันทึก old ก่อน แล้วค่อย fresh
+ *   old   = เรื่องเดิมยกเลิก (ปุ่มกรอง "ยกเลิกแล้ว") เหตุผล "ยอดเกินลดลงจาก X เหลือ N · เหตุ…"
+ *   fresh = เรื่องใหม่ยอด N (null เมื่อ N = 0 = ปิดเรื่อง ไม่เกินแล้ว)
+ * ⚠️ บันทึก fresh ไม่สำเร็จ กู้ได้ด้วย "กลับมาติดตาม" ที่เรื่องเดิม — ได้ยอด N (stopRemainOf) ไม่ใช่ X
+ */
+export function overDropFix(row, calc, entries, { by = '', at = '', date = '', follows = null } = {}) {
+  if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอด');
+  if (!row || row.kind !== 'over') throw new Error('ใช้ได้กับเรื่อง over เท่านั้น');
+  const d = overDrops(follows || [row], () => calc, { entity: row.entity }).get(row.id);
+  if (!d) throw new Error('ยอดเกินจริงไม่ได้น้อยกว่ายอดที่ค้างแล้ว — ไม่ต้องแก้');
+  const causes = overDropCauses(row, entries, calc).map(causeLine);
+  const why = `${DROP_WHY} ${d.remain} เหลือ ${d.to}` + (causes.length ? ' · ' + causes.slice(0, 3).join(' · ') + (causes.length > 3 ? ' …' : '') : '');
+  const old = cancelOver(row, { by, why });
+  /* ⚠️ เรื่องใหม่ต้องตั้ง "หลัง" เวลายกเลิกเรื่องเดิมจริง ๆ — ตั้งมิลลิวินาทีเดียวกันแล้ว stoppedOf / stopGate ไม่นับว่ามีเรื่องใหม่
+   *    เรื่องเดิมจะค้างในปุ่มกรอง "ยกเลิกแล้ว" คู่กับเรื่องใหม่ที่รอคืน (เจอตอนกดทดสอบ 8 ธ.ค. 2026) */
+  const later = new Date(Date.parse(old.void_at) + 1).toISOString();
+  const fresh = d.to > 0 ? makeFollow({
+    kind: 'over', entity: row.entity, source: txt(row.source) || 'auto',
+    code: row.code, po: row.po, part_no: row.part_no, unit: row.unit, qty: d.to,
+    order_qty: calc.order != null ? calc.order : row.order_qty, bom_qty: calc.bom_qty, recv_qty: calc.recv,
+    note: DROP_NEW_NOTE, by, now: txt(at) > old.void_at ? txt(at) : later, date
+  }) : null;
+  return { old, fresh, drop: d };
+}
+
+/**
+ * คืนเกินยอดที่เกินจริงตอนนี้ = บันทึกไม่ได้ (เจ้าของสั่ง 8 ธ.ค. 2026 — เดิมเตือนเฉย ๆ ตามที่เคาะไว้ 5 พ.ย.)
+ * ใช้ทั้ง 3 แบบของกล่องคืนของ (คืน Delta · ทดแทน short · PC return) — ทุกแบบกินยอดเกินของ PO นี้
+ * over = ยอดเกินจริงตอนนี้ (overAll) · null = ระบบคิดไม่ได้ ไม่บล็อก · คืน '' = ผ่าน
+ */
+export function returnOverProblem(qty, over) {
   if (over == null || over === '' || !isFinite(Number(over))) return '';
-  const q = round5(Number(qty) || 0);
-  if (q - round5(Number(over)) < 5e-4) return '';
-  return `จะคืน ${q} แต่ระบบคิดได้ว่าเกินจริงแค่ ${overTxt(over)} — `
-    + 'ตรวจรายการรับเข้า / PO / BOM ก่อนว่าไม่ได้คืนเกินของจริง';
+  const q = round5(Number(qty) || 0), cap = Math.max(0, round5(Number(over)));
+  if (q - cap < 5e-4) return '';
+  return cap > 0 ? `คืนได้ไม่เกิน ${cap} — ยอดที่เกินจริงตอนนี้` : 'ตอนนี้ไม่มียอดเกินจริงแล้ว — คืนไม่ได้';
 }
 
 /* ══════════ ซื้อแมททดแทนของเสีย (Mat Follow up 7/8) ══════════

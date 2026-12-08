@@ -45,6 +45,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
+         overDrops, overDropCauses, overDropFix, returnOverProblem, DROP_NEW_NOTE, dropToOf,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
          startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimReturn, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
@@ -3173,7 +3174,8 @@ createApp({
       if (!entity.value) return [];
       try {
         // -Infinity = เก็บแถวที่เกินติดลบด้วย (คืนไปเกินแล้ว) ให้คำเตือนเห็น · การ์ดทุกใบกรองของตัวเองอีกชั้น
-        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity });
+        // withVoided = คู่ที่ยกเลิกรับเข้าหมดก็มีแถว (เกินติดลบ) ให้ตัวจับยอดเกินลดลง (overDrops) เห็น
+        return overAll(entries.value, entity.value, { headerOf: poIdx.value, usageOf: bomUsageOf, min: -Infinity, withVoided: true });
       } catch (err) { console.error(err); return []; }
     });
     /** ยอดเกินที่ระบบคิดได้ตอนนี้ต่อ PO + รหัส · null = คิดไม่ได้ · ใช้เตือนตอนคืน / ยกเลิกเรื่อง */
@@ -3193,6 +3195,35 @@ createApp({
       for (const r of foCalc0.value) m.set(r.po + '|' + String(r.code).toUpperCase(), r);
       return m;
     });
+    /* ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) — ตรรกะ overDrops / overDropFix (follow.js) · ที่นี่ต่อสาย
+     * foDrops = id เรื่อง → { remain, real, to } · ปุ่มกรอง foDropOnly · หน้าต่างยืนยัน dfx (back = เปิดจากกล่องคืนของ → กลับไปกล่องคืนของเรื่องใหม่) */
+    const foCalcRowOf = (po, code) => foCalcRows.value.get(po + '|' + String(code).toUpperCase()) || null;
+    const foDrops = computed(() => overDrops(shorts.value, foCalcRowOf, { entity: entity.value }));
+    const foDropOnly = ref(false);
+    const foRealOf = s => { const c = foCalcRowOf(s.po, s.code); return c && !c.why && c.over != null ? c.over : null; };
+    const dfx = reactive({ open: false, s: null, back: false, busy: false });
+    const dfxDrop = computed(() => (dfx.open && dfx.s ? foDrops.value.get(dfx.s.id) || null : null));
+    const dfxCauses = computed(() => (dfx.open && dfx.s ? overDropCauses(dfx.s, entries.value, foCalcRowOf(dfx.s.po, dfx.s.code)) : []));
+    function dfxOpen(s, back = false) {
+      if (!fsBy.value) { flash('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอด', true); return; }
+      Object.assign(dfx, { open: true, s, back, busy: false });
+    }
+    async function dfxSave() {
+      const s = dfx.s;
+      if (!s || dfx.busy) return;
+      dfx.busy = true;
+      try {
+        const { old, fresh, drop } = overDropFix(plain(s), foCalcRowOf(s.po, s.code), entries.value,
+          { by: fsBy.value, date: todayLocal(), follows: shorts.value });
+        await fsPut(old);   // เดิมก่อน — ใหม่บันทึกไม่สำเร็จ กู้ได้ด้วย "กลับมาติดตาม" (ได้ยอดใหม่ ไม่ใช่ยอดเก่า)
+        if (fresh) await fsPut(fresh);
+        dfx.open = false;
+        flash(fresh ? `ลดยอดเรื่อง ${s.po} · ${s.code} จาก ${mrpNum(drop.remain)} เหลือ ${mrpNum(drop.to)} แล้ว`
+                    : `ปิดเรื่อง ${s.po} · ${s.code} แล้ว — ไม่มียอดเกินจริงเหลือ · ดูได้ที่ปุ่มกรอง "ยกเลิกแล้ว"`);
+        if (dfx.back) { if (fresh) openReturn(fresh); else rt.row = null; }
+      } catch (err) { flash(err.message, true); }
+      finally { dfx.busy = false; }
+    }
     const overSetEv = overSetEvidence;   // หลักฐานของยอดที่ตั้งเรื่อง (ปุ่มกรอง รอคืน) — ตรรกะอยู่ที่ follow.js
     const foStopEv = s => overStopEvidence(s, foCalcRows.value.get(s.po + '|' + String(s.code).toUpperCase()) || null);
     /* ปุ่ม ? ในปุ่มกรอง ยกเลิกแล้ว / ไม่ติดตามแล้ว ของ short และ over — ไทม์ไลน์ทั้งเรื่องเป็นหลักฐานว่าทำไมหยุด (เจ้าของขอ 8 ธ.ค. 2026)
@@ -3249,7 +3280,8 @@ createApp({
     const foAll = computed(() => doneFirst(foShowDone.value, listFollow(shorts.value, {
       kind: 'over', entity: entity.value, q: foSearch.value, showDone: foShowDone.value, headerOf: poIdx.value
     }).filter(r => (r.st === 'done') === foShowDone.value)));
-    const foRows = computed(() => foAll.value.slice(0, SHOW_MAX));
+    const foRows = computed(() => (foDropOnly.value && foSeg.value === 'open'
+      ? foAll.value.filter(r => foDrops.value.has(r.s.id)) : foAll.value).slice(0, SHOW_MAX));
 
     async function foStart(row) {
       try {
@@ -3278,7 +3310,9 @@ createApp({
                           reason: 'over', note: '', pick: {}, busy: false });
     function openReturn(row) {
       // วันที่แก้ได้ — ของที่คืนไปเมื่อวานต้องคีย์ย้อนได้ · ผู้คืนจำชื่อล่าสุดจากช่อง "ผู้บันทึก"
-      Object.assign(rt, { row, mode: 1, person: fsBy.value || '', date: todayLocal(), qty: remainOf(row),
+      // ยอดเกินลดลง = ตั้งยอดคืนเท่ายอดที่เกินจริง ไม่ใช่ยอดค้าง (คืนเกินบันทึกไม่ได้ — returnOverProblem)
+      const d = foDrops.value.get(row.id);
+      Object.assign(rt, { row, mode: 1, person: fsBy.value || '', date: todayLocal(), qty: d ? d.to : remainOf(row),
                           reason: 'over', note: '', pick: {}, busy: false });
     }
     // เหตุผลของแบบ 1 — ไม่มี "ยกไป PO ถัดไป" เพราะคือแบบ 2 / 3 แล้ว
@@ -3382,8 +3416,10 @@ createApp({
         if (big) return `PO ${big.po} ใส่ได้ไม่เกินยอด short ที่ยังค้าง (${mrpNum(remainOf(big))})`;
       }
       if (rtQty.value > rtRemain.value) return `รวม ${mrpNum(rtQty.value)} เกินยอดที่ยังค้าง (${mrpNum(rtRemain.value)})`;
-      return '';
+      // คืนเกินยอดที่เกินจริงตอนนี้ = บันทึกไม่ได้ ทุกแบบ (เจ้าของสั่ง 8 ธ.ค. 2026 · กฎที่ returnOverProblem)
+      return returnOverProblem(rtQty.value, foRealOf(rt.row));
     });
+    const rtDrop = computed(() => (rt.row ? foDrops.value.get(rt.row.id) || null : null));
     const rtReady = computed(() => !!(rt.row && !rt.busy && rtQty.value > 0 && rt.person.trim() && !rtProblem.value));
     /** หลักฐานที่ควรดูก่อนกด — เตือนเฉย ๆ ไม่บล็อก: คืนมากกว่ายอดเกินที่ระบบคิดได้ · ใบนี้ยังรับไม่ครบตามสูตร
      * ⚠️ "ไม่มีคำเตือน" ต้องไม่ถูกอ่านว่า "ตรวจแล้วไม่มีปัญหา" — เทียบไม่ได้ก็ต้องบอก
@@ -3398,8 +3434,7 @@ createApp({
       const short = shortOfPo(entries.value, entity.value, o.po, opt);
       // แบบ 1 ของออกจากคลังจริง → เตือนเมื่อคงคลังจะติดลบ (เตือนเฉย ๆ ไม่บล็อก · เจ้าของสั่ง 27 พ.ย.) · แบบ 2 คงคลังไม่ขยับ
       const after = rt.mode === 1 ? round5(rtBook.value - rtQty.value) : 0;
-      return returnOverWarn({ after, short, qty: rtQty.value, over: foCalcOf(o.po, o.code),
-                              shortWhy: short.length ? '' : shortWhyOf(o.po, opt) });
+      return returnOverWarn({ after, short, shortWhy: short.length ? '' : shortWhyOf(o.po, opt) });
     });
     async function saveReturnPop() {
       if (!rtReady.value || futureBlocked(rt.date)) return;
@@ -4820,6 +4855,7 @@ createApp({
       fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
       FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
+      foDrops, foDropOnly, foRealOf, foCalcRowOf, dfx, dfxDrop, dfxCauses, dfxOpen, dfxSave, rtDrop, DROP_NEW_NOTE, dropToOf,
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
