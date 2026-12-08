@@ -9,7 +9,7 @@
  * ถ้าไม่รวม จะเห็นแค่บรรทัดสุดท้ายแล้วยอดขาดไปเงียบ ๆ โดยไม่มีอะไรฟ้อง
  */
 import fs from 'node:fs';
-import { parsePoFile, pcReturnOfNote, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitNameInfo, kitContentKind, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, importPlan,
+import { toggleLineArrived, parsePoFile, pcReturnOfNote, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitNameInfo, kitContentKind, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, importPlan,
          parseThaiDate, excelDate, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos } from '../v2/master/po-kit.js';
 import { atFrom } from '../v2/core/localtime.js';
@@ -325,9 +325,10 @@ ok('สองหน้ากางสูตรผ่านตัวกรอง�
 ok('ยอดตามสูตรมาจากตัวเดียวกันทั้งสองหน้า ไม่คำนวณเองในหน้า',
    bodyOf('fillInLine').includes('reqmtOf(') && bodyOf('fillOutLine').includes('reqmtOf(')
    && !/Math\.round\([^)]*usage/.test(bodyOf('expandBom') + bodyOf('expandOut')));
+// หน้ารับเข้าไม่มีช่องพิมพ์รหัสแล้ว (เจ้าของสั่งซ่อนทางคีย์เอง 7 ธ.ค. 2026) — เหลือเช็กฝั่งจ่ายออก
 ok('แถวที่เติมเพราะเคยรับเข้ากับ PO นี้ และแถวที่พนักงานคีย์รหัสเอง ก็ได้ยอดตามสูตร',
    bodyOf('markReceived').includes('fillInLine(') && bodyOf('addReceivedToOut').includes('fillOutLine(')
-   && /@change="fillInLine\(l\)"/.test(htmlSrc) && /@change="fillOutLine\(l\)"/.test(htmlSrc)
+   && /@change="fillOutLine\(l\)"/.test(htmlSrc)
    && bodyOf('choosePick').includes('fillInLine('));
 ok('P/N ที่ไม่มีสูตร ยอดตามสูตรของบรรทัดที่ค้างบนจอต้องหายตาม ไม่ค้างเลขของ P/N ก่อนหน้า',
    /for \(const l of inLines\.value\) l\.reqmt = reqmtOf\(/.test(bodyOf('expandBom'))
@@ -1017,6 +1018,32 @@ console.log('\n=== เก็บ Kit List จากการรับเข้า
   ok('จอ: สองหน้ากาง Kit List แบบรวมหลายไฟล์ · หน้ารับเข้าใช้ kitPrefill',
      /kitLinesOfPo\(kits\.value, inH\.po\)/.test(bodyOf('expandBom')) && /kitLinesOfPo\(kits\.value, outH\.po\)/.test(bodyOf('expandOut'))
      && /l\.qty = kitPrefill\(k, recv\)/.test(bodyOf('expandBom')) && !/l\.qty = k\.issue/.test(bodyOf('expandBom')));
+}
+
+// ── ซ่อนทางคีย์ยอดรับเข้าเอง (เจ้าของสั่ง 7 ธ.ค. 2026: "ไม่ให้มีอะไรที่คีย์ด้วยมือได้เลย") ──
+{
+  const ln = (o) => ({ po: 'P1', issued: 5, qty: 5, ...o });
+  const a = ln(); toggleLineArrived(a);
+  const b = ln({ qty: null }); toggleLineArrived(b);
+  const c = ln({ issued: null, qty: null });
+  ok('toggleLineArrived: มาแล้ว → ว่าง (ไม่ใช่ศูนย์) · ยังไม่มา → ยอดตามไฟล์ · ไฟล์ไม่บอกยอด สลับไม่ได้',
+     a.qty === null && b.qty === 5 && toggleLineArrived(c) === false && c.qty === null && toggleLineArrived(null) === false);
+  const sect = (tab) => { const i = htmlSrc.indexOf(`<template v-else-if="tab==='${tab}'">`);
+                          return htmlSrc.slice(i, htmlSrc.indexOf('<template v-else-if', i + 10)); };
+  const inT = sect('in'), wkT = sect('wk');
+  const inRows = inT.slice(inT.indexOf('<tr v-for="(l,i) in inLines"'), inT.indexOf('</tr>', inT.indexOf('<tr v-for="(l,i) in inLines"')));
+  const wkRows = wkT.slice(wkT.indexOf('<tr v-for="(l,i) in wkLines"'), wkT.indexOf('</tr>', wkT.indexOf('<tr v-for="(l,i) in wkLines"')));
+  ok('หน้ารับเข้า: ไม่มีปุ่มเปิดทางคีย์เอง (inManual = true) · ไม่มีคำบอกให้ไปกด "คีย์เอง"',
+     inT.length > 100 && !/inManual = true/.test(inT) && !inT.includes('"คีย์เอง (ไฟล์ยังไม่มา)"')
+     && !/คีย์เอง \(ไฟล์ยังไม่มา\)/.test(appSrc.slice(appSrc.indexOf('async function saveIn'), appSrc.indexOf('async function saveIn') + 1500)));
+  ok('หน้ารับเข้า: แถวไม่มีช่องพิมพ์รหัส / ยอด — รับจริงเป็นปุ่มสลับ toggleLineArrived',
+     inRows.length > 100 && !/v-model(\.\w+)*="l\.(code|qty)"/.test(inRows) && inRows.includes('@click="toggleLineArrived(l)"'));
+  ok('รับเข้ารวมรายรอบ: ไม่มีปุ่มเพิ่มบรรทัด · แถวไม่มีช่องพิมพ์รหัส PO P/N ยอด · Total ในไฟล์ไม่ใช่ช่องพิมพ์',
+     wkT.length > 100 && !/wkAdd\(/.test(wkT) && wkRows.length > 100
+     && !/v-model(\.\w+)*="l\.(code|po|pn|orderQty|req|s41|qty)"/.test(wkRows) && !/v-model="wkTotals/.test(wkT));
+  const sw = appSrc.slice(appSrc.indexOf('async function saveWeekly'), appSrc.indexOf('async function saveWeekly') + 1200);
+  ok('saveWeekly: ข้อความไม่บอกให้ไปกรอก (ช่องในแถวแก้ไม่ได้แล้ว · ผู้ตรวจ #239 ข้อ 1)',
+     sw.length > 500 && !/กรอก/.test(sw.slice(0, sw.indexOf('INVARIANTS A4'))));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
