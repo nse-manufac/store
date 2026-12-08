@@ -273,6 +273,10 @@ textarea{font:inherit}
 .slog td,.slog td.mono{font-size:18px;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 .slog-story td{background:var(--soft)}
 .slog-stop td{background:#fff3cd}
+.slog-cause td{background:var(--badbg)}
+.slog-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:16px}
+.slog-key i{display:inline-block;width:22px;height:16px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+.slog-key i.slog-story{background:var(--soft)} .slog-key i.slog-cause{background:var(--badbg)} .slog-key i.slog-stop{background:#fff3cd}
 .slog-why{color:var(--ink);font-size:17px} .slog-note{color:var(--muted);font-size:17px}
 .notice-body{max-height:55vh;overflow:auto;padding:4px 12px 8px 2px;line-height:1.6}
 .notice-body h3{margin:14px 0 4px;font-size:15px} .notice-body p{margin:2px 0 6px}
@@ -4089,20 +4093,23 @@ textarea{font:inherit}
       <div class="modal" v-if="slog.open && slog.s" @click.self="slog.open=false">
         <div class="modal-box slog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-labelledby="slogTitle" data-slog-box>
           <h2 id="slogTitle">เกิดอะไรขึ้นกับเรื่องนี้</h2>
-          <div class="slog-head">PO <b class="mono">{{ slog.s.po }}</b> · <b class="mono">{{ slog.s.code }}</b> {{ mrpName(slog.s.code) }}
-            <div>ยอดตาม BOM <b class="mono">{{ slogBom == null ? '—' : mrpNum(slogBom) }}</b> {{ slog.s.unit }}</div></div>
+          <div class="slog-head">PO <b class="mono">{{ slog.s.po }}</b> · <b class="mono">{{ slog.s.code }}</b> {{ mrpName(slog.s.code) }} · หน่วย {{ slog.s.unit || '—' }}</div>
           <div class="slog-scroll"><table>
             <thead><tr><th>วันที่ · เวลา</th><th>เกิดอะไรขึ้น</th><th class="r">จำนวน</th><th>ใครทำ</th>
-              <th class="r">ยอดรับเข้ารวม</th><th class="r">{{ slog.kind === 'over' ? 'ยอดที่เกิน' : 'ยอดที่ขาด' }}</th></tr></thead>
-            <tbody><tr v-for="(r, i) in slogRows" :key="i" :class="{ 'slog-story': r.sid, 'slog-stop': r.sid === slog.s.id && (r.act === 'cancel' || r.act === 'skip') }">
+              <th class="r">ยอดรับเข้ารวม</th><th class="r">ยอดตาม BOM</th><th class="r" style="white-space:nowrap">เกิน / ขาด</th></tr></thead>
+            <!-- ยอดตาม BOM ทุกแถว ให้เทียบรับเข้ารวมได้ทีละบรรทัด (เจ้าของสั่ง 8 ธ.ค. 2026) · สีพื้น: ฟ้า = เรื่อง · แดง = ยกเลิกรับเข้า / ส่งคืน · เหลือง = หยุดเรื่อง -->
+            <tbody><tr v-for="(r, i) in slogRows" :key="i" :class="SLOG_ROW(r)">
               <td class="mono" style="white-space:nowrap">{{ localDateTime(r.at) }}</td>
               <td><b>{{ SLOG_ACT[r.act] }}</b><div v-if="r.why" class="slog-why">เหตุผล: {{ r.why }}</div><div v-else-if="r.note" class="slog-note">{{ r.note }}</div></td>
               <td class="mono r" style="white-space:nowrap">{{ SLOG_SIGN[r.act] || '' }}{{ mrpNum(r.qty) }}</td>
               <td>{{ r.by || '—' }}</td>
               <td class="mono r">{{ mrpNum(r.net) }}</td>
-              <td class="mono r"><b>{{ r.left == null ? '—' : mrpNum(r.left) }}</b></td></tr>
-            <tr v-if="!slogRows.length"><td colspan="6" class="empty">ไม่มีรายการ</td></tr></tbody>
+              <td class="mono r">{{ r.bom == null ? '—' : mrpNum(r.bom) }}</td>
+              <td class="mono r" style="white-space:nowrap"><span v-if="r.diff == null">—</span><template v-else-if="r.diff > 0">เกิน <b>{{ mrpNum(r.diff) }}</b></template>
+                <span v-else-if="r.diff < 0" style="color:var(--bad)">ขาด <b>{{ mrpNum(-r.diff) }}</b></span><template v-else>พอดี <b>0</b></template></td></tr>
+            <tr v-if="!slogRows.length"><td colspan="7" class="empty">ไม่มีรายการ</td></tr></tbody>
           </table></div>
+          <div class="slog-key"><span><i class="slog-story"></i>เรื่องคืนของ / ตามของ</span><span><i class="slog-cause"></i>ยกเลิกรับเข้า / ส่งคืน</span><span><i class="slog-stop"></i>ยกเลิกเรื่อง / ไม่ติดตาม</span></div>
           <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn primary" @click="slog.open=false">ปิด</button></div>
         </div>
       </div>

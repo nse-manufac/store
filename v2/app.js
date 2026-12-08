@@ -3211,6 +3211,9 @@ createApp({
     const SLOG_ACT = { recv: 'รับเข้า', 'void-recv': 'ยกเลิกรับเข้า', back: 'ส่งคืน', 'void-back': 'ยกเลิกส่งคืน',
       set: 'ตั้งเรื่อง', restart: 'กลับมาติดตาม', done: 'ปิดเรื่อง', cancel: 'ยกเลิกเรื่อง', skip: 'ไม่ติดตาม', void: 'ยกเลิก' };
     const SLOG_SIGN = { recv: '+', 'void-recv': '−', back: '−', 'void-back': '+' };
+    // สีพื้นแถว: หยุดเรื่อง = เหลือง (ทุกเรื่องของคู่นี้ ไม่ใช่แค่เรื่องที่เปิดดู) · เรื่องอื่น ๆ = ฟ้า · ยกเลิกรับเข้า / ยกเลิกส่งคืน = แดง
+    const SLOG_ROW = r => (r.act === 'cancel' || r.act === 'skip' ? 'slog-stop' : r.sid ? 'slog-story'
+      : r.act === 'void-recv' || r.act === 'void-back' ? 'slog-cause' : '');
     // = overAll เพดานเดิม (OVER_MIN): แถวที่คิดไม่ได้ขึ้นเสมอ · ที่คิดได้ขึ้นเมื่อเกินถึงเพดาน
     const foCalc = computed(() => foCalc0.value.filter(r => r.why || r.over >= OVER_MIN));
     /** ที่ยังไม่มีใครตั้งเรื่อง — ตัดคู่ที่ตั้งไว้แล้วออก ไม่งั้นขึ้นซ้ำสองการ์ด */
@@ -4816,7 +4819,7 @@ createApp({
       fsAssign, fsClose, fsDate, fsReopen,
       fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
-      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN,
+      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,

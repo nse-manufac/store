@@ -1035,11 +1035,13 @@ export const SOURCE_LABEL = { file: 'จากไฟล์ PO', delta: 'จา�
  * ⚠️ "ไม่ติดตาม" ตั้งเรื่องแล้วยกเลิกทันทีในก้าวเดียว (skipOver / skipShort) — ไม่ลงแถวตั้งเรื่องให้ซ้ำ
  *
  * bom = ยอดตามสูตรของคู่นี้ตอนนี้ (null = ไม่รู้)
- * คืน [{ at, act, qty, by, why, note, sid, net, left }]
+ * คืน [{ at, act, qty, by, why, note, sid, net, bom, diff }]
  *   act: 'recv' 'void-recv' 'back' 'void-back' | 'set' 'restart' 'done' 'cancel' 'skip' 'void'
  *   qty บวกเสมอ (act บอกทิศ) · แถวเรื่องใช้ยอดของเรื่อง (ตั้ง = qty · หยุด = ยอดค้างตอนหยุด · ปิด = done_qty)
  *   net  = รับเข้าสุทธิ (รับ − คืน) หลังแถวนี้ — แถวสุดท้ายเท่ากับที่ overAll / shortAll คิดได้ตอนนี้
- *   left = ยอดเกิน (over: net − bom) / ยอดขาด (short: bom − net ไม่ต่ำกว่า 0) หลังแถวนี้ · null = ไม่รู้ bom
+ *   bom  = ยอดตามสูตร ซ้ำทุกแถว — จอวางเป็นคอลัมน์ข้างรับเข้ารวม ให้เทียบได้ทีละบรรทัด (เจ้าของสั่ง 8 ธ.ค. 2026:
+ *          เดิมอยู่บนหัวหน้าต่างที่เดียว คนไม่เห็น แล้วยอดติดลบหลังยกเลิกรับเข้าอ่านไม่ออก)
+ *   diff = net − bom หลังแถวนี้ · บวก = เกิน · ลบ = ขาด (ทั้ง short และ over ใช้ตัวเดียวกัน) · null = ไม่รู้ bom
  *   sid  = เลขเรื่อง (แถวเรื่องเท่านั้น) ให้จอไฮไลต์แถวที่หยุดของเรื่องที่เปิดดู
  */
 export function storyLog(follows, entries, { kind, entity, po, code, bom = null } = {}) {
@@ -1072,8 +1074,7 @@ export function storyLog(follows, entries, { kind, entity, po, code, bom = null 
   let net = 0;
   return ev.map(({ d, i, ...x }) => {
     net = round5(net + d);
-    const left = b == null ? null : kind === 'over' ? round5(net - b) : round5(Math.max(0, b - net));
-    return { ...x, net, left };
+    return { ...x, net, bom: b, diff: b == null ? null : round5(net - b) };
   });
 }
 

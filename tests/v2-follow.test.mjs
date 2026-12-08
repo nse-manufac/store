@@ -3552,8 +3552,8 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   ok('ไทม์ไลน์ over: รับ 3,040 → รับ 1,822 → ตั้งเรื่อง → ยกเลิกเรื่อง → ยกเลิกรับเข้า เรียงตามเวลา',
      JSON.stringify(log.map(r => r.act)) === JSON.stringify(['recv', 'recv', 'set', 'cancel', 'void-recv']), JSON.stringify(log.map(r => r.act)));
   ok('ไทม์ไลน์ over: รับเข้ารวม / ยอดเกินหลังแต่ละแถว = 3040/0 · 4862/1822 ×3 · 3040/0 (แถวสุดท้ายตรงกับยอดตอนนี้)',
-     JSON.stringify(log.map(r => [r.net, r.left])) === JSON.stringify([[3040, 0], [4862, 1822], [4862, 1822], [4862, 1822], [3040, 0]]),
-     JSON.stringify(log.map(r => [r.net, r.left])));
+     JSON.stringify(log.map(r => [r.net, r.diff])) === JSON.stringify([[3040, 0], [4862, 1822], [4862, 1822], [4862, 1822], [3040, 0]])
+     && log.every(r => r.bom === 3040), JSON.stringify(log.map(r => [r.net, r.bom, r.diff])));
   ok('ไทม์ไลน์ over: แถวหยุดมีเหตุผลไม่มีคำนำหน้าปุ่ม + คน + ยอดค้าง · แถวยกเลิกรับเข้ามีเหตุผล + คนยกเลิก · แถวตั้งเรื่องบอกที่มา',
      log[3].why === '2time' && log[3].by === 'kyaw' && log[3].qty === 1822 && log[3].sid === 'S1'
      && log[4].why === 'คีย์รับเข้าซ้ำ' && log[4].by === 'kyaw' && log[4].qty === 1822 && log[4].sid === ''
@@ -3565,7 +3565,7 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
                  rcv('B1', 100, t(6), { kind: 'sendback' })];
   const log2 = storyLog([s1, { ...s1, id: 'S9', entity: 'OTHER' }], [...ents, ...noise], { kind: 'over', entity: E, po: PO, code: C.toLowerCase() });
   ok('ไทม์ไลน์: นิติบุคคลอื่น · รหัสอื่น · PO อื่น · จ่ายออก ไม่ปน (A3) · ส่งคืนหักรับเข้ารวม · ไม่รู้ BOM = ยอดเกิน null',
-     log2.length === 6 && log2[5].act === 'back' && log2[5].net === 2940 && log2.every(r => r.left === null)
+     log2.length === 6 && log2[5].act === 'back' && log2[5].net === 2940 && log2.every(r => r.diff === null && r.bom === null)
      && !log2.some(r => r.sid === 'S9'), JSON.stringify(log2.map(r => [r.act, r.net])));
   ok('ไทม์ไลน์: ไม่มีนิติบุคคล / ชนิดอื่น = ว่าง',
      storyLog([s1], ents, { kind: 'over', entity: '', po: PO, code: C }).length === 0
@@ -3582,10 +3582,10 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   const k1 = sh('K1', { created_at: t(2), voided: true, void_at: t(2), void_by: 'TP', void_reason: 'ไม่ติดตาม — ยอดน้อย' });
   const k2 = sh('K2', { created_at: t(3), done: true, done_qty: 40, done_at: t(4), done_by: 'TP' });
   const log4 = storyLog([k2, k1], [rcv('R1', 60, t(1)), rcv('R5', 50, t(4))], { kind: 'short', entity: E, po: PO, code: C, bom: 100 });
-  ok('ไทม์ไลน์ short: ไม่ติดตามไม่มีแถวตั้งเรื่อง · ตั้งใหม่หลังหยุด = กลับมาติดตาม · ปิดเรื่อง · ยอดขาด 40 → 0 (ไม่ติดลบ)',
+  ok('ไทม์ไลน์ short: ไม่ติดตามไม่มีแถวตั้งเรื่อง · ตั้งใหม่หลังหยุด = กลับมาติดตาม · ปิดเรื่อง · ขาด 40 → เกิน 10 (diff มีเครื่องหมาย)',
      JSON.stringify(log4.map(r => r.act)) === JSON.stringify(['recv', 'skip', 'restart', 'recv', 'done'])
-     && log4[1].why === SKIP_WHY && JSON.stringify(log4.map(r => r.left)) === JSON.stringify([40, 40, 40, 0, 0]),
-     JSON.stringify(log4.map(r => [r.act, r.left, r.why])));
+     && log4[1].why === SKIP_WHY && JSON.stringify(log4.map(r => r.diff)) === JSON.stringify([-40, -40, -40, 10, 10]),
+     JSON.stringify(log4.map(r => [r.act, r.diff, r.why])));
 
   // จอ: ปุ่ม ? ทั้ง short และ over · หน้าต่างใช้ storyLog · บรรทัด "ตอนหยุด" ตัวเล็กใต้ยอดเกินเอาออก (เจ้าของ: ตัวเล็กอ่านไม่ได้)
   const appL = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
