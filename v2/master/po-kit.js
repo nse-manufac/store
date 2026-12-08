@@ -666,6 +666,17 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
 export const nextArrived = g => !!g && g.state === 'none';
 
 /**
+ * สลับรายบรรทัด — มาแล้ว = ยอดตามไฟล์ · ยังไม่มา = ว่าง (ไม่ถูกบันทึก · คาไว้ให้กดรับทีหลัง)
+ * เจ้าของสั่ง 7 ธ.ค. 2026: เลิกให้คีย์ยอดรับเข้าเอง ช่องรับจริงจึงเป็นปุ่มสลับแทนช่องพิมพ์
+ * บรรทัดที่ไฟล์ไม่บอกยอด สลับไม่ได้ (คืน false) — ไม่มีเลขให้เติม
+ */
+export function toggleLineArrived(l) {
+  if (!fromFile(l)) return false;
+  l.qty = Number(l.qty) > 0 ? null : l.issued;
+  return true;
+}
+
+/**
  * แถวนี้มาจากไฟล์กลุ่มจ่ายรวมไหม — ของที่มาจริง ('chem') หรือของที่ตัดจากยอด over ('chemover')
  *
  * ⚠️ มีตัวกลางตัวเดียวเพราะเดิมโค้ดเทียบ src === 'chem' ตรง ๆ อยู่สี่จุด
