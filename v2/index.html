@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-07.1">
+<meta name="app-version" content="2026-12-08.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -2313,6 +2313,7 @@ textarea{font:inherit}
               <td class="mono">{{ wkTotals[x.code] }}</td>
               <td><span v-if="x.match === true" class="tag ok">ตรง</span>
                   <span v-else-if="x.match === false" class="tag bad">ต่าง {{ Math.round((x.doc - x.s41) * 1e5) / 1e5 }}</span>
+                  <span v-else-if="wkMixed.includes(x.code)" class="hint">ไม่เทียบ (มีแถว Return)</span>
                   <span v-else class="hint">ไฟล์ไม่มี Total</span></td>
             </tr></tbody>
           </table>

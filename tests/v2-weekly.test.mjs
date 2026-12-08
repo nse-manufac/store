@@ -148,6 +148,18 @@ ok('บล็อกที่มีแถว over ปน ไม่ถูกเต
    !('9000000004' in mixPlan.totals), JSON.stringify(mixPlan.totals));
 ok('ยอดที่ไม่ได้เติม ต้องขึ้นว่ายังไม่กรอก ไม่ใช่ว่าไม่ตรง',
    summarize(mixPlan.receive, mixPlan.totals)[0].match === null);
+// ผู้ตรวจ #239 รอบ 2 ข้อสังเกต 2 — ช่อง Total เป็นตัวหนังสือแล้ว คีย์ยอดที่หัก Return เองไม่ได้
+// จอต้องบอกว่า "ไม่เทียบ" ไม่ใช่ "ไฟล์ไม่มี Total" เพราะไฟล์มี แต่ระบบตั้งใจไม่ใช้
+ok('chemPlan ส่งรายชื่อรหัสที่บล็อกมีแถว Return ปนออกมา (mixed)',
+   Array.isArray(mixPlan.mixed) && mixPlan.mixed.includes('9000000004'), JSON.stringify(mixPlan.mixed));
+ok('รหัสที่ไม่มีแถว Return ปน ไม่อยู่ใน mixed', Array.isArray(plan.mixed) && !plan.mixed.includes('9000000001'));
+{
+  const fs = await import('node:fs');
+  const h = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const i = h.indexOf('wkMixed.includes(x.code)');
+  ok('จอรับเข้ารวมรายรอบ: รหัสใน wkMixed ขึ้น "ไม่เทียบ (มีแถว Return)" ก่อนถึง "ไฟล์ไม่มี Total"',
+     i > 0 && h.indexOf('ไม่เทียบ (มีแถว Return)', i) > i && h.indexOf('ไฟล์ไม่มี Total', i) > i);
+}
 
 console.log('\n=== G. กันนำไฟล์เดิมเข้าซ้ำรอบ (เจ้าของ 22 ก.ย. 2026) ===');
 // ใบเดียวมีได้สามร้อยบรรทัด กดยืนยันซ้ำครั้งเดียว ยอดเข้าคลังสองเท่าทั้งใบ
