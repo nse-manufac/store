@@ -1293,16 +1293,13 @@ textarea{font:inherit}
               <input v-model.trim="inH.person" placeholder="ชื่อคนคีย์"></label>
           </div>
           <p class="hint" style="margin:6px 0 0">
-            กางทุก PO ในไฟล์ลงตารางเดียว พร้อมยอดที่ Delta ส่งมา — ตรวจแล้วแก้ยอดที่นับได้จริง
-            ก่อนกดบันทึก · ของที่ยังไม่มาให้ล้างช่องรับจริงไว้ บันทึกแล้วบรรทัดพวกนั้นจะคาอยู่ให้คีย์ต่อ
+            กางทุก PO ในไฟล์ลงตารางเดียว พร้อมยอดที่ Delta ส่งมา · ของที่ยังไม่มา กดยอดรับจริงของบรรทัดนั้นให้เป็น "ยังไม่มา"
+            บันทึกแล้วบรรทัดพวกนั้นจะคาอยู่ให้กดรับทีหลัง
           </p>
           <div :class="['msg', inFileTone]" v-if="inFileMsg" style="margin:10px 0 0">{{ inFileMsg }}</div>
 
-          <p style="margin:10px 0 0" v-if="!inManual">
-            <button class="btn" @click="inManual = true">คีย์เอง (ไฟล์ยังไม่มา)</button>
-            <span class="hint" style="margin-left:8px">ใส่เลข PO แล้วกางจาก Kit List ที่นำเข้าไว้ หรือจากสูตร</span>
-          </p>
-
+          <!-- ทางคีย์เอง: เจ้าของสั่งซ่อน 7 ธ.ค. 2026 (ไม่ให้มีอะไรคีย์ยอดรับเข้าด้วยมือ) — ไม่มีปุ่มเปิดแล้ว
+               ⚠️ หนี้: โค้ดทางนี้ (inManual · addInLine · expandBom) ยังอยู่ ลบจริงทีหลัง -->
           <div class="row" style="margin-top:10px" v-if="inManual">
             <label class="f" style="width:186px">เลข PO
               <div class="row" style="gap:3px;flex-wrap:nowrap">
@@ -1338,7 +1335,7 @@ textarea{font:inherit}
           <p class="hint" style="margin:6px 0 8px">
             กดที่เลข PO เพื่อสลับ — <b>ยังไม่มา</b> = ล้างยอดที่เติมจากไฟล์ ไม่ถูกบันทึก ·
             <b>มาแล้ว</b> = เติมยอดตามไฟล์ทั้งใบ (ทับยอดที่แก้ไว้ในใบนั้น) ·
-            บรรทัดที่ไฟล์ไม่บอกยอด (คีย์เอง · ซื้อทดแทน) ปุ่มไม่แตะ
+            บรรทัดที่ไฟล์ไม่บอกยอด ปุ่มไม่แตะ และรับเข้าไม่ได้
           </p>
           <div class="row" style="gap:6px;flex-wrap:wrap">
             <button v-for="g in inPoSum" :key="g.po" class="btn mono"
@@ -1374,12 +1371,7 @@ textarea{font:inherit}
                                   : l.entityFrom === 'guess' ? 'อ่านจากเลขที่ PO' : 'ตัวที่เลือกอยู่'">
                       {{ l.entity || entity }}<span v-if="l.entityFrom === 'unregistered'">⚠</span></span>
                     <span v-else class="hint">—</span></td>
-                  <td>
-                    <div class="row" style="gap:3px;flex-wrap:nowrap">
-                      <input v-model.trim="l.code" class="mono" style="width:104px" @change="fillInLine(l)">
-                      <button class="btn" style="padding:3px 6px" @click="openPick(l)">🔍</button>
-                    </div>
-                  </td>
+                  <td class="mono">{{ l.code }}</td>
                   <td>
                     <span v-if="l.known">{{ l.desc }}</span>
                     <span v-else-if="l.code" class="row" style="gap:6px">
@@ -1394,7 +1386,10 @@ textarea{font:inherit}
                     <span v-if="l.recv" class="tag ok">{{ l.recv }}</span><span v-else>—</span>
                   </td>
                   <td class="mono">{{ l.issued === null || l.issued === undefined ? '' : l.issued }}</td>
-                  <td><input v-model.number="l.qty" type="number" step="any" class="mono" style="width:84px"></td>
+                  <td><button v-if="Number(l.issued) > 0" class="btn mono" style="padding:2px 8px;min-width:78px"
+                              :class="Number(l.qty) > 0 ? 'primary' : ''" @click="toggleLineArrived(l)">
+                        {{ Number(l.qty) > 0 ? l.qty : 'ยังไม่มา' }}</button>
+                      <span v-else class="hint">ไฟล์ไม่บอกยอด</span></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:98px" :placeholder="inH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
                   <td><input v-if="l.needExp" v-model="l.expiry" type="date" style="width:122px">
@@ -1417,8 +1412,7 @@ textarea{font:inherit}
           </div>
         </div>
         <div class="card" v-else><p class="empty">
-          เลือกไฟล์ Kit List ข้างบน แล้วรายการทุก PO ในไฟล์จะกางขึ้นมาให้ตรวจ<br>
-          ถ้าไฟล์ยังไม่มาแต่ของมาแล้ว กด "คีย์เอง (ไฟล์ยังไม่มา)" เพื่อใส่เลข PO เหมือนเดิม</p></div>
+          เลือกไฟล์ Kit List ข้างบน แล้วรายการทุก PO ในไฟล์จะกางขึ้นมาให้ตรวจ</p></div>
       </template>
 
       <!-- ════════ จ่ายออก ════════ -->
@@ -2226,9 +2220,8 @@ textarea{font:inherit}
             <h2 style="margin:0">รับเข้ารวมรายรอบ — Tube · Chemical · Copper foil · Solder · Packing</h2>
           </div>
           <p class="hint" style="margin:6px 0 12px">
-            ของกลุ่มนี้ Delta จ่ายรวมเป็นรอบ ไม่ผูกกับ PO ทีละใบ เอกสารเป็น PDF สแกนจึงต้องคีย์มือ<br>
-            คีย์กระจายตาม PO ตามที่เอกสารแยกไว้ แล้วกรอกแถว Total ของแต่ละรหัส
-            ระบบจะบวกให้แล้วบอกว่าตรงกับเอกสารไหม
+            ของกลุ่มนี้ Delta จ่ายรวมเป็นรอบ ไม่ผูกกับ PO ทีละใบ — นำเข้าไฟล์ของรอบนี้
+            ระบบกางตาม PO แล้วบวกเทียบกับแถว Total ในไฟล์ให้
           </p>
 
           <div class="row">
@@ -2243,10 +2236,7 @@ textarea{font:inherit}
               <input v-model.trim="wkH.person"></label>
           </div>
 
-          <div class="row" style="margin-top:12px">
-            <button class="btn" @click="wkAdd(false)">+ เพิ่มบรรทัด</button>
-            <button class="btn" @click="wkAdd(true)" :disabled="!wkLines.length">+ รหัสเดิม อีก PO</button>
-          </div>
+          <!-- เพิ่มบรรทัดเอง: เจ้าของสั่งซ่อน 7 ธ.ค. 2026 · ⚠️ หนี้: wkAdd ยังอยู่ ลบจริงทีหลัง -->
 
           <!-- นำเข้าไฟล์ตรงนี้เลย ไม่ต้องอ้อมไปหน้า PO / Kit List ก่อน (เจ้าของ 22 ก.ย. 2026) -->
           <p style="margin:12px 0 0"><b>นำเข้าไฟล์ของรอบนี้</b>
@@ -2259,7 +2249,7 @@ textarea{font:inherit}
           </p>
           <p class="hint" style="margin:4px 0 0">
             รับไฟล์ตามชื่อที่ Delta ตั้งมา — <b>Chemical เดือน-วัน</b> · <b>Packing เดือน-วัน</b>
-            · ไฟล์ Packing ไม่มียอดที่จ่าย ช่องรับจริงเติมจาก Req Qty ให้ แก้ได้ถ้านับไม่ตรง
+            · ไฟล์ Packing ไม่มียอดที่จ่าย ช่องรับจริงเติมจาก Req Qty ให้
           </p>
           <div :class="['msg', wkTone]" v-if="wkMsg" style="margin-top:10px">{{ wkMsg }}</div>
         </div>
@@ -2278,15 +2268,10 @@ textarea{font:inherit}
               </tr></thead>
               <tbody>
                 <tr v-for="(l,i) in wkLines" :key="l.k">
-                  <td>
-                    <div class="row" style="gap:3px;flex-wrap:nowrap">
-                      <input v-model.trim="l.code" class="mono" style="width:98px" @change="wkFill(l)">
-                      <button class="btn" style="padding:3px 6px" @click="openPick(l)">🔍</button>
-                    </div>
-                  </td>
+                  <td class="mono">{{ l.code }}</td>
                   <td><span v-if="l.known">{{ l.desc }}</span>
                     <span v-else-if="l.code" class="tag bad">ไม่มีในทะเบียน</span></td>
-                  <td><input v-model.trim="l.po" class="mono" style="width:126px" @change="wkPo(l)">
+                  <td><span class="mono">{{ l.po }}</span>
                     <div v-if="l.poFound === false"><span class="tag warn">ไม่มีในรายการ PO</span></div></td>
                   <!-- นิติบุคคลรายบรรทัด เพราะเอกสารใบเดียวมีของสองโรงงานปนกันได้ -->
                   <td><span v-if="l.entity" class="tag"
@@ -2298,14 +2283,14 @@ textarea{font:inherit}
                       {{ l.entity }}<span v-if="l.entityFrom === 'guess'">*</span><span
                         v-else-if="l.entityFrom === 'unregistered'">⚠</span></span>
                     <span v-else class="hint">—</span></td>
-                  <td><input v-model.trim="l.pn" class="mono" style="width:106px" list="pnlist"></td>
-                  <td><input v-model.number="l.orderQty" type="number" step="any" class="mono" style="width:76px"></td>
-                  <td><input v-model.number="l.req" type="number" step="any" class="mono" style="width:76px"></td>
-                  <td><input v-model.number="l.s41" type="number" step="any" class="mono" style="width:76px"></td>
+                  <td class="mono">{{ l.pn }}</td>
+                  <td class="mono">{{ l.orderQty }}</td>
+                  <td class="mono">{{ l.req }}</td>
+                  <td class="mono">{{ l.s41 }}</td>
                   <td class="mono hint">{{ wkBomOf(l) === null ? '' : wkBomOf(l) }}</td>
                   <td class="mono" :style="Math.abs(wkPctOf(l)) > 20 ? 'color:var(--bad)' : ''">
                     {{ wkPctOf(l) === null ? '' : wkPctOf(l) + '%' }}</td>
-                  <td><input v-model.number="l.qty" type="number" step="any" class="mono" style="width:80px"></td>
+                  <td class="mono"><b>{{ l.qty }}</b></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:90px" :placeholder="wkH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
                   <td><input v-if="l.needExp" v-model="l.expiry" type="date" style="width:118px">
@@ -2329,8 +2314,7 @@ textarea{font:inherit}
         <div class="card" v-if="wkCheck.summary.length">
           <h2>ยอดรวมรายรหัส เทียบกับเอกสาร</h2>
           <p class="hint" style="margin:-4px 0 10px">
-            กรอกยอดจากแถว "รหัส Total" ในเอกสารลงช่องขวาสุด ระบบบวกให้เองแล้วบอกว่าตรงไหม
-            — คนคีย์ไม่ต้องบวกเลขเอง
+            ยอดจากแถว "รหัส Total" ในไฟล์ เทียบกับที่ระบบบวกให้
           </p>
           <table>
             <thead><tr><th style="width:130px">รหัส</th><th style="width:80px">กี่ PO</th>
@@ -2342,11 +2326,10 @@ textarea{font:inherit}
               <td class="mono hint">{{ x.n }}</td>
               <td class="mono">{{ x.s41 }}</td>
               <td class="mono"><b>{{ x.qty }}</b></td>
-              <td><input v-model="wkTotals[x.code]" type="number" step="any"
-                         class="mono" style="width:120px" placeholder="จากเอกสาร"></td>
+              <td class="mono">{{ wkTotals[x.code] }}</td>
               <td><span v-if="x.match === true" class="tag ok">ตรง</span>
                   <span v-else-if="x.match === false" class="tag bad">ต่าง {{ Math.round((x.doc - x.s41) * 1e5) / 1e5 }}</span>
-                  <span v-else class="hint">ยังไม่กรอก</span></td>
+                  <span v-else class="hint">ไฟล์ไม่มี Total</span></td>
             </tr></tbody>
           </table>
         </div>
@@ -2394,7 +2377,7 @@ textarea{font:inherit}
             <span class="mono">{{ wkCheck.unknown.join(' · ') }}</span>
           </div>
           <div class="msg warn" v-if="wkSkip.length">
-            {{ wkSkip.length }} บรรทัดยังกรอกไม่ครบ จะไม่ถูกบันทึก —
+            {{ wkSkip.length }} บรรทัดที่ไฟล์บอกไม่ครบ จะไม่ถูกบันทึก —
             <span class="hint">ต้องมีครบทั้งรหัส · PO · จำนวนที่รับจริง
               · กดบันทึกแล้วตารางจะถูกล้าง บรรทัดพวกนี้หายไปด้วย</span>
           </div>
@@ -2415,8 +2398,7 @@ textarea{font:inherit}
 
         <div class="card" v-if="!wkLines.length">
           <p class="empty">
-            เลือกไฟล์ Kit List กลุ่มจ่ายรวมข้างบน แล้วรายการจะกางขึ้นมาให้ตรวจ<br>
-            ถ้ารอบนี้ได้มาเป็น PDF สแกน กด "เพิ่มบรรทัด" เพื่อคีย์เองได้เหมือนเดิม
+            เลือกไฟล์ Kit List กลุ่มจ่ายรวมข้างบน แล้วรายการจะกางขึ้นมาให้ตรวจ
           </p>
         </div>
       </template>
