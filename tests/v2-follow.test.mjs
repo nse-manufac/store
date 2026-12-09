@@ -3671,6 +3671,10 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   ok('จอ: slogBom ส่งผ่าน storyBom ทั้ง short และ over · ช่องรับเข้ารวมมีป้าย "นับเป็น 0" เมื่อ have ≠ net',
      /storyBom\('over', slog\.s,/.test(appL) && /storyBom\('short', slog\.s,/.test(appL)
      && htmlL.includes('<div v-if="r.have !== r.net" class="slog-note">นับเป็น 0</div>'));
+  // เจ้าของ 9 ธ.ค. 2026: over ไม่มีคำว่าขาด — ต่ำกว่าสูตร = ไม่เกิน (ยกเลิกรับเข้าไม่ทำให้เกิด short)
+  ok('จอ: ไทม์ไลน์ over หัวคอลัมน์ ยอดเกิน · ต่ำกว่าสูตรขึ้น ไม่เกิน ก่อนถึงแถวขาด · short ยังเป็น เกิน / ขาด',
+     htmlL.includes("{{ slog.kind === 'over' ? 'ยอดเกิน' : 'เกิน / ขาด' }}")
+     && /เกิน <b>\{\{ mrpNum\(r\.diff\) \}\}<\/b><\/template>\s*<span v-else-if="slog\.kind === 'over'" class="slog-note">ไม่เกิน<\/span>\s*<span v-else-if="r\.diff < 0"/.test(htmlL));
 }
 
 /* ── ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) ── ตั้งเรื่องแล้วยกเลิกรับเข้า → เกินจริงน้อยกว่ายอดค้าง */
@@ -3826,7 +3830,7 @@ console.log('\n=== DROPSPLIT. ช่องยอดที่เกินจร�
   const htmlS = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   ok('จอ: ช่องยอดที่เกินจริงตอนนี้ใช้ foSplitOf (overSplit) · ไม่มี "ขาด" ทั้งก้อนแล้ว',
      /const foSplitOf = s => \{ const c = foCalcRowOf\(s\.po, s\.code\); return overSplit\(c && !c\.why \? c : null\); \};/.test(appS)
-     && htmlS.includes('คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}') && htmlS.includes('รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}')
+     && htmlS.includes('คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}') && !htmlS.includes('รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}')
      && !htmlS.includes('ขาด {{ mrpNum(-foRealOf(r.s)) }}'));
 }
 

@@ -3440,7 +3440,7 @@ textarea{font:inherit}
                     <td class="mono r" :class="foDrops.get(r.s.id) ? 'fo-real' : 'fol-key'" data-foreal>
                       <template v-if="foRealOf(r.s) == null">—</template>
                       <template v-else>{{ mrpNum(Math.max(0, foRealOf(r.s))) }} <span class="hint">{{ r.s.unit }}</span>
-                        <div v-if="foSplitOf(r.s).back > 0" class="hint">คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}</div><div v-if="foSplitOf(r.s).lack > 0" class="hint">รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}</div></template></td>
+                        <div v-if="foSplitOf(r.s).back > 0" class="hint">คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}</div></template></td>
                     <td class="fol-act">
                       <button v-if="foDrops.get(r.s.id)" class="btn danger" :disabled="dfx.busy" @click="dfxOpen(r.s)" data-dfx>
                         {{ foDrops.get(r.s.id).to > 0 ? 'ลดยอดเรื่องเหลือ ' + mrpNum(foDrops.get(r.s.id).to) : 'ปิดเรื่อง · ไม่เกินแล้ว' }}</button>
@@ -4127,7 +4127,7 @@ textarea{font:inherit}
           <div class="slog-head">PO <b class="mono">{{ slog.s.po }}</b> · <b class="mono">{{ slog.s.code }}</b> {{ mrpName(slog.s.code) }} · หน่วย {{ slog.s.unit || '—' }}</div>
           <div class="slog-scroll"><table>
             <thead><tr><th>วันที่ · เวลา</th><th>เกิดอะไรขึ้น</th><th class="r">จำนวน</th><th>ใครทำ</th>
-              <th class="r">ยอดรับเข้ารวม</th><th class="r">ยอดตาม BOM</th><th class="r" style="white-space:nowrap">เกิน / ขาด</th></tr></thead>
+              <th class="r">ยอดรับเข้ารวม</th><th class="r">ยอดตาม BOM</th><th class="r" style="white-space:nowrap">{{ slog.kind === 'over' ? 'ยอดเกิน' : 'เกิน / ขาด' }}</th></tr></thead>
             <!-- ยอดตาม BOM ทุกแถว ให้เทียบรับเข้ารวมได้ทีละบรรทัด (เจ้าของสั่ง 8 ธ.ค. 2026) · สีพื้น: ฟ้า = เรื่อง · แดง = ยกเลิกรับเข้า / ส่งคืน · เหลือง = หยุดเรื่อง -->
             <tbody><tr v-for="(r, i) in slogRows" :key="i" :class="SLOG_ROW(r)">
               <td class="mono" style="white-space:nowrap">{{ localDateTime(r.at) }}</td>
@@ -4137,6 +4137,7 @@ textarea{font:inherit}
               <td class="mono r">{{ mrpNum(r.net) }}<div v-if="r.have !== r.net" class="slog-note">นับเป็น 0</div></td>
               <td class="mono r">{{ r.bom == null ? '—' : mrpNum(r.bom) }}</td>
               <td class="mono r" style="white-space:nowrap"><span v-if="r.diff == null">—</span><template v-else-if="r.diff > 0">เกิน <b>{{ mrpNum(r.diff) }}</b></template>
+                <span v-else-if="slog.kind === 'over'" class="slog-note">ไม่เกิน</span>
                 <span v-else-if="r.diff < 0" style="color:var(--bad)">ขาด <b>{{ mrpNum(-r.diff) }}</b></span><template v-else>พอดี <b>0</b></template></td></tr>
             <tr v-if="!slogRows.length"><td colspan="7" class="empty">ไม่มีรายการ</td></tr></tbody>
           </table></div>
