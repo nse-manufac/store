@@ -45,7 +45,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
-         overDrops, overDropCauses, overDropFix, returnOverProblem, DROP_NEW_NOTE, dropToOf,
+         overDrops, overDropCauses, overDropFix, returnOverProblem, DROP_NEW_NOTE, dropToOf, stopRemainOf,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
          startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, overSplit, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
@@ -3777,7 +3777,8 @@ createApp({
     }
     async function foRestart(row) {
       if (!fsBy.value) { flash('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน', true); return; }
-      if (!confirm(`กลับมาติดตาม ${row.po} · ${row.code} — ตั้งเรื่องคืนใหม่ ยอด ${remainOf(row)} (ยอดที่ยังค้างตอนหยุด)?`)) return;
+      // ยอดเดียวกับที่ restartOver ตั้งจริง — เรื่องที่ถูกลดยอด = ยอดที่เกินจริงตอนลดยอด ไม่ใช่ยอดค้างเดิม (ผู้ตรวจ #244 รอบ 2)
+      if (!confirm(`กลับมาติดตาม ${row.po} · ${row.code} — ตั้งเรื่องคืนใหม่ ยอด ${stopRemainOf(row)} (${dropToOf(row) == null ? 'ยอดที่ยังค้างตอนหยุด' : 'ยอดที่เกินจริงตอนลดยอด'})?`)) return;
       try {
         await startOnce(starting, 'forestart|' + row.id, async () => {
           const rec = restartOver(plain(row), { by: fsBy.value, date: todayLocal(), follows: shorts.value });

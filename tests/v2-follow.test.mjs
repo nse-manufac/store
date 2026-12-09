@@ -3730,6 +3730,16 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   ok('กลับมาติดตามเรื่องที่ปิดตอนเกินจริง 0 = ไม่ได้ บอกว่าเกินใหม่จะขึ้นเอง', /ต้องตั้งเรื่อง/.test(e3), e3);
   ok('กลับมาติดตามเรื่องที่ลดยอดไว้ (เช่น บันทึกเรื่องใหม่ไม่สำเร็จ) = ได้ยอด N ไม่ใช่ยอดเก่า',
      restartOver(y.old, { by: 'TP', follows: [y.old] }).qty === 70);
+  // ผู้ตรวจ #244 รอบ 2: กล่องยืนยันต้องบอกยอดเดียวกับที่ restartOver ตั้งจริง (เดิมบอก remainOf = ยอดเก่า)
+  {
+    const { stopRemainOf } = await import('../v2/master/follow.js');
+    const appR = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    const foR = appR.slice(appR.indexOf('async function foRestart('), appR.indexOf('const rec = restartOver(', appR.indexOf('async function foRestart(')));
+    ok('กล่องยืนยันกลับมาติดตาม over บอกยอดเดียวกับที่ตั้งจริง (stopRemainOf) · เรื่องที่ลดยอด = 70 ไม่ใช่ 120',
+       stopRemainOf(y.old) === 70 && stopRemainOf(y.old) === restartOver(y.old, { by: 'TP', follows: [y.old] }).qty
+       && foR.includes('ยอด ${stopRemainOf(row)}') && !foR.includes('ยอด ${remainOf(row)}') && foR.includes("'ยอดที่เกินจริงตอนลดยอด'"),
+       JSON.stringify({ s: stopRemainOf(y.old), r: remainOf(y.old) }));
+  }
 
   // ไทม์ไลน์: เรื่องใหม่บอกว่าตั้งใหม่ตามยอดจริง
   const lg = storyLog([z.old, { ...y.fresh, po: PO, code: C }], ents, { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });

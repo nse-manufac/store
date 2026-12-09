@@ -2184,7 +2184,7 @@ export function dropToOf(f) {
   return m ? round5(Number(m[2])) : null;
 }
 /** เพดาน "ไม่ขึ้นอีก" / ยอดกลับมาติดตาม ของเรื่องที่หยุดไว้ — ลดยอดแล้ว = N · ที่เหลือ = ยอดค้างตอนกด */
-function stopRemainOf(f) {
+export function stopRemainOf(f) {
   const to = dropToOf(f);
   return to == null ? remainOf(f) : to;
 }
