@@ -180,7 +180,9 @@ export function closeFollow(row, { qty, by = '', at, doneAt } = {}) {
     add = Number(qty);
     if (!isFinite(add) || add <= 0) throw new Error('จำนวนที่ปิดต้องมากกว่าศูนย์');
     // ปัดก่อนเทียบ ไม่งั้นเศษ float ทำให้ปิดยอดที่เหลือพอดีไม่ผ่าน
-    if (Number(row.qty) > 0 && round5(add) > remain) {
+    // ⚠️ เทียบ "ยอดที่จะบวกเข้าจริง" (bookedAdd) ไม่ใช่ round5(ยอดที่กรอก) — done_qty ด้านล่างปัดหลังบวกยอดสะสม
+    //    สะสม 0.00003 กรอก 0.000525 บวกจริง 0.00052 แต่ปัดเดี่ยว ๆ ได้ 0.00053 (codex รอบ 2 ข้อ 7 · กฎเดียวกับ capGate)
+    if (Number(row.qty) > 0 && bookedAdd(row, add) > remain) {
       throw new Error(`ปิดได้ไม่เกินยอดที่ค้างอยู่ (${remain})`);
     }
   }
@@ -254,15 +256,27 @@ export function reopenFollow(row, { at, by = '' } = {}) {
  * ⚠️ date/at = วันที่ของมาจริง (แก้ย้อนหลังได้) → ใช้กับรายการรับเข้า ล็อต และ done_at ของเรื่อง
  *    แต่ updated_at ของเรื่องต้องเป็นเวลาจริงตอนกด ไม่งั้นคีย์ย้อนวันแล้วแพ้ตอนซิงค์ (D5 · กฎเดียวกับ returnOver / offsetShorts ของ over)
  * ⚠️ นิติบุคคลมาจากเรื่องนั้นเอง ไม่ใช่หัวจอ (A3) · ผูกเลขที่รายการรับเข้าไว้ที่เรื่อง ให้ "เอากลับ" ยกเลิกตามได้
+ * ⚠️ bom = ผลของ bomLeftOf ที่คิดจากสมุดล่าสุดตอนกด — บังคับส่ง กันคนเรียกใหม่ลืมเพดาน (เจ้าของเคาะ 9 ธ.ค. 2026 · ดู arriveCap)
  * คืน { rec, entry }
  */
-export function arriveShort(row, { qty, person = '', device = '', date = '', at = '', now } = {}) {
+export function arriveShort(row, { qty, person = '', device = '', date = '', at = '', now, bom } = {}) {
   if (!row || row.kind !== 'short') throw new Error('ใช้ได้กับเรื่อง short เท่านั้น');
+  const lim = arriveCap(row, bom);
+  if (!row.voided) {                         // เรื่องที่ยกเลิกแล้ว ให้ closeFollow บอกเหตุที่ถูก
+    // แถวล่าสุดจากฐาน (freshFollow) ปิดไปแล้ว = อีกแท็บ/เครื่องรับไปแล้ว — บอกตรง ๆ ไม่ใช่ข้อความเพดาน (codex ข้อ 3)
+    if (statusOf(row) === 'done') throw new Error('เรื่องนี้ปิดไปแล้ว (อาจมีคนกด "มาแล้ว" จากอีกแท็บหรืออีกเครื่อง) — ไม่ต้องรับซ้ำ · ดูที่ปุ่ม "ปิดแล้ว"');
+    const wrong = poEntityProblem(row);
+    if (wrong) throw new Error(wrong);
+    capGate(row, qty, lim);
+  }
   const rec = closeFollow(row, { qty, by: person, at: now, doneAt: at });
-  const added = round5((Number(rec.done_qty) || 0) - (Number(row.done_qty) || 0));
+  const added = round5((Number(rec.done_qty) || 0) - (Number(row.done_qty) || 0));   // = bookedAdd(row, ยอดที่ closeFollow บวก)
   if (!(added > 0)) throw new Error('ใส่ยอดที่มาในช่อง "ยอดที่มารอบนี้" ก่อน — เรื่องนี้ไม่ได้บอกจำนวนไว้ ต้องรู้ว่ามาเท่าไหร่ถึงรับเข้าคลังได้');
+  /* ⚠️ เทียบเพดานซ้ำกับ "ยอดที่จะลงสมุดจริง" (A2 · codex ข้อ 7) — closeFollow บวกเข้ายอดสะสมก่อนปัด
+   *    ยอดที่ลงสมุดจึงต่างจากยอดที่กรอกปัดแยกได้หนึ่งหลักสุดท้าย เทียบแค่ยอดที่กรอกแล้วทะลุเพดานได้ที่ขอบการปัด */
+  if (lim.left != null && added > lim.cap) throw new Error(overCapMsg(row, lim));
   // เดิมไปโยนที่ makeEntry ว่า "รับเข้า ต้องอ้างอิงเอกสาร" — ไม่บอกว่าขาดอะไร และไม่บอกทางออก (G3)
-  // ⚠️ ห้ามชี้ไปปุ่ม "เพิ่มเรื่องเอง" — เจ้าของจะเอาออก (26 พ.ย. 2026 ลดทุกทางที่พนักงานคีย์ยอดเอง)
+  // ⚠️ ห้ามชี้ไปปุ่ม "เพิ่มเรื่องเอง" — ตัดออกแล้ว 9 ธ.ค. 2026 (26 พ.ย. 2026 ลดทุกทางที่พนักงานคีย์ยอดเอง)
   //    เรื่อง short ใหม่ทุกทางต้องมีเลข PO อยู่แล้ว (makeFollow) · ที่ไม่มีคือแถวเก่าเท่านั้น
   if (!txt(row.po)) throw new Error('เรื่องนี้ไม่มีเลข PO — รับเข้าคลังไม่ได้ · กด "ยกเลิกเรื่อง" แล้วแจ้งให้ Delta ส่งใบแจ้งที่มีเลข PO มาใหม่');
   // G3 — ชื่อที่อ้างต้องมีอยู่บนจอจริง ห้ามบอกให้ไปกดปุ่มที่ไม่มี (ผู้ตรวจ #104 · #130 รอบ 4)
@@ -278,6 +292,106 @@ export function arriveShort(row, { qty, person = '', device = '', date = '', at 
   rec.receive_entry_id = [txt(row.receive_entry_id), entry.id].filter(Boolean).join(' ');
   return { rec, entry };
 }
+
+/**
+ * แถวเรื่องล่าสุดจากฐานข้อมูลในเครื่อง (stored) — ไม่มีในฐาน (เช่นเพิ่งสร้าง) ใช้แถวที่ส่งมา (codex ข้อ 3)
+ * ⚠️ ปุ่ม "มาแล้ว" ต้องใช้แถวนี้ ไม่ใช่แถวที่ค้างในหน่วยความจำของแท็บ — อีกแท็บอาจรับไปแล้ว ยอดค้างเก่าจะรับซ้ำได้
+ */
+export function freshFollow(stored, row) {
+  const id = txt(row && row.id);
+  return (id && (stored || []).find(x => x && txt(x.id) === id)) || row;
+}
+
+/**
+ * เพดานของปุ่ม "มาแล้ว" — กติกาอยู่ที่นี่ที่เดียว (เจ้าของเคาะ 9 ธ.ค. 2026 "ทุกอย่างต้องเป็นไปตามไฟล์")
+ *   คิด BOM ได้ (bom.left เป็นเลข): ใช้กับเรื่องทุกที่มา รวมใบแจ้งของ Delta (Q1)
+ *     เรื่องบอกจำนวน = ไม่เกินทั้งยอดค้างของเรื่อง และยอดที่ BOM ของ PO ยังขาด · ไม่บอกจำนวน = ไม่เกินยอดที่ BOM ยังขาด
+ *     กันรับซ้ำเมื่อของมากับไฟล์ Kit List ไปแล้ว (เดิมเพดานคือยอดค้างที่แช่แข็งไว้ตอนตั้งเรื่อง)
+ *   คิด BOM ไม่ได้ (ไม่มีหัว PO / ไม่มีสูตร / รหัสไม่อยู่ในสูตร):
+ *     ⚠️ ช่องที่เจ้าของรับทราบและเลื่อนไว้ (Q2 · 9 ธ.ค. 2026 "ปล่อยไปก่อน" เจ้าของจะตรวจเองว่ายังเหลือเรื่องแบบนี้ไหม)
+ *     คงพฤติกรรมเดิม: เรื่องบอกจำนวน = ไม่เกินยอดค้าง (closeFollow) · ไม่บอกจำนวน = ไม่มีเพดาน (cap: null)
+ *     ห้ามเปลี่ยนเป็นบล็อกโดยเจ้าของไม่ได้สั่ง — มีเทสล็อกไว้
+ * คืน { cap, left, remain } · cap null = ไม่มีเพดาน · remain null = เรื่องไม่ได้บอกจำนวน
+ */
+export function arriveCap(row, bom) {
+  if (!bom || typeof bom !== 'object' || !('left' in bom)) {
+    throw new Error('ต้องส่งผลเทียบ BOM (bomLeftOf) มาด้วย — ปุ่ม "มาแล้ว" ต้องมีเพดานตาม BOM');
+  }
+  const told = round5(Number(row && row.qty) || 0) > 0;
+  const remain = told ? remainOf(row) : null;
+  // หน่วยในข้อความ = หน่วยของบรรทัด BOM (เรื่องจากใบแจ้งของ Delta ไม่มีหน่วย) · ไม่มีก็ใช้หน่วยของเรื่อง
+  const unit = upTxt(bom.unit) || upTxt(row && row.unit);
+  if (bom.left == null) return { cap: remain, left: null, remain, unit };
+  const left = round5(Math.max(0, Number(bom.left) || 0));
+  return { cap: told ? Math.min(remain, left) : left, left, remain, unit };
+}
+
+const upTxt = v => txt(v).toUpperCase();
+
+/**
+ * นิติบุคคลของเรื่องต้องตรงกับที่เลข PO บอก — คืนข้อความ หรือ '' (codex ข้อ 5)
+ * เจ้าของสั่ง 19 ก.ย. 2026: นิติบุคคลของ PO ดูจากเลข PO เท่านั้น · เลข PO ที่ไม่เข้ารูปแบบ = ตัดสินไม่ได้ ไม่บล็อก
+ * ⚠️ เรื่องเก่าที่ผูกผิดบริษัท ถ้าปล่อยให้รับ = สูตรของ PO บริษัทหนึ่ง เทียบกับสมุดของอีกบริษัท แล้วยอดไปลงผิดบริษัท (A3)
+ */
+export function poEntityProblem(row) {
+  const want = entityOfPo(row && row.po), have = txt(row && row.entity);
+  if (!want || !have || want === have) return '';
+  // ฝั่ง over (ต้นทางของการทดแทน) ใช้กฎเดียวกัน — ส่งคืนจากสมุดผิดบริษัทก็คือยอดลงผิดบริษัท (codex รอบ 2 ข้อ 3)
+  const over = row.kind === 'over';
+  return `PO ${txt(row.po)} เป็นของนิติบุคคล ${want} (ดูจากเลข PO) แต่เรื่อง${over ? ' over' : ''}นี้ผูกไว้กับ ${have} — `
+    + `${over ? 'ส่งคืน / ทดแทน' : 'รับเข้า'}ไม่ได้ กันยอดไปลงผิดบริษัท (INVARIANTS A3) · `
+    + `กด "ยกเลิกเรื่อง" ที่แท็บ "${over ? 'over รอคืน' : 'short รอส่ง'}" แล้วเลือก ${want} ที่หัวจอ ตั้งเรื่องใหม่จากปุ่ม "ต้องตั้งเรื่อง"`;
+}
+
+/** หน่วยของเรื่องกับหน่วยของบรรทัด BOM ต้องตรงกัน ถึงเทียบยอดกันได้ (codex ข้อ 6) · เรื่องไม่มีหน่วย หรือ BOM ไม่มีหน่วย = ไม่เทียบ */
+export function bomUnitProblem(row, bom) {
+  const mine = upTxt(row && row.unit), theirs = upTxt(bom && bom.unit);
+  if (!mine || !theirs || mine === theirs || !bom || bom.left == null) return '';
+  return `หน่วยของเรื่องนี้ (${mine}) ไม่ตรงกับหน่วยใน BOM ของ PO ${txt(row.po)} (${theirs}) — เทียบยอดกันไม่ได้ จึงรับด้วยปุ่มนี้ไม่ได้ · `
+    + 'แจ้งผู้ดูแลให้ตรวจหน่วยในสูตร หรือรับของผ่านไฟล์ Kit List ที่แท็บ "รับเข้า"';
+}
+
+const capWhy = (row, { left, remain, unit }) => {
+  const u = unit ? ' ' + unit : '';
+  return `BOM ของ PO ${txt(row.po)} ยังขาดอีก ${left}${u}` + (remain != null ? ` · เรื่องนี้ค้าง ${remain}${u}` : '');
+};
+const overCapMsg = (row, lim) => `รับได้ไม่เกิน ${lim.cap}${lim.unit ? ' ' + lim.unit : ''} — ${capWhy(row, lim)}`
+  + ' · ถ้าของมาเกินนี้จริง ให้รับผ่านไฟล์ Kit List ที่แท็บ "รับเข้า"';
+
+/** ด่านเพดาน BOM ของ arriveShort — โยนพร้อมบอกยอดสูงสุดและเหตุ (G3) · คิด BOM ไม่ได้ = ไม่แตะ (closeFollow คุมเหมือนเดิม) */
+function capGate(row, qty, lim) {
+  const { cap, left, remain } = lim;
+  if (left == null) return;
+  const bad = bomUnitProblem(row, { left, unit: lim.unit });
+  if (bad) throw new Error(bad);
+  const unit = lim.unit ? ' ' + lim.unit : '';
+  const po = txt(row.po);
+  // G3 — ชื่อที่อ้างต้องมีบนจอจริง: แท็บ "รับเข้า" · หัวคอลัมน์ "ยอดที่มารอบนี้" · ปุ่ม "มาแล้ว" / "ยกเลิกเรื่อง" (มีเทสเทียบกับ index.html)
+  if (!(cap > 0)) {
+    throw new Error(`PO ${po} รับ ${txt(row.code)} ครบตาม BOM แล้ว (ของอาจมากับไฟล์ Kit List ที่แท็บ "รับเข้า") — `
+      + 'รับเพิ่มด้วยปุ่มนี้ไม่ได้ · ถ้าเป็นของก้อนเดียวกัน กด "ยกเลิกเรื่อง"');
+  }
+  const why = capWhy(row, lim);
+  if (qty === undefined || qty === null || qty === '') {
+    // เว้นช่อง = ปิดทั้งใบ · เพดานต่ำกว่ายอดค้าง = ห้ามปิดบางส่วนให้เงียบ ๆ ต้องให้คนใส่ยอดที่มาจริง
+    if (remain != null && cap < remain) {
+      throw new Error(`รับทั้งใบไม่ได้ — ${why} · ใส่ยอดที่มาจริงในช่อง "ยอดที่มารอบนี้" (ไม่เกิน ${cap}${unit}) แล้วกด "มาแล้ว"`);
+    }
+    return;
+  }
+  const n = Number(qty);
+  if (!isFinite(n) || n <= 0) return;                 // closeFollow โยนเอง
+  /* ⚠️ เทียบ "ยอดที่จะลงสมุดจริง" ไม่ใช่ round5(ยอดที่กรอก) (A2 · codex รอบ 2 ข้อ 7)
+   *    closeFollow บวกยอดสะสมก่อนปัด — สะสม 0.00003 กรอก 0.000525 ลงสมุด 0.00052 แต่ round5(0.000525) = 0.00053
+   *    ปัดแยกแล้วด่านนี้ปฏิเสธยอดที่พอดีเพดาน · ด่านหลังใน arriveShort ใช้สูตรเดียวกัน (bookedAdd) */
+  if (bookedAdd(row, n) > cap) throw new Error(overCapMsg(row, lim));
+}
+
+/** ยอดที่ closeFollow จะบวกเข้าเรื่องจริง = round5(สะสม + ยอด) − สะสม (ปัดอีกรอบ) — ใช้ทั้งสองด่านเพดาน BOM ให้ปัดเหมือนกัน */
+const bookedAdd = (row, n) => {
+  const prev = Number(row && row.done_qty) || 0;
+  return round5(round5(prev + n) - prev);
+};
 
 /**
  * เอาเรื่อง short กลับ (กด "มาแล้ว" ผิด) — เปิดเรื่องใหม่ และยกเลิกรายการรับเข้าที่ปุ่มนั้นสร้าง (เจ้าของเลือก 10 ต.ค. 2026)
@@ -385,6 +499,10 @@ export function migrateFollow(row, { known = null, now } = {}) {
  */
 export const sameEntity = (row, entity) =>
   entity ? (!row.entity || row.entity === entity) : !row.entity;
+
+/** เรื่องของนิติบุคคลนี้ (sameEntity) · entity === undefined = ไม่กรอง (พฤติกรรมเดิม) */
+const mineOf = (follows, entity) =>
+  entity === undefined ? follows : (follows || []).filter(f => f && sameEntity(f, entity));
 
 const matchKind = (row, kind) => !kind || row.kind === kind;
 
@@ -642,7 +760,8 @@ export function overAll(entries, entity, { headerOf, usageOf, min = OVER_MIN, wi
  * ไม่ตัด รายการเดิมจะขึ้นพร้อมกันทั้งการ์ด "ที่ระบบคำนวณได้" และ "เรื่องที่ตั้งไว้แล้ว"
  * แล้วคนจะตั้งเรื่องซ้ำใบเดิมโดยไม่รู้ตัว
  */
-export function overPending(rows, follows, { stops = true } = {}) {
+export function overPending(rows, follows, { stops = true, entity } = {}) {
+  follows = mineOf(follows, entity);   // กติกาเดียวกับ shortPending — ข้อความแก้นิติบุคคลของ over ชี้มาที่ "ต้องตั้งเรื่อง" เหมือนกัน
   const busy = new Set();
   for (const f of follows || []) {
     if (!f || f.kind !== 'over') continue;
@@ -800,6 +919,42 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
 }
 
 /**
+ * PO + รหัสนี้ยังขาดตาม BOM อีกเท่าไหร่ — เพดานของปุ่ม "มาแล้ว" (arriveCap · เจ้าของเคาะ 9 ธ.ค. 2026)
+ *   left = ต่อชิ้น × จำนวนสั่ง − (รับเข้า − ส่งคืน Delta) ของ PO + รหัสนี้ ตัดไม่ให้ติดลบ — สูตรเดียวกับ shortAll (มีเทสเทียบ)
+ * ⚠️ ต่างจาก shortAll ข้อเดียว: คิดได้แม้ PO ยังไม่เคยรับเข้า (shortAll ข้าม PO แบบนั้นเพราะเป็นการ์ด · เพดานต้องคิดได้)
+ * ⚠️ ผู้เรียกต้องส่งสมุดล่าสุดตอนกด ไม่ใช่ค่าในตาราง — ซิงค์อาจเพิ่งดึงใบรับเข้าจากเครื่องอื่นมา
+ * bomRowsOf ตัวเดียวกับที่ shortAll ใช้ (bomIdx.rowsOf) ให้รุ่นสูตรตรงกัน · คิดไม่ได้ = { left: null, why }
+ * ⚠️ หัว PO / สูตรใช้ได้เฉพาะเมื่อเลข PO เป็นของนิติบุคคลเดียวกับสมุดที่คิด (เลข PO เท่านั้น · codex ข้อ 5)
+ *    คนละบริษัท = ไม่คิด (left null + owner) · ผู้เรียกที่จะรับเข้าต้องบล็อกเองด้วย poEntityProblem
+ * คืน unit = หน่วยของบรรทัด BOM ('' = สูตรไม่ได้บอก) ใช้เทียบกับหน่วยของเรื่องและใส่ในข้อความ (codex ข้อ 6)
+ */
+export function bomLeftOf(entries, entity, po, code, { headerOf, bomRowsOf } = {}) {
+  if (!txt(entity)) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
+  const owner = entityOfPo(po);
+  if (owner && owner !== txt(entity)) return { left: null, why: `PO ${txt(po)} เป็นของนิติบุคคล ${owner} ไม่ใช่ ${txt(entity)}`, owner };
+  const why = shortWhyOf(po, { headerOf, bomRowsOf });
+  if (why) return { left: null, why };
+  const key = txt(po), want = pairKey(key, code), recv = new Set();
+  let got = 0;
+  for (const e of entries || []) {
+    if (!e || e.entity !== entity || e.voided) continue;
+    if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
+    if (txt(e.doc_ref) !== key) continue;
+    const k = pairKey(key, e.material_code);
+    if (e.kind === 'receive') recv.add(k);
+    if (k === want) got = round5(got + (e.kind === 'receive' ? 1 : -1) * (Number(e.qty) || 0));
+  }
+  const head = headerOf(key);
+  // รหัสที่ไม่ได้อยู่ทุกรุ่น ตัดสินจากของที่ใบนี้รับมาจริง — เหมือน shortAll
+  const b = (bomRowsOf(head.pn, head.since, c => recv.has(pairKey(key, c))) || [])
+    .find(r => r && pairKey(key, r.code) === want && (Number(r.usage) || 0) > 0);
+  if (!b) return { left: null, why: 'ไม่มีรหัสนี้ในสูตรของใบนี้' };
+  const need = round5((Number(b.usage) || 0) * (Number(head.order) || 0));
+  const have = round5(Math.max(0, got));
+  return { left: round5(Math.max(0, need - have)), need, have, unit: upTxt(b.unit), why: '' };
+}
+
+/**
  * ตัดคู่ PO+รหัสที่มีเรื่องขาดอยู่แล้วออก — ทุกที่มา (Delta แจ้ง · ไฟล์ PO · ตั้งเอง)
  * เจ้าของเคาะ 28 ก.ย. 2026: เรื่องที่ Delta แจ้งมาแล้วไม่ขึ้นซ้ำในการ์ดคำนวณ
  *
@@ -808,8 +963,13 @@ export function shortAll(entries, entity, { headerOf, bomRowsOf, min = SHORT_MIN
  *    เดิมปิดเรื่องแล้วคู่นั้นโผล่ในการ์ดอีก แล้วถูกตั้งซ้ำทั้งที่ยอดเท่าเดิม
  *    (วัดจากชีตจริง 6 ต.ค.: เรื่องที่ตั้งช่วงเย็น 198 จาก 215 เรื่อง เป็นคู่ที่เคยปิดไปแล้ว)
  *    ยอดต่างจากเรื่องที่ปิด = ขาดเพิ่มจริง ยังขึ้นให้ตั้งเรื่องได้ · เรื่องที่ยกเลิกไม่กัน
+ * ⚠️ entity = นิติบุคคลของจอ — นับเฉพาะเรื่องของนิติบุคคลนี้ (sameEntity) (codex รอบ 2 ข้อ 6)
+ *    กุญแจ PO+รหัสไม่มีนิติบุคคล ถ้าส่งเรื่องทุกบริษัทเข้ามา เรื่องที่ผูกผิดบริษัทแล้วถูกยกเลิก
+ *    (ตามข้อความของ poEntityProblem) จะไปกันแถว "ต้องตั้งเรื่อง" ของบริษัทที่ถูก ตั้งเรื่องใหม่ไม่ได้
+ *    ไม่ส่ง entity = นับทุกเรื่องแบบเดิม (ผู้เรียกกรองมาเองแล้ว เช่น mrp.js)
  */
-export function shortPending(rows, follows) {
+export function shortPending(rows, follows, { entity } = {}) {
+  follows = mineOf(follows, entity);
   const busy = new Set();
   for (const f of follows || []) {
     if (!f || f.kind !== 'short' || f.voided) continue;
@@ -1221,7 +1381,9 @@ export function restartShort(rec, { by = '', date = '', at = '', follows = null 
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน');
   // ⚠️ ยอดที่ยังค้าง ไม่ใช่ qty เต็มของเรื่องเดิม — makeFollow ตั้ง done_qty เป็น 0 และล้าง receive_entry_id
   //    ถ้าส่ง qty เต็มไป ยอดที่กด "มาแล้ว" รับเข้าคลังไปแล้วจะถูกนับใหม่ได้อีก = คงคลังเกินจริง (ผู้ตรวจ #146 รอบ 2 ข้อ 1)
-  if (!(remainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่ได้ระบุจำนวน — เพิ่มเองที่แผง "เพิ่มเรื่องเอง" ด้านล่าง');
+  // G3 — แผง "เพิ่มเรื่องเอง" ถูกตัดแล้ว (เจ้าของสั่ง 8 ธ.ค. 2026) ห้ามชี้ไปที่นั่น · ชี้ปุ่ม/แท็บที่มีบนจอจริง
+  if (!(remainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่มียอดค้าง (ไม่ได้บอกจำนวน หรือของมาครบแล้ว) จึงกลับมาติดตามไม่ได้ — '
+    + 'ถ้ายังขาดจริง ดูปุ่ม "ต้องตั้งเรื่อง" หรือนำเข้าที่แท็บ "นำเข้าใบแจ้งของ Delta"');
   if (follows && openPairFor(follows, 'short', rec.entity, rec.po, rec.code)) {
     throw new Error(`PO ${txt(rec.po)} · ${txt(rec.code)} มีเรื่อง short เปิดอยู่แล้ว`);
   }
@@ -1994,10 +2156,17 @@ export function pcCapLeft(entries, short, cap) {
  * picks = [{ row: เรื่อง short, qty }] · แถวที่ qty ว่าง / 0 ข้ามไป
  * คืน { overRec, shortRecs, entries } — ผู้เรียกบันทึก entries ลงสมุดก่อน แล้วค่อยบันทึกเรื่อง
  * ⚠️ date/at = วันที่คืนจริง (แก้ย้อนได้) · updated_at ของเรื่องเป็นเวลาจริงตอนกด (now · D5) แบบ returnOver
+ * ⚠️ bomOf(เรื่อง short) = bomLeftOf ของ PO ปลายทาง — บังคับส่ง (codex ข้อ 4 · เจ้าของเลือก 9 ธ.ค. 2026)
+ *    ยอดรับเข้าฝั่ง PO ปลายทางรวมทุกแถวของ PO + รหัสเดียวกัน ไม่เกินที่ BOM ยังขาด · กติกาเดียวกับ "มาแล้ว" (arriveCap)
+ *    คิด BOM ไม่ได้ = คงพฤติกรรมเดิม (ช่องที่เจ้าของเลื่อนไว้ Q2)
  */
-export function offsetShorts(over, picks = [], { person = '', device = '', date = '', at = '', now } = {}) {
+export function offsetShorts(over, picks = [], { person = '', device = '', date = '', at = '', now, bomOf } = {}) {
   if (!over || over.kind !== 'over') throw new Error('ใช้ได้กับเรื่อง over เท่านั้น');
+  if (typeof bomOf !== 'function') throw new Error('ต้องส่งตัวคิด BOM ของ PO ปลายทาง (bomOf) มาด้วย — ทดแทน short ต้องมีเพดานตาม BOM');
   if (over.voided) throw new Error('เรื่องนี้ถูกยกเลิกไปแล้ว');
+  // ต้นทาง over ก็ต้องตรงกับเลข PO (A3 · codex รอบ 2 ข้อ 3) — เดิมตรวจแค่ปลายทาง short ส่งคืนจากสมุดผิดบริษัทได้
+  const overWrong = poEntityProblem(over);
+  if (overWrong) throw new Error(overWrong);
   if (!txt(person)) throw new Error('ใส่ชื่อผู้คืนก่อน');
   const use = (picks || []).filter(p => p && p.row && Number(p.qty) > 0);
   if (!use.length) throw new Error('ใส่ยอดที่ทดแทนอย่างน้อยหนึ่งแถว');
@@ -2006,14 +2175,35 @@ export function offsetShorts(over, picks = [], { person = '', device = '', date 
    * เปิดค้างได้สองใบ (ฟอร์มคีย์เรื่องเองไม่มีด่านกันซ้ำ · เรื่องซ้ำในชีตมีอยู่แล้ว) ถ้าเทียบ cap
    * ทีละแถว ทั้งสองแถวได้เพดานเต็มใบละ แล้วรวมกันทะลุที่ Delta แจ้งในการกดครั้งเดียว
    * (ผู้ตรวจ #205 รอบ 3 ข้อ 1) จึงต้องรวมยอดด้วยกุญแจ PO + รหัส แล้วเทียบยอดสะสม */
-  const capSum = new Map();
+  const capSum = new Map(), bomSum = new Map();
   for (const { row: s, qty, cap } of use) {
     if (s.kind !== 'short' || s.voided) throw new Error('ทดแทนได้เฉพาะเรื่อง short ที่ยังไม่ถูกยกเลิก');
     if (txt(s.entity) !== txt(over.entity)) throw new Error(`short ${txt(s.po)} เป็นของนิติบุคคลอื่น — ทดแทนข้ามนิติบุคคลไม่ได้ (INVARIANTS A3)`);
     if (txt(s.code).toUpperCase() !== txt(over.code).toUpperCase()) throw new Error(`short ${txt(s.po)} เป็นคนละรหัสกับ over`);
     if (!txt(s.po)) throw new Error('เรื่อง short นี้ไม่มีเลข PO — รับเข้าคลังไม่ได้');
+    const wrong = poEntityProblem(s);
+    if (wrong) throw new Error(wrong);
     const n = round5(Number(qty));
     if (n > remainOf(s)) throw new Error(`short ${txt(s.po)} ทดแทนได้ไม่เกินยอดที่ยังค้าง (${remainOf(s)})`);
+    // เพดาน BOM ของ PO ปลายทาง — รวมยอดทุกแถวของ PO + รหัสเดียวกันในการกดครั้งนี้ (แบบเดียวกับ capSum)
+    const bk = txt(s.po) + '|' + upTxt(s.code);
+    if (!bomSum.has(bk)) {
+      const b = bomOf(s);
+      if (!b || typeof b !== 'object' || !('left' in b)) throw new Error('bomOf ต้องคืนผลของ bomLeftOf');
+      bomSum.set(bk, { b, left: b.left == null ? null : round5(Math.max(0, Number(b.left) || 0)),
+                       unit: upTxt(b.unit) || upTxt(s.unit), sum: 0 });
+    }
+    const bs = bomSum.get(bk);
+    // ตรวจหน่วยทุกแถว ไม่ใช่แค่แถวแรกของ PO + รหัส — แถวที่สองหน่วยต่างก็ต้องโดน (codex รอบ 2 ข้อ 4)
+    const bad = bomUnitProblem(s, bs.b);
+    if (bad) throw new Error(bad);
+    if (bs.left != null) {
+      bs.sum = round5(bs.sum + n);
+      const u = bs.unit ? ' ' + bs.unit : '';
+      if (!(bs.left > 0)) throw new Error(`PO ${txt(s.po)} รับ ${txt(s.code)} ครบตาม BOM แล้ว — ทดแทนให้เรื่องนี้ไม่ได้ · เว้นช่องของแถวนี้ไว้`);
+      if (bs.sum > bs.left) throw new Error(`short ${txt(s.po)} รับได้ไม่เกิน ${bs.left}${u} — BOM ของ PO นี้ยังขาดอีก ${bs.left}${u}`
+        + (bs.sum === n ? '' : ` (รวมทุกเรื่องของ PO นี้ที่ใส่ไว้ ${bs.sum}${u})`) + ' · ลดยอดที่ใส่ลง');
+    }
     /* แบบ 3 PC return: "Short N" ในหมายเหตุไฟล์ PO = เพดานของ PO นั้น (เจ้าของสั่ง 27 พ.ย. 2026)
      * ⚠️ เพดานเป็นยอดรวมของ PO นั้น ไม่ใช่ต่อครั้งและไม่ใช่ต่อเรื่อง ผู้เรียกต้องส่ง cap ที่หัก
      *    ยอดที่เคยทดแทนไปแล้วเข้ามา (pcCapLeft) · ส่งเพดานดิบเข้ามา ด่านนี้จะบังคับแค่ต่อครั้ง

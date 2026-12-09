@@ -38,7 +38,7 @@ import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/ent
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
          planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
-import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
+import { migrateAll, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence, storyLog, storyBom,
          overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, storiesOfRecvFix, shortOfPo, shortWhyOf,
@@ -49,7 +49,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
          startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, overSplit, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
-         SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
+         bomLeftOf, freshFollow, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
 const { createApp, ref, reactive, computed, watch, nextTick } = Vue;
 
@@ -231,11 +231,15 @@ createApp({
     })();
 
     // อีกแท็บบนเครื่องเดียวกันเขียนข้อมูล ต้องรู้ตัว ไม่งั้นสองแท็บจะเห็นคนละยอด
-    db.onChange(async () => {
+    db.onChange(async (msg) => {
       try {
         materials.value = normKeysAll(await db.all('materials'));
         entries.value = normKeysAll(await db.all('entries'));
         bom.value = normKeysAll(await db.all('bom'));
+        /* เรื่อง short / over ด้วย — แท็บนี้จะได้ไม่โชว์ยอดค้างเก่าหลังอีกแท็บกด "มาแล้ว" (codex ข้อ 3 · ด่านจริงอยู่ที่ fsClose)
+         * ⚠️ อ่านเฉพาะเมื่อแจ้งว่า 'shorts' (codex รอบ 2 ข้อ 8) — ทางที่เขียนสมุดแล้วเขียนเรื่องต่อ แจ้งเป็น 'shorts'
+         *    (ตารางอื่นยังโหลดทุกครั้งเหมือนเดิม) · ทางใหม่ที่เขียนเรื่องคู่กับสมุด ต้องแจ้ง 'shorts' ไม่ใช่ 'entries' */
+        if (msg && msg.what === 'shorts') shorts.value = normKeysAll(await db.all('shorts'));
       } catch { /* อ่านไม่ได้ก็ปล่อยไป รอบหน้าค่อยว่ากัน */ }
     });
 
@@ -1831,7 +1835,7 @@ createApp({
         const { tw, pr, all } = voidBundle(src, by, reason);
         await db.put('entries', all);
         for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
-        db.announce('entries');
+        db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
         // เรื่องที่ผูกใบเหล่านี้ไว้ถอยตาม — ไม่งั้นยังขึ้น คืนแล้ว / มาแล้ว ทั้งที่สมุดถอยไปแล้ว
         const st = storiesOfVoid(all, shorts.value, { by });
         for (const s of st) await fsPut(s);
@@ -2185,7 +2189,7 @@ createApp({
                              { person: by, device: device.value, at: src.at, part_no: src.part_no });
           if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
         } catch (err) { crumbs = []; crumbErr = err.message; }
-        db.announce('entries');
+        db.announce('shorts');   // สมุด + เรื่องที่ย้ายตาม (ดู db.onChange)
         flash(`แก้รับเข้าแล้ว ${src.material_code} · PO ${po}: ${src.qty} → ${c.qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
               + (st.length ? ` · เรื่อง short ที่ผูกไว้ย้ายตาม ${st.length} เรื่อง` : '') + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '')
               + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '') + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
@@ -2928,24 +2932,40 @@ createApp({
     async function fsClose(row) {
       const raw = fsGot[row.id];
       if (futureBlocked(fsDayNow())) return;
+      // กุญแจราย PO + รหัส — สองเรื่องของคู่เดียวกันกดซ้อนกันในแท็บนี้ จะเห็นเพดาน BOM ก้อนเดียวกันแล้วผ่านทั้งคู่ (codex ข้อ 3)
+      const pairLock = 'fsbom|' + row.entity + '|' + row.po + '|' + normCode(row.code);
       try {
         await startOnce(starting, 'fsclose|' + row.id, async () => {
-          const day = fsDayNow();
-          const { rec, entry } = arriveShort(plain(row), {
-            qty: raw === '' || raw == null ? undefined : Number(raw),
-            person: fsBy.value, device: device.value, date: day, at: atFrom(day)
-          });
-          // ลงสมุดก่อน แล้วค่อยปิดเรื่อง — ถ้าปิดเรื่องไม่สำเร็จ ของยังอยู่ในคลังตามจริง
-          await db.put('entries', [entry]); entries.value.push(entry); db.announce('entries');
-          await fsPut(rec);
-          fsGot[row.id] = '';
-          const recv = ` · รับเข้าคลัง ${entry.qty} แล้ว`;
-          flash((statusOf(rec) === 'done'
-            ? `ปิดเรื่อง ${rec.po || rec.code} แล้ว`
-            : `รับมาแล้ว ${rec.done_qty} · ยังค้าง ${remainOf(rec)}`) + recv);
+          if (!await startOnce(starting, pairLock, async () => {
+            const day = fsDayNow();
+            /* อ่านเรื่องกับสมุดจากฐานข้อมูลในเครื่องตอนกด ไม่ใช้ของที่ค้างในหน่วยความจำ (codex ข้อ 3)
+             * อีกแท็บอาจเพิ่งกด "มาแล้ว" เรื่องเดียวกัน — ใช้แถวเดิมแล้วยอดค้างเก่าจะรับซ้ำได้ · ซิงค์อาจเพิ่งดึงใบรับเข้ามา */
+            /* codex รอบ 2 ข้อ 8 — เรื่อง: อ่านแถวเดียวด้วยกุญแจหลัก id (ไม่ต้องมี index) · ไม่เจอ (id เก่าในเครื่องเป็นตัวเลขได้) = อ่านทั้งตารางแบบเดิม
+             * สมุด: ยังอ่านทั้งตาราง — index by_code เทียบรหัสแบบตรงตัว แต่แถวเก่าในเครื่องเก็บรหัสเป็นตัวเลขได้ (issue #36 ซ่อมแค่ตอนโหลด)
+             *       และ bomLeftOf เทียบรหัสแบบไม่สนตัวพิมพ์ อ่านผ่าน index แล้วตกแถวรับเข้า = เพดานหลวมเกินจริงแบบเงียบ */
+            const [one, dbEntries] = await Promise.all([db.get('shorts', row.id), db.all('entries')]);
+            const dbShorts = one ? [one] : await db.all('shorts');
+            const cur = freshFollow(normKeysAll(dbShorts), plain(row)), book = normKeysAll(dbEntries);
+            const { rec, entry } = arriveShort(cur, {
+              qty: raw === '' || raw == null ? undefined : Number(raw),
+              person: fsBy.value, device: device.value, date: day, at: atFrom(day), bom: bomNowOf(book, cur)
+            });
+            // ลงสมุดก่อน แล้วค่อยปิดเรื่อง — ถ้าปิดเรื่องไม่สำเร็จ ของยังอยู่ในคลังตามจริง
+            await db.put('entries', [entry]); entries.value.push(entry); db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
+            await fsPut(rec);
+            fsGot[row.id] = '';
+            const recv = ` · รับเข้าคลัง ${entry.qty} แล้ว`;
+            flash((statusOf(rec) === 'done'
+              ? `ปิดเรื่อง ${rec.po || rec.code} แล้ว`
+              : `รับมาแล้ว ${rec.done_qty} · ยังค้าง ${remainOf(rec)}`) + recv);
+          })) flash('กำลังบันทึกอีกเรื่องของ PO + รหัสนี้อยู่ — รอสักครู่แล้วกด "มาแล้ว" ใหม่', true);
         });
       } catch (err) { flash(err.message, true); }
     }
+    /* เพดาน BOM ของ PO ของเรื่อง — ใช้ทั้ง "มาแล้ว" กับ "ทดแทน short" (เจ้าของเคาะ 9 ธ.ค. 2026 · กติกาอยู่ที่ arriveCap / offsetShorts)
+     * bomRowsOf ตัวเดียวกับ shortAll ให้รุ่นสูตรตรงกัน · เรื่องที่ยังไม่มีนิติบุคคล = ไม่คิด (bomLeftOf โยน A3) ปล่อยให้ตัวรับบอกทางออกเอง */
+    const bomNowOf = (book, s) => s.entity ? bomLeftOf(book, s.entity, s.po, s.code,
+      { headerOf: poIdx.value, bomRowsOf: bomIdx.value.rowsOf }) : { left: null, why: '' };
 
     /* บรรทัดในกล่องยืนยัน "เอากลับ" — ล้างเศษที่ยกเลิกตาม (เจ้าของสั่ง 5 ธ.ค. 2026) · หลักฐาน = PO · รหัส · ส่วนต่างที่จะกลับเข้ายอด */
     const fracMsg = fr => fr.length ? `\n\n• ยกเลิกล้างเศษที่ทำหลังใบเหล่านี้ ${fr.length} รายการ`
@@ -2969,7 +2989,7 @@ createApp({
               + '\n\nทำต่อไหม')) return;
           await db.put('entries', [...voids, ...fracs]);
           for (const v of [...voids, ...fracs]) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
-          db.announce('entries');
+          db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
         }
         await fsPut(rec);
         // รับเข้าที่มาจาก "คืนของ แบบ 2" — คืนยอดค้างให้เรื่อง over คู่ด้วย
@@ -3113,7 +3133,7 @@ createApp({
       } catch (err) { console.error(err); return []; }
     });
     const fsNew = computed(() =>
-      shortPending(fsCalc.value.filter(r => !r.why && r.short > SHORT_MIN && !r.tiny), shorts.value));
+      shortPending(fsCalc.value.filter(r => !r.why && r.short > SHORT_MIN && !r.tiny), shorts.value, { entity: entity.value }));
     const fsBlocked = computed(() => fsCalc.value.filter(r => r.why));
     // ⚠️ คิดครั้งเดียวต่อแถวที่แสดง แล้วให้เทมเพลตหยิบจาก Map — เทมเพลตเรียกหลายครั้งต่อแถวทุกครั้งที่จอรีเฟรช
     //    เรียก shortCheckOf ตรง ๆ ในเทมเพลตทำตารางช้าลงสามเท่า (ผู้ตรวจ #115 ข้อ 1)
@@ -3253,7 +3273,7 @@ createApp({
     const foCalc = computed(() => foCalc0.value.filter(r => r.why || r.over >= OVER_MIN));
     /** ที่ยังไม่มีใครตั้งเรื่อง — ตัดคู่ที่ตั้งไว้แล้วออก ไม่งั้นขึ้นซ้ำสองการ์ด */
     const foNew = computed(() =>
-      overPending(foCalc.value.filter(r => !r.why), shorts.value));
+      overPending(foCalc.value.filter(r => !r.why), shorts.value, { entity: entity.value }));
     const foBlocked = computed(() => foCalc.value.filter(r => r.why));
 
     /**
@@ -3290,7 +3310,7 @@ createApp({
     async function foStart(row) {
       try {
         await startOnce(starting, startKey('over', row), async () => {
-          // date: todayLocal() — ตามกฎเดียวกับ fuSave() ข้างล่าง (ผู้ตรวจ #68)
+          // date: todayLocal() — ค่าตั้งต้นของ makeFollow เป็นวันที่แบบ UTC ช่วงตีศูนย์ถึงเจ็ดโมงจะได้เมื่อวาน (ผู้ตรวจ #68)
           const rec = fromOverRow(row, { entity: entity.value, person: fsBy.value,
                                          unit: unitOf(row.code), date: todayLocal(), follows: shorts.value });
           await fsPut(rec);
@@ -3457,12 +3477,13 @@ createApp({
           const pc = rt.mode === 3;
           const picks = rtList.value.map(s => ({ row: plain(s), qty: rt.pick[s.id],
                                                  ...(pc ? { cap: rtCapPo(s), tag: rtPcOf(s).kind + ' RETURN' } : {}) }));
-          const r = offsetShorts(row, picks, { person, device: device.value, date: rt.date, at });
+          const r = offsetShorts(row, picks, { person, device: device.value, date: rt.date, at,
+                                               bomOf: s => bomNowOf(entries.value, s) });
           add = r.entries; recs = [r.overRec, ...r.shortRecs];
           msg = `${pc ? 'PC return' : 'ทดแทน short'} ${r.shortRecs.length} PO รวม ${rtQty.value} จาก over ${row.po} แล้ว`;
         }
         // ลงสมุดก่อน แล้วค่อยบันทึกเรื่อง — บันทึกเรื่องไม่สำเร็จ ของก็เคลื่อนตามจริงแล้ว
-        await db.put('entries', add); entries.value.push(...add); db.announce('entries');
+        await db.put('entries', add); entries.value.push(...add); db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
         for (const r of recs) await fsPut(r);
         rt.row = null;
         flash(`${msg} · คงคลังเหลือ ${foBookOf(row.code)}`);
@@ -3486,7 +3507,7 @@ createApp({
           if (voids.length) {
             await db.put('entries', [...voids, ...fracs]);
             for (const v of [...voids, ...fracs]) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
-            db.announce('entries');
+            db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
           }
           await fsPut(rec);
           // คู่ทดแทน short (คืนของ แบบ 2) — คืนยอดค้างให้เรื่อง short ด้วย
@@ -3562,7 +3583,7 @@ createApp({
           await db.put('entries', [...voids, ...(entry ? [entry] : [])]);
           for (const v of voids) { const i = entries.value.findIndex(e => e.id === v.id); if (i >= 0) entries.value.splice(i, 1, v); }
           if (entry) entries.value.push(entry);
-          db.announce('entries');
+          db.announce('shorts');   // สมุด + เรื่อง (ดู db.onChange)
           if (rec) await fsPut(rec);
           flash(`ลดยอดคืน ${po} · ${code} เหลือ ${keep} แล้ว · คงคลังกลับมา ${cut}`);
         });
@@ -3731,7 +3752,6 @@ createApp({
     const fsFold = reactive({}), foFold = reactive({});
     const foldFlip = (o, k) => { o[k] = !o[k]; };
     const foldAll = (o, groups, shut) => { for (const g of groups) o[g.po] = shut; };
-    const fuShow = ref(false);
     /* ป้าย "จบเรื่องแล้ว" ในแท็บ MRP กดแล้วไปแถวของเรื่องที่ทำให้จบ (เจ้าของสั่ง 15 พ.ย. 2026)
      * ยกเลิก / ไม่ติดตาม = ปุ่มกรอง "ยกเลิกแล้ว" / "ไม่ติดตามแล้ว" ของแท็บ short / over (via.how บอกว่าปุ่มไหน) · ปิดเรื่องตรงยอด = ตารางเรื่องที่ปิดแล้วของแท็บ short
      * เรื่องไหนทำให้จบ ตัดสินที่ shortSettledBy / overSettledBy (follow.js) — ตรงนี้แค่เปิดแท็บแล้วเลื่อนไปหา */
@@ -4139,35 +4159,9 @@ createApp({
       finally { mfBusy.value = false; }
     }
 
-    /* ── คีย์เรื่องใหม่เอง ──────────────────────────────────────────
-     * เรื่อง short เกิดได้จาก: นำเข้าใบแจ้งของ Delta · การ์ด "ยังรับไม่ครบตาม BOM" · ฟอร์มนี้
-     * (ไฟล์ PO เลิกสร้างเรื่องแล้ว 7 พ.ย. 2026 — เรื่องเก่าที่แกะจากคอลัมน์ L ยังอยู่)
-     * ฟอร์มนี้ไว้ลงของที่ Delta แจ้งทางโทรศัพท์หรือทาง LINE */
-    const fu = reactive({ code: '', qty: null, unit: '', po: '', type: 'ขาด',
-                          eta: '', note: '', desc: '', known: false });
-    const onFuCode = () => fillLine(fu);
-    const fuReady = computed(() =>
-      !!(entity.value && fu.code && fu.po && Number(fu.qty) > 0));
-
-    async function fuSave() {
-      try {
-        const row = makeFollow({
-          kind: 'short', entity: entity.value, code: fu.code, qty: Number(fu.qty),
-          unit: fu.unit, po: fu.po, type: fu.type, eta: fu.eta, note: fu.note,
-          // ⚠️ ต้องบอกวันที่เอง — ค่าตั้งต้นของ makeFollow สไลซ์จาก toISOString() ซึ่งเป็น UTC
-          //    ไทยเร็วกว่า 7 ชม. ช่วงตีศูนย์ถึงเจ็ดโมงเช้าจะได้ "แจ้งวันที่" เป็นเมื่อวาน
-          //    หน้าคีย์อื่นใน v2 ใช้ todayLocal() หมดแล้ว การ์ดนี้ต้องตามให้ตรง (ผู้ตรวจ #68)
-          date: todayLocal(),
-          source: 'manual', by: fsBy.value
-        });
-        await fsPut(row);
-        flash(`เพิ่มเรื่อง ${row.po} · ${row.code} แล้ว`);
-        // คง po กับ type ไว้โดยตั้งใจ — ไฟล์เดียวมักแจ้งของขาดหลายรหัสใน PO เดียวกัน
-        // คนคีย์จะได้ไม่ต้องพิมพ์ PO ซ้ำทุกแถว
-        Object.assign(fu, { code: '', qty: null, unit: '', eta: '', note: '',
-                            desc: '', known: false });
-      } catch (err) { flash(err.message, true); }
-    }
+    /* เรื่อง short เกิดได้จาก: นำเข้าใบแจ้งของ Delta · การ์ด "ยังรับไม่ครบตาม BOM" (fromShortRow) เท่านั้น
+     * แผง "เพิ่มเรื่องเอง" (fu / fuSave) ตัดออกแล้ว — เจ้าของสั่ง 8 ธ.ค. 2026 "ทุกอย่างต้องเป็นไปตามไฟล์"
+     * ⚠️ เรื่องเก่าที่เป็น source 'manual' ยังแสดง/ซิงค์ตามเดิม ห้ามลบ 'manual' ออกจาก SOURCES (migrateFollow จะเปลี่ยนป้ายทั้งกอง) */
 
     // ── หน้าแรก ────────────────────────────────────────────────────
     // เป็นรายการงานของวันนี้ ไม่ใช่แค่ตัวเลขสวย ๆ
@@ -4861,9 +4855,8 @@ createApp({
       fsSearch, fsSeg, fsBy, saveFsBy, fsGot, fsNoEntity, fsAll, fsRows,
       fsNew, fsBlocked, fsCheck, fsWhy, fsWhyId, fsWhyPos, fsWhyFlip, fsPn, fsStart, cardPoSO, cardSOTotal, isStarting,
       fsAssign, fsClose, fsDate, fsReopen,
-      fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
-      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
+      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
       foDrops, foDropOnly, foRealOf, foSplitOf, foCalcRowOf, dfx, dfxDrop, dfxCauses, dfxOpen, dfxSave, rtDrop, DROP_NEW_NOTE, dropToOf,
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,

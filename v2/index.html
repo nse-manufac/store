@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-09.4">
+<meta name="app-version" content="2026-12-10.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -170,7 +170,6 @@ button.tag.bp-frac:hover{text-decoration:underline}
    ตัวใหญ่ทั้งหน้า + หัวคอลัมน์อยู่ใต้หัว PO ทุกใบ ให้ผู้สูงอายุอ่านง่าย (เจ้าของขอ 21 พ.ย. 2026) */
 .fol-bar{gap:10px 14px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:flex-end}
 .fol-bar label.f{font-size:14px}
-.fol-add{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#f8fafc}
 /* ปุ่มกรองตัวใหญ่ เต็มแถว ปุ่มที่เลือกเป็นสีน้ำเงินทึบ (เจ้าของขอ 21 พ.ย. 2026 — แบบ MRP เล็กเกินไปสำหรับผู้สูงอายุ) */
 .fol-seg{display:flex;flex:1 1 100%;gap:8px;padding:6px;border-radius:12px}
 .fol-seg button{flex:1 1 0;justify-content:center;height:56px;padding:0 16px;font-size:18px;font-weight:600;color:var(--ink);
@@ -2618,32 +2617,6 @@ textarea{font:inherit}
             <input v-model.trim="fsSearch" placeholder="ค้น PO · P/N · รหัส" style="width:200px">
             <button class="btn" @click="foldAll(fsFold, fsGroups, false)">กางทั้งหมด</button>
             <button class="btn" @click="foldAll(fsFold, fsGroups, true)">พับทั้งหมด</button>
-            <button class="btn" :aria-expanded="fuShow" @click="fuShow = !fuShow">{{ fuShow ? 'ปิดแผงเพิ่มเรื่อง' : 'เพิ่มเรื่องเอง' }}</button>
-          </div>
-          <div v-if="fuShow" class="fol-add">
-            <p class="hint" style="margin:0 0 8px">ของที่ Delta แจ้งทางโทรหรือ LINE · ดูปุ่ม <b>ต้องตั้งเรื่อง</b> ก่อน กันตั้งเรื่องซ้ำ</p>
-            <div class="row">
-              <label class="f" style="width:190px">รหัสวัตถุดิบ
-                <div class="row" style="gap:4px;flex-wrap:nowrap">
-                  <input v-model.trim="fu.code" class="mono grow" style="min-width:0" @change="onFuCode">
-                  <button class="btn" style="padding:6px 10px" title="ค้นจากทะเบียน" @click="openPick(fu)">ค้น</button>
-                </div></label>
-              <label class="f" style="width:140px">PO
-                <input v-model.trim="fu.po" class="mono"></label>
-              <label class="f" style="width:120px">จำนวนที่ขาด
-                <input v-model.number="fu.qty" type="number" step="any" class="mono"></label>
-              <label class="f" style="width:120px">ประเภท
-                <select v-model="fu.type">
-                  <option v-for="t in SHORT_TYPES" :key="t" :value="t">{{ t }}</option>
-                </select></label>
-              <label class="f grow">หมายเหตุ
-                <input v-model="fu.note" placeholder="เช่น แจ้งทางไลน์ 10 ก.ย."></label>
-              <button class="btn primary" style="align-self:flex-end" :disabled="!fuReady" @click="fuSave">เพิ่มเรื่อง</button>
-            </div>
-            <p class="hint" style="margin:8px 0 0" v-if="fu.code">
-              {{ fu.known ? fu.desc : 'ไม่มีรหัสนี้ในทะเบียน — เพิ่มได้ แต่ตรวจให้แน่ก่อน' }}
-              <span v-if="fu.unit">· หน่วย {{ fu.unit }}</span></p>
-            <p class="hint" style="margin:8px 0 0" v-if="!entity">ยังไม่ได้เลือกนิติบุคคลที่หัวจอ — เพิ่มเรื่องไม่ได้</p>
           </div>
         </div>
 
@@ -2805,13 +2778,14 @@ textarea{font:inherit}
               ของมาเป็นรอบ ยอดขาดตรงนี้รวมของที่ยังไม่ถึงรอบด้วย · <b>กดตั้งเรื่องเมื่อแน่ใจว่าใบนั้นไม่มีของมาเพิ่มแล้ว</b><br>
               PO+รหัสที่มีเรื่องเปิดอยู่แล้ว (รวมที่ Delta แจ้ง) ไม่ขึ้นซ้ำ ·
               คู่ที่เพิ่งปิดเรื่องไปด้วยยอดเท่ากับยอดขาดตอนนี้ก็ไม่ขึ้น (ยอดต่างจากเดิมจะขึ้นให้ตั้งเรื่องได้) ·
-              ถ้าต้องตั้งเรื่องคู่ที่ถูกซ่อน ใช้ปุ่ม <b>เพิ่มเรื่องเอง</b> · นับทุกยอดที่ขาด <b>ยกเว้นเศษจากสูตร</b> ของรหัสที่รับมาแล้วบ้าง ที่ต่ำกว่าเกณฑ์ของหน่วย (ชิ้น {{ FRAC_TOL.PCE }} · กก. {{ FRAC_TOL.KGM }} · ม. {{ FRAC_TOL.MTR }}) ซึ่งไม่ขึ้นการ์ดนี้ ·
+              นับทุกยอดที่ขาด <b>ยกเว้นเศษจากสูตร</b> ของรหัสที่รับมาแล้วบ้าง ที่ต่ำกว่าเกณฑ์ของหน่วย (ชิ้น {{ FRAC_TOL.PCE }} · กก. {{ FRAC_TOL.KGM }} · ม. {{ FRAC_TOL.MTR }}) ซึ่งไม่ขึ้นการ์ดนี้ ·
               กด <b>ไม่ติดตาม</b> = ไม่ขึ้นอีกจนกว่ายอดขาดจะมากกว่ายอดในแถวตอนกด</p>
             <p><b>มาแล้ว</b> เว้นช่องยอดไว้ = ปิดทั้งเรื่อง ·
               ใส่ยอดก่อนกด (หรือกด Enter ในช่อง) = ของมาบางส่วน แล้วจะเหลือค้างตามส่วนต่าง<br>
               กด <b>มาแล้ว</b> = บันทึกรับเข้าคลังให้เลยทุกครั้ง อ้าง PO ของเรื่อง · ล็อต = <b>วันที่ของมา</b> (ค่าตั้งต้นคือวันนี้ แก้ย้อนหลังได้) — ไม่ต้องไปคีย์ที่หน้ารับเข้าซ้ำ ·
               กด <b>เอากลับ</b> = ยกเลิกรายการรับเข้านั้นให้ด้วย<br>
               แถวที่ไม่ได้บอกจำนวน (ช่องขึ้นว่า "จำนวน") ต้องใส่จำนวนที่มาก่อนกด<br>
+              รับได้<b>ไม่เกินยอดที่ BOM ของ PO ยังขาด</b> (คิดตอนกด) — ของที่มากับไฟล์ Kit List แล้ว กดซ้ำไม่ผ่าน · เรื่องที่ค้างมากกว่านั้น ต้องใส่ยอดก่อนกด<br>
               ป้าย <b>ต่าง</b> ใต้ <b>ยอดที่ยังค้าง</b> = ยอดขาดที่<b>ระบบคิดได้</b>จากการรับเข้าเทียบสูตรตอนนี้ ไม่เท่ากับยอดที่ยังค้าง
               — <b>กดที่ป้าย</b> เพื่อดูทั้งสองยอดพร้อมเหตุว่าทำไมต่าง (สูตรเปลี่ยนหลังตั้งเรื่อง · จำนวนสั่งเปลี่ยน · รับเข้าไม่ตรงกับที่กด "มาแล้ว" · ยอดมาจากไฟล์ Delta · คู่ PO+รหัสนี้มีอีกเรื่อง) ·
               แถวที่บอกเหตุไม่ได้ ชี้เมาส์ที่ป้ายจะเห็นทั้งสองยอด แล้วไปดูว่าของที่มาแล้วถูกรับเข้าคลังครบหรือยัง · เท่ากันไม่ขึ้นป้าย</p>
