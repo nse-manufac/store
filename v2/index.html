@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-09.2">
+<meta name="app-version" content="2026-12-09.5">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -217,6 +217,21 @@ table.fol.even td.fol-act,table.fol.even tr.fol-th th:last-child{padding-left:56
 .rt-ev > .rt-go{text-align:left;font:inherit;color:inherit;cursor:pointer}
 .rt-ev > .rt-go:hover{border-color:var(--brand);background:var(--soft)}
 .rt-ev .key{background:var(--warnbg);border-color:#f0d799}
+.rt-ev .bad{background:var(--badbg);border-color:var(--bad)} .rt-ev .bad b{color:var(--bad)}
+/* ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) */
+.fo-drop{font:inherit;font-size:18px;font-weight:700;height:48px;padding:0 18px;border-radius:10px;cursor:pointer;color:var(--bad);border:2px solid var(--bad);background:var(--badbg)}
+.fo-drop[aria-pressed="true"]{background:var(--bad);color:#fff}
+.fo-drop.done{color:var(--ok);border-color:var(--ok);background:var(--okbg)}
+td.fo-real{color:var(--bad);font-weight:700}
+.dfx{font-size:18px;line-height:1.5} .dfx h2{margin:0 0 6px;font-size:22px}
+.dfx-ev{display:flex;align-items:center;gap:14px;margin:12px 0}
+.dfx-ev > div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafbfd}
+.dfx-ev > div.bad{background:var(--badbg);border-color:var(--bad)} .dfx-ev > div.bad b{color:var(--bad)}
+.dfx-ev b{display:block;font-size:24px} .dfx-ev .arr{flex:0 0 auto;font-size:26px;color:var(--muted)}
+.dfx table{width:100%;border-collapse:collapse} .dfx th{font-size:16px;text-align:left;padding:6px 10px;border-bottom:2px solid var(--line)}
+.dfx td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top} .dfx th.r,.dfx td.r{text-align:right}
+.dfx tr.cause td{background:var(--badbg)}
+.dfx ol{margin:10px 0 0;padding-left:24px}
 .rt-seg{margin:14px 0}
 .rt-seg button{flex-direction:column;height:64px;gap:2px}
 .rt-seg button small{font-size:12.5px;font-weight:400;opacity:.8}
@@ -258,6 +273,26 @@ textarea{font:inherit}
 .modal-box{background:var(--panel);border-radius:10px;padding:16px;width:min(760px,100%);
   box-shadow:0 12px 40px rgba(0,0,0,.3)}
 .modal-box tbody tr:hover{background:var(--soft)}
+/* ปุ่ม ? + หน้าต่างไทม์ไลน์ทั้งเรื่อง (เจ้าของขอ 8 ธ.ค. 2026) — ตัวใหญ่ คนไม่ถนัดคอมอ่านได้ */
+.btn-help{font:inherit;font-weight:700;font-size:15px;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--brand);
+  background:var(--panel);color:var(--brand);cursor:pointer;padding:0;margin-left:6px;vertical-align:middle;line-height:1}
+.btn-help:hover{background:var(--brand);color:#fff}
+.btn-help:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.slog{font-size:18px;line-height:1.5}
+.slog h2{margin:0 0 6px;font-size:22px}
+.slog-head{margin:0 0 12px}
+.slog-scroll{max-height:62vh;overflow:auto}
+.slog table{width:100%;border-collapse:collapse}
+.slog th{font-size:16px;text-align:left;padding:8px 10px;border-bottom:2px solid var(--line);position:sticky;top:0;background:var(--panel)}
+.slog th.r,.slog td.r{text-align:right}
+.slog td,.slog td.mono{font-size:18px;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+.slog-story td{background:var(--soft)}
+.slog-stop td{background:#fff3cd}
+.slog-cause td{background:var(--badbg)}
+.slog-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:16px}
+.slog-key i{display:inline-block;width:22px;height:16px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+.slog-key i.slog-story{background:var(--soft)} .slog-key i.slog-cause{background:var(--badbg)} .slog-key i.slog-stop{background:#fff3cd}
+.slog-why{color:var(--ink);font-size:17px} .slog-note{color:var(--muted);font-size:17px}
 .notice-body{max-height:55vh;overflow:auto;padding:4px 12px 8px 2px;line-height:1.6}
 .notice-body h3{margin:14px 0 4px;font-size:15px} .notice-body p{margin:2px 0 6px}
 
@@ -2742,7 +2777,8 @@ textarea{font:inherit}
                   <tr v-for="x in g.items" :key="x.s.id" class="fol-it" :data-fid="x.s.id">
                     <td></td><td class="mono">{{ x.s.code }}</td><td class="hint">{{ catOf(x.s.code) || '—' }}</td>
                     <td>{{ mrpName(x.s.code) }}
-                      <div class="hint"><span class="tag" :class="x.mark === 'skip' ? 'mute' : 'warn'">{{ x.mark === 'skip' ? 'ไม่ติดตาม' : 'ยกเลิกเรื่อง' }}</span> {{ stopWhy(x.s) || '(ไม่ได้ใส่เหตุผล)' }}</div></td>
+                      <div class="hint"><span class="tag" :class="x.mark === 'skip' ? 'mute' : 'warn'">{{ x.mark === 'skip' ? 'ไม่ติดตาม' : 'ยกเลิกเรื่อง' }}</span> {{ stopWhy(x.s) || '(ไม่ได้ใส่เหตุผล)' }}
+                        <button class="btn-help" title="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" aria-label="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" @click="slogOpen('short', x.s)" data-slog>?</button></div></td>
                     <!-- หลักฐานว่าขาดน้อยจริงจึงหยุดตาม: ตาม BOM − รับเข้า = ขาด แล้ววันที่+คนที่หยุด (เจ้าของสั่ง 24 พ.ย. 2026)
                          ไม่มีวันที่ตั้งเรื่อง — หลายแถวไม่ติดตามตั้งแต่ยังไม่ตั้งเรื่อง · ตัวเลขคิดใน stopEvidence (master/follow.js) -->
                     <td class="mono r hint">{{ stopEvidence(x.s).bom == null ? '—' : mrpNum(stopEvidence(x.s).bom) }}</td>
@@ -3272,6 +3308,10 @@ textarea{font:inherit}
                     <td class="mono r">{{ mrpNum(s.qty) }} <span class="hint">{{ s.unit }}</span></td>
                     <td class="mono r">{{ mrpNum(Number(s.done_qty) || 0) }} <span class="hint">{{ s.unit }}</span></td>
                     <td class="mono r"><b>{{ mrpNum(remainOf(s)) }}</b> <span class="hint">{{ s.unit }}</span></td></tr></tbody></table></div></div>
+            <!-- ปุ่มกรองเรื่องที่ยอดเกินลดลง (เจ้าของสั่ง 8 ธ.ค. 2026) · แก้ครบแล้วขึ้น ✓ ให้กดกลับไปดูทุกเรื่อง -->
+            <button v-if="foSeg === 'open' && (foDrops.size || foDropOnly)" type="button" class="fo-drop" :class="{ done: !foDrops.size }"
+                    :aria-pressed="foDropOnly" @click="foDropOnly = !foDropOnly" data-fodrop>
+              {{ foDrops.size ? `ยอดเกินลดลง ${foDrops.size} เรื่อง` : 'ไม่มีเรื่องที่ยอดเกินลดลง ✓' }}</button>
             <div class="grow"></div>
             <input v-model.trim="foSearch" placeholder="ค้น PO · P/N · รหัส" style="width:200px">
             <button class="btn" @click="foldAll(foFold, foGroups, false)">กางทั้งหมด</button>
@@ -3292,7 +3332,7 @@ textarea{font:inherit}
                 <td class="mono"><b>{{ g.po }}</b></td><td class="mono hint">{{ poDateOf(g.po) || '—' }}</td><td class="mono">{{ g.code }}</td><td class="hint">{{ catOf(g.code) || '—' }}</td>
                 <td class="mono r">{{ g.recv != null ? mrpNum(g.recv) : '—' }}</td>
                 <td class="mono r">{{ g.bom_qty != null ? mrpNum(g.bom_qty) : '—' }}</td>
-                <td class="mono r">{{ g.excess != null ? mrpNum(g.excess) : '—' }}</td>
+                <td class="mono r">{{ g.excess != null ? mrpNum(g.excess) : '—' }}<div v-if="g.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(g.lack) }}</div></td>
                 <td class="mono r">{{ g.sentBack != null ? mrpNum(g.sentBack) : mrpNum(g.total) }}</td>
                 <td class="mono r"><b v-if="g.verdict === 'over'" style="color:var(--bad)">{{ mrpNum(g.extra) }}</b><span v-else-if="g.verdict === 'ok'" class="tag ok">ไม่เกิน</span><span v-else>—</span></td>
               </tr>
@@ -3349,10 +3389,10 @@ textarea{font:inherit}
           <div class="scroll" style="max-height:none">
           <!-- ช่องตัวเลขกว้างเท่ากัน + เว้นหน้าช่องปุ่ม ให้ช่องไฟระหว่างคอลัมน์พอ ๆ กัน แบบเดียวกับ short (เจ้าของขอ 26 พ.ย. 2026) -->
           <table class="fol even">
-            <colgroup><col style="width:28px"><col style="width:132px"><col style="width:116px"><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:360px"></colgroup>
+            <colgroup><col style="width:28px"><col style="width:132px"><col style="width:116px"><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col v-if="foSeg === 'open'" style="width:150px"><col style="width:360px"></colgroup>
             <tbody v-for="g in foDraw" :key="g.po" :class="{ shut: foFold[g.po] }">
               <tr class="fol-po" @click="foldFlip(foFold, g.po)" :aria-expanded="!foFold[g.po]">
-                <td colspan="8"><span class="fol-head">
+                <td :colspan="foSeg === 'open' ? 9 : 8"><span class="fol-head">
                   <span class="fold-i">{{ foFold[g.po] ? '▸' : '▾' }}</span>
                   <span class="mono hint">{{ poDateOf(g.po) || 'ไม่มีวันที่' }}</span>
                   <b class="mono">{{ g.po || '(ไม่มีเลข PO)' }}</b>
@@ -3364,7 +3404,7 @@ textarea{font:inherit}
               <template v-if="!foFold[g.po]">
                 <!-- หัวคอลัมน์อยู่ใต้หัว PO ทุกใบ ตัวใหญ่ (เจ้าของขอ 21 พ.ย. 2026 — หัวเล็ก ๆ บนสุดผู้สูงอายุมองไม่เห็น) -->
                 <tr v-if="foSeg === 'new'" class="fol-th"><th></th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ</th><th class="r">ตามสูตร</th><th class="r">รับมาแล้ว</th><th class="r">เกิน</th><th></th></tr>
-                <tr v-if="foSeg === 'open'" class="fol-th"><th></th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ · วันที่ตั้งเรื่อง</th><th class="r">ยอดที่ตั้งเรื่อง</th><th class="r">ยอดที่คืนแล้ว</th><th class="r">ยอดที่ยังค้าง</th><th></th></tr>
+                <tr v-if="foSeg === 'open'" class="fol-th"><th></th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ · วันที่ตั้งเรื่อง</th><th class="r">ยอดที่ตั้งเรื่อง</th><th class="r">ยอดที่คืนแล้ว</th><th class="r">ยอดที่ยังค้าง</th><th class="r">ยอดที่เกินจริงตอนนี้</th><th></th></tr>
                 <tr v-if="foSeg === 'done'" class="fol-th"><th></th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ</th><th class="r">วันที่ตั้งเรื่อง</th><th class="r">ยอดที่ตั้งเรื่อง</th><th class="r">วันที่คืนครบ</th><th><span class="fol-got">ยอดที่คืน</span></th></tr>
                 <tr v-if="isStopSeg(foSeg)" class="fol-th"><th></th><th>รหัส</th><th>หมวดหมู่</th><th>วัตถุดิบ · เหตุผล</th><th class="r">ยอดตาม BOM</th><th class="r">ยอดที่รับเข้า</th><th class="r">ยอดที่เกิน</th><th><span class="fol-got">วันที่หยุดติดตาม</span></th></tr>
                 <template v-if="foSeg === 'new'">
@@ -3384,7 +3424,12 @@ textarea{font:inherit}
                     <!-- สกิล record-ui-evidence (เจ้าของขอ 26 พ.ย. 2026): ตั้งไว้ − คืนแล้ว = ยังค้าง ให้เห็นการลบในแถวเดียว
                          วันที่ · คนตั้งเรื่อง ใต้ชื่อ · ที่มาของยอดที่ตั้งเรื่อง = รับมา − ตามสูตร (ตอนตั้งเรื่อง) · เรื่องจาก Delta ไม่มียอดตามสูตร = ส่งจริง − สั่ง -->
                     <td>{{ mrpName(r.s.code) }}
-                      <div class="hint">ตั้งเรื่อง <span class="mono">{{ r.s.date || '—' }}</span><template v-if="r.s.created_by"> · {{ r.s.created_by }}</template></div>
+                      <div class="hint">ตั้งเรื่อง <span class="mono">{{ r.s.date || '—' }}</span><template v-if="r.s.created_by"> · {{ r.s.created_by }}</template>
+                        <span v-if="r.s.note === DROP_NEW_NOTE" class="tag" style="margin-left:4px">{{ DROP_NEW_NOTE }}</span></div>
+                      <!-- ยอดเกินจริงน้อยกว่ายอดค้าง (เจ้าของสั่ง 8 ธ.ค. 2026) · ? = ไทม์ไลน์ทั้งเรื่อง เห็นว่ายกเลิกรับเข้าใบไหน -->
+                      <div v-if="foDrops.get(r.s.id) || r.s.note === DROP_NEW_NOTE" style="margin-top:4px">
+                        <span v-if="foDrops.get(r.s.id)" class="tag bad">ยอดเกินลดลง</span>
+                        <button class="btn-help" title="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" aria-label="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" @click="slogOpen('over', r.s)" data-slog>?</button></div>
                       <!-- โชว์การลบเฉพาะเมื่อลงตัวกับยอดที่ตั้งเรื่องจริง — เช็กที่ overSetEvidence (master/follow.js · ผู้ตรวจ #197) -->
                       <template v-for="ev in [overSetEv(r.s)]" :key="'ev' + r.s.id">
                         <div v-if="ev && ev.from === 'bom'" class="hint">ตอนตั้งเรื่อง: รับมา <span class="mono">{{ mrpNum(ev.recv) }}</span> − ตามสูตร <span class="mono">{{ mrpNum(ev.base) }}</span></div>
@@ -3393,7 +3438,13 @@ textarea{font:inherit}
                     <td class="mono r">{{ mrpNum(r.s.qty) }} <span class="hint">{{ r.s.unit }}</span></td>
                     <td class="mono r">{{ mrpNum(Number(r.s.done_qty) || 0) }} <span class="hint">{{ r.s.unit }}</span></td>
                     <td class="mono r fol-key">{{ mrpNum(r.remain) }} <span class="hint">{{ r.s.unit }}</span></td>
+                    <td class="mono r" :class="foDrops.get(r.s.id) ? 'fo-real' : 'fol-key'" data-foreal>
+                      <template v-if="foRealOf(r.s) == null">—</template>
+                      <template v-else>{{ mrpNum(Math.max(0, foRealOf(r.s))) }} <span class="hint">{{ r.s.unit }}</span>
+                        <div v-if="foSplitOf(r.s).back > 0" class="hint">คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}</div></template></td>
                     <td class="fol-act">
+                      <button v-if="foDrops.get(r.s.id)" class="btn danger" :disabled="dfx.busy" @click="dfxOpen(r.s)" data-dfx>
+                        {{ foDrops.get(r.s.id).to > 0 ? 'ลดยอดเรื่องเหลือ ' + mrpNum(foDrops.get(r.s.id).to) : 'ปิดเรื่อง · ไม่เกินแล้ว' }}</button>
                       <!-- คืนของ = เปิดหน้าต่าง เลือกแบบ · ยอด · วันที่ · ผู้คืน (เจ้าของสั่ง 27 พ.ย. 2026 — แทนช่องยอด + คืนแล้ว + รายละเอียด…) -->
                       <button class="btn primary" @click="openReturn(r.s)">คืนของ</button>
                       <button v-if="r.st==='partial'" class="btn-q" :disabled="starting.has('foreopen|' + r.s.id)" @click="foReopen(r.s)">เอากลับ</button>
@@ -3417,24 +3468,25 @@ textarea{font:inherit}
                   <tr v-for="x in g.items" :key="x.s.id" class="fol-it" :data-fid="x.s.id">
                     <td></td><td class="mono">{{ x.s.code }}</td><td class="hint">{{ catOf(x.s.code) || '—' }}</td>
                     <td>{{ mrpName(x.s.code) }}
-                      <div class="hint"><span class="tag" :class="x.mark === 'skip' ? 'mute' : 'warn'">{{ x.mark === 'skip' ? 'ไม่ติดตาม' : 'ยกเลิกเรื่อง' }}</span> {{ stopWhy(x.s) || '(ไม่ได้ใส่เหตุผล)' }}</div></td>
+                      <div class="hint"><span class="tag" :class="x.mark === 'skip' ? 'mute' : 'warn'">{{ x.mark === 'skip' ? 'ไม่ติดตาม' : 'ยกเลิกเรื่อง' }}</span> {{ stopWhy(x.s) || '(ไม่ได้ใส่เหตุผล)' }}
+                        <button class="btn-help" title="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" aria-label="ดูว่าเกิดอะไรขึ้นทั้งเรื่อง" @click="slogOpen('over', x.s)" data-slog>?</button></div></td>
                     <!-- หลักฐานว่าเกินน้อยจริงจึงหยุดตาม: รับเข้า − คืนไปแล้ว − ตาม BOM = เกิน · อ่านจากสมุดคลังสด (เจ้าของเลือก 25 พ.ย. 2026)
-                         ตัวเลขคิดใน overStopEvidence (master/follow.js) · ยอดเกินตอนนี้ไม่เท่าตอนหยุด = บอก "ตอนหยุด X" ด้วย -->
+                         ตัวเลขคิดใน overStopEvidence (master/follow.js) · ยอดตอนหยุดและที่ขยับหลังจากนั้นดูได้จากปุ่ม ? (storyLog) -->
                     <template v-for="ev in [foStopEv(x.s)]" :key="x.s.id">
                       <td class="mono r hint">{{ mrpNum(ev.bom) }}</td>
                       <td class="mono r hint">{{ mrpNum(ev.recv) }}<div v-if="ev.back > 0">คืนไปแล้ว {{ mrpNum(ev.back) }}</div></td>
-                      <td class="mono r fol-key">{{ mrpNum(ev.over) }} <span v-if="ev.over != null" class="hint">{{ x.s.unit }}</span>
-                        <div v-if="ev.moved" class="hint" style="font-weight:400;font-size:14px">ตอนหยุด {{ mrpNum(ev.stopAt) }}</div></td>
+                      <td class="mono r fol-key">{{ mrpNum(ev.over) }} <span v-if="ev.over != null" class="hint">{{ x.s.unit }}</span></td>
                     </template>
                     <td class="fol-act"><span class="fol-got mono hint">{{ localDate(x.s.void_at) }}<div v-if="x.s.void_by">{{ x.s.void_by }}</div></span>
-                      <button class="btn" :disabled="starting.has('forestart|' + x.s.id)" @click="foRestart(x.s)">กลับมาติดตาม</button></td>
+                      <!-- ปิดด้วยปุ่มลดยอดตอนเกินจริง 0 = ไม่มีอะไรให้กลับมาตาม · เกินใหม่ขึ้นที่ "ต้องตั้งเรื่อง" เอง (restartOver ก็ไม่ให้) -->
+                      <button v-if="dropToOf(x.s) !== 0" class="btn" :disabled="starting.has('forestart|' + x.s.id)" @click="foRestart(x.s)">กลับมาติดตาม</button></td>
                   </tr>
                 </template>
               </template>
             </tbody>
-            <tbody v-if="!foGroups.length"><tr><td colspan="8" class="empty">
+            <tbody v-if="!foGroups.length"><tr><td :colspan="foSeg === 'open' ? 9 : 8" class="empty">
               {{ foSearch ? 'ไม่มีเรื่องที่ตรงกับคำค้น' : foSeg === 'new' ? 'ไม่มีของเกินที่ต้องคืน — ยอดที่ต่ำกว่า 1 หน่วยไม่นับว่าเกิน'
-                 : foSeg === 'open' ? 'ไม่มีเรื่องรอคืน' : 'ยังไม่มีเรื่องในกลุ่มนี้' }}</td></tr></tbody>
+                 : foSeg === 'open' ? (foDropOnly ? 'ไม่มีเรื่องที่ยอดเกินลดลง ✓' : 'ไม่มีเรื่องรอคืน') : 'ยังไม่มีเรื่องในกลุ่มนี้' }}</td></tr></tbody>
           </table>
           </div>
           <p class="hint" style="margin:8px 0 0" v-if="(foSeg === 'open' || foSeg === 'done') && foAll.length > foRows.length">
@@ -4068,6 +4120,32 @@ textarea{font:inherit}
         </div>
       </div>
       <!-- แก้รายการจ่ายจากการ์ด (รหัสหน้ารายรหัส · เจ้าของสั่ง 29 พ.ย. 2026) — กฎเดียวกับกล่องแก้หน้าราย P/N (poFixCheck · เจ้าของสั่ง 3 ธ.ค. 2026) -->
+      <!-- ไทม์ไลน์ทั้งเรื่อง — ปุ่ม ? ในปุ่มกรอง ยกเลิกแล้ว / ไม่ติดตามแล้ว ของ short และ over (เจ้าของขอ 8 ธ.ค. 2026)
+           เหตุผลที่พนักงานพิมพ์สั้นเกินจะเข้าใจ — โชว์ทุกเหตุการณ์ของคู่ PO + รหัสนี้แทน · ตรรกะ storyLog (master/follow.js) -->
+      <div class="modal" v-if="slog.open && slog.s" @click.self="slog.open=false">
+        <div class="modal-box slog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-labelledby="slogTitle" data-slog-box>
+          <h2 id="slogTitle">เกิดอะไรขึ้นกับเรื่องนี้</h2>
+          <div class="slog-head">PO <b class="mono">{{ slog.s.po }}</b> · <b class="mono">{{ slog.s.code }}</b> {{ mrpName(slog.s.code) }} · หน่วย {{ slog.s.unit || '—' }}</div>
+          <div class="slog-scroll"><table>
+            <thead><tr><th>วันที่ · เวลา</th><th>เกิดอะไรขึ้น</th><th class="r">จำนวน</th><th>ใครทำ</th>
+              <th class="r">ยอดรับเข้ารวม</th><th class="r">ยอดตาม BOM</th><th class="r" style="white-space:nowrap">{{ slog.kind === 'over' ? 'ยอดเกิน' : 'เกิน / ขาด' }}</th></tr></thead>
+            <!-- ยอดตาม BOM ทุกแถว ให้เทียบรับเข้ารวมได้ทีละบรรทัด (เจ้าของสั่ง 8 ธ.ค. 2026) · สีพื้น: ฟ้า = เรื่อง · แดง = ยกเลิกรับเข้า / ส่งคืน · เหลือง = หยุดเรื่อง -->
+            <tbody><tr v-for="(r, i) in slogRows" :key="i" :class="SLOG_ROW(r)">
+              <td class="mono" style="white-space:nowrap">{{ localDateTime(r.at) }}</td>
+              <td><b>{{ SLOG_ACT[r.act] }}</b><div v-if="r.why" class="slog-why">เหตุผล: {{ r.why }}</div><div v-else-if="r.note" class="slog-note">{{ r.note }}</div></td>
+              <td class="mono r" style="white-space:nowrap">{{ SLOG_SIGN[r.act] || '' }}{{ mrpNum(r.qty) }}</td>
+              <td>{{ r.by || '—' }}</td>
+              <td class="mono r">{{ mrpNum(r.net) }}</td>
+              <td class="mono r">{{ r.bom == null ? '—' : mrpNum(r.bom) }}</td>
+              <td class="mono r" style="white-space:nowrap"><span v-if="r.diff == null">—</span><template v-else-if="r.diff > 0">เกิน <b>{{ mrpNum(r.diff) }}</b></template>
+                <span v-else-if="slog.kind === 'over'" class="slog-note">ไม่เกิน</span>
+                <span v-else-if="r.diff < 0" style="color:var(--bad)">ขาด <b>{{ mrpNum(-r.diff) }}</b></span><template v-else>พอดี <b>0</b></template></td></tr>
+            <tr v-if="!slogRows.length"><td colspan="7" class="empty">ไม่มีรายการ</td></tr></tbody>
+          </table></div>
+          <div class="slog-key"><span><i class="slog-story"></i>เรื่องคืนของ / ตามของ</span><span><i class="slog-cause"></i>ยกเลิกรับเข้า / ส่งคืน</span><span><i class="slog-stop"></i>ยกเลิกเรื่อง / ไม่ติดตาม</span></div>
+          <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn primary" @click="slog.open=false">ปิด</button></div>
+        </div>
+      </div>
       <div class="modal" v-if="cdFix.open && cdFixSrc" @click.self="cdFix.open=false">
         <div class="modal-box" style="width:min(640px,100%)" role="dialog" aria-modal="true">
           <h2>แก้รายการจ่าย</h2>
@@ -4356,7 +4434,8 @@ textarea{font:inherit}
           <div class="rt-ev" v-if="chkCalc && !chkCalc.why">
             <div><span class="hint">ยอดที่รับมา</span><b class="mono">{{ mrpNum(chkCalc.recv) }}</b></div>
             <div><span class="hint">ยอดตามสูตร</span><b class="mono">{{ mrpNum(chkCalc.bom_qty) }}</b></div>
-            <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkCalc.recv - chkCalc.bom_qty) }}</b></div>
+            <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkEx.excess) }}</b>
+              <span v-if="chkEx.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(chkEx.lack) }}</span></div>
             <div><span class="hint">ยอดที่คืนไปรวม</span><b class="mono">{{ mrpNum(chkCalc.sentBack) }}</b></div>
             <!-- ตัดเพดานด้วยยอดที่คืนไปรวม — over ติดลบเพราะรับมายังไม่ถึงสูตรก็มี ไม่ใช่ของที่คืนออกไป (ผู้ตรวจ #235 รอบ 3 ข้อ 1) -->
             <div :class="{key: chkOver > 0}"><span class="hint">ยอดที่คืนเกินไป</span>
@@ -4428,7 +4507,10 @@ textarea{font:inherit}
           <div class="rt-ev">
             <div><span class="hint">ยอดที่ตั้งเรื่อง</span><b class="mono">{{ mrpNum(rt.row.qty) }}</b></div>
             <div><span class="hint">ยอดที่คืนแล้ว</span><b class="mono">{{ mrpNum(Number(rt.row.done_qty) || 0) }}</b></div>
-            <div class="key"><span class="hint">ยอดที่ยังค้าง (คืนได้ไม่เกินนี้)</span><b class="mono">{{ mrpNum(rtRemain) }} <span class="hint">{{ rt.row.unit }}</span></b></div>
+            <div class="key"><span class="hint">ยอดที่ยังค้าง</span><b class="mono">{{ mrpNum(rtRemain) }} <span class="hint">{{ rt.row.unit }}</span></b></div>
+            <!-- คืนได้ไม่เกินยอดที่ยังค้าง และไม่เกินยอดที่เกินจริงตอนนี้ (เจ้าของสั่ง 8 ธ.ค. 2026) -->
+            <div :class="rtDrop ? 'bad' : ''" data-rtreal><span class="hint">ยอดที่เกินจริงตอนนี้</span>
+              <b class="mono">{{ foRealOf(rt.row) == null ? '—' : mrpNum(Math.max(0, foRealOf(rt.row))) }}</b></div>
             <!-- กดได้ → หน้ายอดคงคลังค้นรหัสนี้ให้ (เจ้าของขอ 2 ธ.ค. 2026) · rtGoStock -->
             <button type="button" class="rt-go" data-rtgo @click="rtGoStock"><span class="hint">คงคลังตอนนี้ (ทุก PO) ›</span><b class="mono">{{ mrpNum(rtBook) }}</b></button>
           </div>
@@ -4468,6 +4550,11 @@ textarea{font:inherit}
             <div v-if="rt.mode === 2 && rtShorts.length > rtList.length" class="hint" style="margin-top:6px">
               อีก {{ rtShorts.length - rtList.length }} PO ไฟล์ PO แจ้ง PC / MC RETURN — อยู่ในแบบ 3</div>
           </template>
+          <!-- ยอดเกินลดลง = แก้เรื่องให้ตรงก่อนได้ทันที แล้วกลับมากล่องคืนของของเรื่องใหม่ (guided fix) -->
+          <div class="msg bad" v-if="rtDrop" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-rtdrop>
+            <span class="tag bad">ยอดเกินลดลง</span><span>ค้าง <b class="mono">{{ mrpNum(rtDrop.remain) }}</b> → เกินจริง <b class="mono">{{ mrpNum(rtDrop.to) }}</b></span>
+            <span class="grow"></span>
+            <button class="btn danger" :disabled="dfx.busy" @click="dfxOpen(rt.row, true)">{{ rtDrop.to > 0 ? 'ลดยอดเรื่องเหลือ ' + mrpNum(rtDrop.to) : 'ปิดเรื่อง · ไม่เกินแล้ว' }}</button></div>
           <div class="msg bad" v-if="rtProblem"><b>{{ rtProblem }}</b></div>
           <div class="msg ok" v-else-if="rtQty > 0">
             <template v-if="rt.mode === 1">คืน <b>{{ mrpNum(rtQty) }}</b> ให้ Delta → over ของ {{ rt.row.po }} เหลือค้าง <b>{{ mrpNum(rtRemain - rtQty) }}</b>
@@ -4481,6 +4568,41 @@ textarea{font:inherit}
             <button class="btn" @click="rt.row=null">ปิด</button>
             <button class="btn primary" :disabled="!rtReady" @click="saveReturnPop">{{ rt.busy ? 'กำลังบันทึก...' : 'บันทึกการคืน' }}</button>
           </div>
+        </div>
+      </div>
+
+      <!-- ════════ ลดยอดเรื่อง over ให้เท่ายอดที่เกินจริง (เจ้าของสั่ง 8 ธ.ค. 2026) ════════
+           หลักฐาน: ค้าง → เกินจริง (รับเข้า − คืนไปแล้ว − ตาม BOM) + เหตุที่ยอดเปลี่ยน · ตรรกะ overDropFix (master/follow.js) -->
+      <div class="modal" v-if="dfx.open && dfx.s" @click.self="dfx.open=false">
+        <div class="modal-box dfx" style="width:min(860px,100%)" role="dialog" aria-modal="true" data-dfx-box>
+          <h2>{{ dfxDrop && dfxDrop.to > 0 ? 'ลดยอดเรื่องให้เท่ายอดที่เกินจริง' : 'ปิดเรื่อง · ไม่เกินแล้ว' }}</h2>
+          <div>PO <b class="mono">{{ dfx.s.po }}</b> · <b class="mono">{{ dfx.s.code }}</b> {{ mrpName(dfx.s.code) }} · ตั้งเรื่อง <span class="mono">{{ dfx.s.date || '—' }}</span><template v-if="dfx.s.created_by"> · {{ dfx.s.created_by }}</template></div>
+          <template v-if="dfxDrop">
+            <div class="dfx-ev">
+              <div><span class="hint">ยอดที่ยังค้างในเรื่อง</span><b class="mono">{{ mrpNum(dfxDrop.remain) }} <span class="hint">{{ dfx.s.unit }}</span></b></div>
+              <span class="arr">→</span>
+              <div class="bad"><span class="hint">ยอดที่เกินจริงตอนนี้</span><b class="mono">{{ mrpNum(dfxDrop.to) }} <span class="hint">{{ dfx.s.unit }}</span></b>
+                <template v-for="c in [foCalcRowOf(dfx.s.po, dfx.s.code)]" :key="'c'">
+                  <span v-if="c" class="hint mono">รับเข้า {{ mrpNum(c.recv) }}<template v-if="c.sentBack"> − คืนไปแล้ว {{ mrpNum(c.sentBack) }}</template> − BOM {{ mrpNum(c.bom_qty) }}</span></template></div>
+            </div>
+            <table v-if="dfxCauses.length">
+              <thead><tr><th>วันที่ · เวลา</th><th>เกิดอะไรขึ้นหลังตั้งเรื่อง</th><th class="r">จำนวน</th><th>ใครทำ</th></tr></thead>
+              <tbody><tr v-for="(c, i) in dfxCauses" :key="i" :class="{ cause: c.act === 'void-recv' || c.act === 'back' }">
+                <td class="mono">{{ c.at ? localDateTime(c.at) : '—' }}</td>
+                <td><b>{{ c.act === 'bom' ? 'ยอดตาม BOM เปลี่ยน' : SLOG_ACT[c.act] }}</b><div v-if="c.why">เหตุผล: {{ c.why }}</div></td>
+                <td class="mono r">{{ c.act === 'bom' ? mrpNum(c.from) + ' → ' + mrpNum(c.qty) : (SLOG_SIGN[c.act] || '') + mrpNum(c.qty) }}</td>
+                <td>{{ c.by || '—' }}</td></tr></tbody>
+            </table>
+            <ol>
+              <li>เรื่องเดิมย้ายไป <b>ยกเลิกแล้ว</b> — ระบบเขียนเหตุผลให้</li>
+              <li v-if="dfxDrop.to > 0">ตั้งเรื่องใหม่ <b class="mono">{{ mrpNum(dfxDrop.to) }}</b> {{ dfx.s.unit }} ไว้ที่ <b>รอคืน</b><template v-if="dfx.back"> แล้วกลับไปกล่องคืนของ</template></li>
+              <li v-else>ไม่ตั้งเรื่องใหม่ — ไม่มีของเกินเหลือ</li>
+            </ol>
+          </template>
+          <div v-else class="msg ok">ยอดเกินจริงไม่ได้น้อยกว่ายอดค้างแล้ว — ไม่ต้องแก้</div>
+          <div class="row" style="margin-top:14px"><div class="grow"></div>
+            <button class="btn" @click="dfx.open=false">ยกเลิก</button>
+            <button class="btn danger" :disabled="!dfxDrop || dfx.busy" @click="dfxSave" data-dfx-ok>{{ dfx.busy ? 'กำลังบันทึก...' : 'ยืนยัน' }}</button></div>
         </div>
       </div>
 

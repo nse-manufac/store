@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import { cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, overSetEvidence } from '../v2/master/follow.js';
-import { returnOver, returnOverWarn, overExceedWarn, partNoOf, buyPrice, buySum, money2 } from '../v2/master/follow.js';
+import { returnOver, returnOverWarn, returnOverProblem, partNoOf, buyPrice, buySum, money2 } from '../v2/master/follow.js';
 import { writeBuyPo } from '../v2/export/bincard.js';
 import { offsetShorts, pairIdOf, PAIR_SUFFIX, pairTwins, splitPairs, pairedInQty, pcCapLeft, reopenShort as reopenShortP } from '../v2/master/follow.js';
 import { buyRequest, REQ_FIELDS, cancelBuy } from '../v2/master/follow.js';
@@ -720,12 +720,14 @@ ok('ยกเลิกเรื่องใช้ voidFollow ไม่ใช่�
   const headO = (foverSrc.match(/<tr v-if="foSeg === 'open'" class="fol-th">.*?<\/tr>/) || [''])[0];
   const colsO = [...headO.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
   // 27 พ.ย. 2026: ช่องปุ่มไม่มีหัว — ยอดที่คืนรอบนี้ย้ายเข้าหน้าต่างคืนของ
-  ok('รอคืน: หัวคอลัมน์ ยอดที่ตั้งเรื่อง → ยอดที่คืนแล้ว → ยอดที่ยังค้าง → ช่องปุ่ม (8 ช่องเท่า colgroup)',
-     colsO.length === 8 && colsO[3] === 'วัตถุดิบ · วันที่ตั้งเรื่อง' && colsO[4] === 'ยอดที่ตั้งเรื่อง' && colsO[5] === 'ยอดที่คืนแล้ว'
-     && colsO[6] === 'ยอดที่ยังค้าง' && colsO[7] === '', JSON.stringify(colsO));
+  // 8 ธ.ค. 2026: + ยอดที่เกินจริงตอนนี้ ข้างยอดที่ยังค้าง (เจ้าของสั่ง) — ช่องที่ 9 มีเฉพาะปุ่มกรองรอคืน
+  ok('รอคืน: หัวคอลัมน์ ยอดที่ตั้งเรื่อง → ยอดที่คืนแล้ว → ยอดที่ยังค้าง → ยอดที่เกินจริงตอนนี้ → ช่องปุ่ม (9 ช่อง)',
+     colsO.length === 9 && colsO[3] === 'วัตถุดิบ · วันที่ตั้งเรื่อง' && colsO[4] === 'ยอดที่ตั้งเรื่อง' && colsO[5] === 'ยอดที่คืนแล้ว'
+     && colsO[6] === 'ยอดที่ยังค้าง' && colsO[7] === 'ยอดที่เกินจริงตอนนี้' && colsO[8] === '', JSON.stringify(colsO));
   const colgO = (foverSrc.match(/<colgroup>.*?<\/colgroup>/) || [''])[0];
-  ok('รอคืน: colgroup 8 ช่อง · ตาราง fol even (ช่องไฟเท่ากัน)',
-     (colgO.match(/<col\b/g) || []).length === 8 && foverSrc.includes('<table class="fol even">'), colgO);
+  ok('รอคืน: colgroup 8 ช่อง + ช่องที่ 9 เฉพาะรอคืน · หัว PO / แถวว่างกว้างตาม · ตาราง fol even (ช่องไฟเท่ากัน)',
+     (colgO.match(/<col\b/g) || []).length === 9 && (colgO.match(/<col v-if="foSeg === 'open'"/g) || []).length === 1
+     && (foverSrc.match(/:colspan="foSeg === 'open' \? 9 : 8"/g) || []).length === 2 && foverSrc.includes('<table class="fol even">'), colgO);
   ok('รอคืน: ยอดที่คืนแล้วอ่านจาก done_qty · ที่มาของยอดตั้งเรื่องผ่าน overSetEvidence (ไม่เขียนเงื่อนไขในเทมเพลต)',
      foverSrc.includes('{{ mrpNum(Number(r.s.done_qty) || 0) }}')
      && foverSrc.includes('<template v-for="ev in [overSetEv(r.s)]"') && !foverSrc.includes('รับมา <span class="mono">{{ mrpNum(r.s.recv_qty) }}</span> −'));
@@ -2401,7 +2403,7 @@ console.log('\n=== OR. over: คืนแล้วกดทีเดียว (�
   }
   // วันที่คืนตั้งใหม่เป็นวันนี้ทุกครั้งที่เปิดหน้าต่าง จึงไม่ค้างข้ามคืนแบบช่องถาวรเดิม
   ok('จอ: วันที่คืนเป็นวันนี้ทุกครั้งที่เปิดหน้าต่าง (ไม่ค้างข้ามคืน)',
-     /function openReturn\(row\) \{[\s\S]{0,200}date: todayLocal\(\)/.test(appR));
+     /function openReturn\(row\) \{[\s\S]{0,450}date: todayLocal\(\)/.test(appR));
   ok('จอ: ปุ่มบันทึกกันกดซ้ำระหว่างเซฟ · แบบ 1 ใช้ returnOver ตัวเดียวกับทางเดิม',
      /if \(!rtReady\.value \|\| futureBlocked\(rt\.date\)\) return;\s*rt\.busy = true;/.test(appR) && /!rt\.busy/.test(appR)
      && /const \{ rec, entry \} = returnOver\(row, \{/.test(appR));
@@ -2455,19 +2457,18 @@ console.log('\n=== OS. over: ยกเลิกเรื่อง / ไม่ต
   ok('จอ: ไม่ติดตามในการ์ดคิดได้ · ยกเลิกเรื่องจาง · การ์ดยกเลิก/ไม่ติดตาม · กลับมาติดตาม · เตือนก่อนยกเลิก',
      htmlO.includes('@click="foSkip(r)">ไม่ติดตาม</button>') && htmlO.includes(`:disabled="starting.has('fovoid|' + r.s.id)"`)
      && htmlO.includes("<template v-if=\"isStopSeg(foSeg)\">") && htmlO.includes('@click="foRestart(x.s)">กลับมาติดตาม</button>')
-     && /const warn = cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\)\);\s*if \(warn && !confirm\(/.test(appO) && /cancelOver\(plain\(row\), \{ by: fsBy\.value, why \}\)/.test(appO));
+     && /const warn = cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\), foBackOf\(row\.po, row\.code\)\);\s*if \(warn && !confirm\(/.test(appO) && /cancelOver\(plain\(row\), \{ by: fsBy\.value, why \}\)/.test(appO));
 }
 
-console.log('\n=== OX. over: เตือนเมื่อจะคืนมากกว่ายอดเกินที่ระบบคิดได้ตอนนี้ (เจ้าของเคาะ 5 พ.ย. 2026) ===');
+console.log('\n=== OX. over: คืนเกินยอดที่เกินจริงตอนนี้ = บันทึกไม่ได้ (เจ้าของสั่ง 8 ธ.ค. 2026 · เดิมเตือนเฉย ๆ ตั้งแต่ 5 พ.ย.) ===');
 {
-  ok('คืน 6 · เกินจริง 2 = เตือน บอกทั้งสองยอด', /จะคืน 6 แต่ระบบคิดได้ว่าเกินจริงแค่ 2 —/.test(overExceedWarn(6, 2)));
-  ok('เกินจริงติดลบ = บอกว่าคืนไปเกินแล้วเท่าไหร่', overExceedWarn(1, -2).includes('-2 (คืนไปเกินแล้ว 2)'));
-  ok('เกินจริง 0 ก็เตือน (ไม่ใช่เงียบเพราะเป็น 0)', overExceedWarn(3, 0) !== '');
-  ok('คืนเท่า / น้อยกว่ายอดเกิน = ไม่เตือน · ต่างกันแค่เศษทศนิยม = ไม่เตือน',
-     overExceedWarn(2, 2) === '' && overExceedWarn(1, 2) === '' && overExceedWarn(0.30000000000000004, 0.3) === '');
-  ok('ระบบคิดไม่ได้ (null) = ไม่พูด (ข้อเทียบไม่ได้บอกอยู่แล้ว)', overExceedWarn(6, null) === '' && overExceedWarn(6, undefined) === '');
-  ok('returnOverWarn รวมข้อนี้ด้วย · ไม่ส่ง over มา = เหมือนเดิม',
-     returnOverWarn({ after: 3, qty: 6, over: 2 }).includes('เกินจริงแค่ 2') && returnOverWarn({ after: 3, qty: 6 }) === '');
+  ok('คืน 6 · เกินจริง 2 = บล็อก บอกว่าคืนได้ไม่เกินเท่าไหร่', returnOverProblem(6, 2) === 'คืนได้ไม่เกิน 2 — ยอดที่เกินจริงตอนนี้');
+  ok('เกินจริง 0 / ติดลบ = คืนไม่ได้เลย', returnOverProblem(3, 0) === 'ตอนนี้ไม่มียอดเกินจริงแล้ว — คืนไม่ได้'
+     && returnOverProblem(1, -2) === 'ตอนนี้ไม่มียอดเกินจริงแล้ว — คืนไม่ได้');
+  ok('คืนเท่า / น้อยกว่ายอดเกิน = ผ่าน · ต่างกันแค่เศษทศนิยม = ผ่าน',
+     returnOverProblem(2, 2) === '' && returnOverProblem(1, 2) === '' && returnOverProblem(0.30000000000000004, 0.3) === '');
+  ok('ระบบคิดไม่ได้ (null) = ไม่บล็อก (ข้อเทียบไม่ได้ในคำเตือนบอกอยู่แล้ว)', returnOverProblem(6, null) === '' && returnOverProblem(6, undefined) === '');
+  ok('returnOverWarn ไม่พูดเรื่องคืนเกินยอดเกินจริงแล้ว (ย้ายไปบล็อก)', returnOverWarn({ after: 3, qty: 6, over: 2 }) === '');
   const ov = makeFollow({ kind: 'over', entity: 'TUE-H', po: 'TM0001H903', code: '9100000903', part_no: 'PN', qty: 10 });
   ok('ยกเลิกเรื่องตอนเกินจริงติดลบ = เตือน (เดิมเงียบ — ผู้ตรวจ #148 ข้อ 2)', cancelOverWarn(ov, -2).includes('-2 (คืนไปเกินแล้ว 2)'));
 
@@ -2483,9 +2484,9 @@ console.log('\n=== OX. over: เตือนเมื่อจะคืนมา
 
   const appX = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   const htmlX = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
-  ok('จอ: หน้าต่างคืนของส่งยอดเกินตอนนี้ให้คำเตือน (เตือน ไม่ถาม) · ยกเลิกเรื่องใช้ตัวเดียวกัน',
-     /qty: rtQty\.value, over: foCalcOf\(o\.po, o\.code\)/.test(appX) && htmlX.includes('v-if="rtWarn"')
-     && /cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\)\)/.test(appX));
+  ok('จอ: หน้าต่างคืนของบล็อกคืนเกินยอดเกินตอนนี้ (8 ธ.ค. 2026 · เดิมเตือน) · คำเตือนอื่นยังขึ้น · ยกเลิกเรื่องเตือนด้วยยอดเกินตอนนี้',
+     /return returnOverProblem\(rtQty\.value, foRealOf\(rt\.row\)\);/.test(appX) && htmlX.includes('v-if="rtWarn"')
+     && /cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\), foBackOf\(row\.po, row\.code\)\)/.test(appX));
 }
 
 console.log('\n=== PN. ตาราง short แสดง P/N · ค้นด้วย P/N ได้ (เจ้าของสั่ง 7 พ.ย. 2026) ===');
@@ -3584,6 +3585,246 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   ok('จอ: หน้าต่างตรวจกับการ์ดส่งเหตุที่ลดยอดคืนไม่ได้ (trimBlockOf) เข้า doubleFixOf ทั้งสองที่',
      /const chkFixOf = x => \(chkKnown\.value \? doubleFixOf\(\{[\s\S]{0,120}blocked: trimBlockOf\(x, entries\.value\) \}\) : ''\);/.test(appN4)
      && /const foFixOf = \(x, g\) => doubleFixOf\(\{[\s\S]{0,160}blocked: trimBlockOf\(x\.row, entries\.value\) \}\)/.test(appN4));
+}
+
+/* ── ไทม์ไลน์ทั้งเรื่อง (ปุ่ม ? ในปุ่มกรอง ยกเลิกแล้ว / ไม่ติดตามแล้ว · เจ้าของขอ 8 ธ.ค. 2026) ── */
+{
+  const { storyLog, SOURCE_LABEL } = await import('../v2/master/follow.js');
+  const E = 'NSE', PO = 'TM9270H900', C = '3220700001';
+  const t = n => `2026-12-07T0${n}:00:00.000Z`;
+  const rcv = (id, qty, at, more = {}) => ({ id, kind: 'receive', entity: E, doc_ref: PO, material_code: C, qty, person: 'สมชาย',
+                                              at, created_at: at, note: '', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const story = (id, more = {}) => ({ id, kind: 'over', entity: E, po: PO, code: C, qty: 1822, done_qty: 0, done: false, source: 'auto',
+                                      created_at: t(3), created_by: 'TP', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const ents = [rcv('R1', 3040, t(1)),
+                rcv('R2', 1822, t(2), { voided: true, void_at: t(5), void_by: 'kyaw', void_reason: 'คีย์รับเข้าซ้ำ' })];
+  const s1 = story('S1', { voided: true, void_at: t(4), void_by: 'kyaw', void_reason: 'ยกเลิกเรื่อง — 2time' });
+  const log = storyLog([s1], ents, { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });
+  ok('ไทม์ไลน์ over: รับ 3,040 → รับ 1,822 → ตั้งเรื่อง → ยกเลิกเรื่อง → ยกเลิกรับเข้า เรียงตามเวลา',
+     JSON.stringify(log.map(r => r.act)) === JSON.stringify(['recv', 'recv', 'set', 'cancel', 'void-recv']), JSON.stringify(log.map(r => r.act)));
+  ok('ไทม์ไลน์ over: รับเข้ารวม / ยอดเกินหลังแต่ละแถว = 3040/0 · 4862/1822 ×3 · 3040/0 (แถวสุดท้ายตรงกับยอดตอนนี้)',
+     JSON.stringify(log.map(r => [r.net, r.diff])) === JSON.stringify([[3040, 0], [4862, 1822], [4862, 1822], [4862, 1822], [3040, 0]])
+     && log.every(r => r.bom === 3040), JSON.stringify(log.map(r => [r.net, r.bom, r.diff])));
+  ok('ไทม์ไลน์ over: แถวหยุดมีเหตุผลไม่มีคำนำหน้าปุ่ม + คน + ยอดค้าง · แถวยกเลิกรับเข้ามีเหตุผล + คนยกเลิก · แถวตั้งเรื่องบอกที่มา',
+     log[3].why === '2time' && log[3].by === 'kyaw' && log[3].qty === 1822 && log[3].sid === 'S1'
+     && log[4].why === 'คีย์รับเข้าซ้ำ' && log[4].by === 'kyaw' && log[4].qty === 1822 && log[4].sid === ''
+     && log[2].note === SOURCE_LABEL.auto && log[2].by === 'TP' && log[0].by === 'สมชาย', JSON.stringify(log));
+
+  // A3 + คู่อื่น + ชนิดอื่น ไม่ปน · ส่งคืนหักรับเข้ารวม · bom ไม่รู้ = left null
+  const noise = [rcv('X1', 99, t(1), { entity: 'OTHER' }), rcv('X2', 99, t(1), { material_code: 'ZZZ' }),
+                 rcv('X3', 99, t(1), { doc_ref: 'TM000' }), rcv('X4', 99, t(1), { kind: 'issue' }),
+                 rcv('B1', 100, t(6), { kind: 'sendback' })];
+  const log2 = storyLog([s1, { ...s1, id: 'S9', entity: 'OTHER' }], [...ents, ...noise], { kind: 'over', entity: E, po: PO, code: C.toLowerCase() });
+  ok('ไทม์ไลน์: นิติบุคคลอื่น · รหัสอื่น · PO อื่น · จ่ายออก ไม่ปน (A3) · ส่งคืนหักรับเข้ารวม · ไม่รู้ BOM = ยอดเกิน null',
+     log2.length === 6 && log2[5].act === 'back' && log2[5].net === 2940 && log2.every(r => r.diff === null && r.bom === null)
+     && !log2.some(r => r.sid === 'S9'), JSON.stringify(log2.map(r => [r.act, r.net])));
+  ok('ไทม์ไลน์: ไม่มีนิติบุคคล / ชนิดอื่น = ว่าง',
+     storyLog([s1], ents, { kind: 'over', entity: '', po: PO, code: C }).length === 0
+     && storyLog([s1], ents, { kind: 'buy', entity: E, po: PO, code: C }).length === 0);
+
+  // เรียงด้วย created_at ไม่ใช่ at — ใบรับเข้าคีย์ย้อนวัน (at เก่า) แต่คีย์หลังยกเลิกเรื่อง ต้องอยู่หลังแถวยกเลิก
+  const late = rcv('R3', 10, '2026-12-01T00:00:00.000Z', { created_at: t(7) });
+  const log3 = storyLog([s1], [...ents, late], { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });
+  ok('ไทม์ไลน์: เรียงตามเวลาที่คีย์จริง (created_at) ไม่ใช่วันที่ของที่เลือกย้อนได้ (at)',
+     log3[log3.length - 1].act === 'recv' && log3[log3.length - 1].qty === 10, JSON.stringify(log3.map(r => r.act)));
+
+  // short: ไม่ติดตาม (ตั้งแล้วยกเลิกในก้าวเดียว) ไม่มีแถวตั้งเรื่องซ้ำ · กลับมาติดตาม = restart · ปิดเรื่อง · ยอดขาดไม่ต่ำกว่า 0
+  const sh = (id, more) => ({ ...story(id, more), kind: 'short', qty: 40 });
+  const k1 = sh('K1', { created_at: t(2), voided: true, void_at: t(2), void_by: 'TP', void_reason: 'ไม่ติดตาม — ยอดน้อย' });
+  const k2 = sh('K2', { created_at: t(3), done: true, done_qty: 40, done_at: t(4), done_by: 'TP' });
+  const log4 = storyLog([k2, k1], [rcv('R1', 60, t(1)), rcv('R5', 50, t(4))], { kind: 'short', entity: E, po: PO, code: C, bom: 100 });
+  ok('ไทม์ไลน์ short: ไม่ติดตามไม่มีแถวตั้งเรื่อง · ตั้งใหม่หลังหยุด = กลับมาติดตาม · ปิดเรื่อง · ขาด 40 → เกิน 10 (diff มีเครื่องหมาย)',
+     JSON.stringify(log4.map(r => r.act)) === JSON.stringify(['recv', 'skip', 'restart', 'recv', 'done'])
+     && log4[1].why === SKIP_WHY && JSON.stringify(log4.map(r => r.diff)) === JSON.stringify([-40, -40, -40, 10, 10]),
+     JSON.stringify(log4.map(r => [r.act, r.diff, r.why])));
+
+  // จอ: ปุ่ม ? ทั้ง short และ over · หน้าต่างใช้ storyLog · บรรทัด "ตอนหยุด" ตัวเล็กใต้ยอดเกินเอาออก (เจ้าของ: ตัวเล็กอ่านไม่ได้)
+  const appL = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlL = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ปุ่ม ? ในปุ่มกรองหยุดของ short และ over · หน้าต่างอ่านจาก storyLog · ไม่มี "ตอนหยุด" ใต้ยอดเกินแล้ว',
+     htmlL.includes(`@click="slogOpen('short', x.s)" data-slog`) && htmlL.includes(`@click="slogOpen('over', x.s)" data-slog`)
+     && /const slogRows = computed\(\(\) => \(slog\.open && slog\.s \? storyLog\(shorts\.value, entries\.value,/.test(appL)
+     && /v-for="\(r, i\) in slogRows"/.test(htmlL) && !htmlL.includes('ตอนหยุด {{'));
+
+  // ผู้ตรวจ #243 ข้อ 2: ยอดตาม BOM ของ short ในหน้าต่าง — ใช้ที่แช่ไว้ในเรื่องก่อน (ตรงกับแถว) · ไม่มีค่อยใช้สด
+  const { storyBom } = await import('../v2/master/follow.js');
+  ok('storyBom: short ใช้ bom_qty ของเรื่องก่อน · ไม่มีค่อยใช้สด',
+     storyBom({ bom_qty: 100 }, 120) === 100 && storyBom({ bom_qty: '' }, 120) === 120
+     && storyBom({}, null) === null && storyBom({ bom_qty: 0 }, 120) === 0 && storyBom(null, 7) === 7);
+  ok('จอ: slogBom ของ short ส่งผ่าน storyBom · over ใช้ยอดสดตรง ๆ',
+     /return storyBom\(slog\.s, r && !r\.why \? r\.need : null\);/.test(appL)
+     && /if \(slog\.kind === 'over'\) \{ const r = foCalcRows\.value\.get\(po \+ '\|' \+ code\); return r && !r\.why && r\.bom_qty != null \? r\.bom_qty : null; \}/.test(appL));
+  // เจ้าของ 9 ธ.ค. 2026: over ไม่มีคำว่าขาด — ต่ำกว่าสูตร = ไม่เกิน (ยกเลิกรับเข้าไม่ทำให้เกิด short)
+  ok('จอ: ไทม์ไลน์ over หัวคอลัมน์ ยอดเกิน · ต่ำกว่าสูตรขึ้น ไม่เกิน ก่อนถึงแถวขาด · short ยังเป็น เกิน / ขาด',
+     htmlL.includes("{{ slog.kind === 'over' ? 'ยอดเกิน' : 'เกิน / ขาด' }}")
+     && /เกิน <b>\{\{ mrpNum\(r\.diff\) \}\}<\/b><\/template>\s*<span v-else-if="slog\.kind === 'over'" class="slog-note">ไม่เกิน<\/span>\s*<span v-else-if="r\.diff < 0"/.test(htmlL));
+}
+
+/* ── ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) ── ตั้งเรื่องแล้วยกเลิกรับเข้า → เกินจริงน้อยกว่ายอดค้าง */
+{
+  const { overDrops, overDropCauses, overDropFix, dropToOf, DROP_NEW_NOTE, stopMarkOf, stopWhy, overPending, restartOver,
+          storyLog, overAll, stoppedOvers } = await import('../v2/master/follow.js');
+  const E = 'NSE', PO = 'TM9270H900', C = '3220700001';
+  const t = n => `2026-12-07T0${n}:00:00.000Z`;
+  const rcv = (id, qty, at, more = {}) => ({ id, kind: 'receive', entity: E, doc_ref: PO, material_code: C, qty, person: 'สมชาย',
+                                              at, created_at: at, note: '', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const story = (id, more = {}) => ({ id, kind: 'over', entity: E, po: PO, code: C, part_no: 'PN1', unit: 'ดวง', qty: 1822, done_qty: 0, done: false,
+                                      source: 'auto', bom_qty: 3040, order_qty: 100, recv_qty: 4862, note: '', return_entry_id: '',
+                                      created_at: t(3), created_by: 'TP', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const ents = [rcv('R1', 3040, t(1)), rcv('R2', 1822, t(2), { voided: true, void_at: t(5), void_by: 'kyaw', void_reason: 'คีย์รับเข้าซ้ำ' })];
+  const calc = over => ({ po: PO, code: C, pn: 'PN1', order: 100, recv: 3040, sentBack: 0, bom_qty: 3040, over, why: '' });
+  const S = story('S1');
+  const at = over => () => calc(over);
+
+  ok('จับได้: ค้าง 1822 · เกินจริง 0 → ลดเหลือ 0', JSON.stringify(overDrops([S], at(0), { entity: E }).get('S1')) === JSON.stringify({ remain: 1822, real: 0, to: 0 }));
+  ok('เกินจริงติดลบ (ขาด) → ลดเหลือ 0 · real เก็บค่าติดลบไว้', JSON.stringify(overDrops([S], at(-40), { entity: E }).get('S1')) === JSON.stringify({ remain: 1822, real: -40, to: 0 }));
+  const P = story('S2', { qty: 150, done_qty: 30 });
+  ok('คืนไปบางส่วนแล้ว: ค้าง 120 · เกินจริง 70 (หักที่คืนแล้ว) → ลดเหลือ 70', JSON.stringify(overDrops([P], at(70), { entity: E }).get('S2')) === JSON.stringify({ remain: 120, real: 70, to: 70 }));
+  ok('ไม่จับ: เกินจริงเท่า / มากกว่ายอดค้าง · ต่างแค่เศษ · คิดไม่ได้ (null · why)',
+     overDrops([S], at(1822), { entity: E }).size === 0 && overDrops([S], at(2000), { entity: E }).size === 0
+     && overDrops([S], at(1821.9999), { entity: E }).size === 0
+     && overDrops([S], () => null, { entity: E }).size === 0 && overDrops([S], () => ({ ...calc(0), why: 'x' }), { entity: E }).size === 0);
+  ok('ไม่จับ: นิติบุคคลอื่น (A3) · ไม่มีนิติบุคคล · เรื่องยกเลิกแล้ว · คืนครบแล้ว · short',
+     overDrops([S], at(0), { entity: 'OTHER' }).size === 0 && overDrops([S], at(0), { entity: '' }).size === 0
+     && overDrops([{ ...S, voided: true }], at(0), { entity: E }).size === 0 && overDrops([{ ...S, done: true }], at(0), { entity: E }).size === 0
+     && overDrops([{ ...S, kind: 'short' }], at(0), { entity: E }).size === 0);
+  ok('ไม่จับ: คู่เดียวกันมีเรื่องเปิดสองเรื่อง (แบ่งยอดไม่ได้ — การ์ดเรื่องซ้ำจัดการก่อน)',
+     overDrops([S, story('S3', { qty: 5 })], at(0), { entity: E }).size === 0);
+
+  const cz = overDropCauses(S, [...ents, rcv('R3', 10, t(6)), rcv('R4', 5, t(1), { kind: 'sendback' }), rcv('R5', 7, t(7), { kind: 'sendback' })],
+                            { ...calc(0), bom_qty: 3000 });
+  ok('เหตุ: ยกเลิกรับเข้าหลังตั้งเรื่อง (คน + เหตุผล) · รับเข้าหลังตั้งเรื่อง · ส่งคืนที่ไม่ใช่ของเรื่องนี้ · BOM เปลี่ยน — ก่อนตั้งเรื่องไม่นับ',
+     JSON.stringify(cz.map(c => [c.act, c.qty])) === JSON.stringify([['void-recv', 1822], ['recv', 10], ['back', 7], ['bom', 3000]])
+     && cz[0].by === 'kyaw' && cz[0].why === 'คีย์รับเข้าซ้ำ' && cz[3].from === 3040, JSON.stringify(cz));
+  ok('เหตุ: ส่งคืนที่ผูกกับเรื่องนี้เอง (return_entry_id) ไม่ใช่เหตุ',
+     overDropCauses({ ...S, return_entry_id: 'X OWN' }, [rcv('OWN', 9, t(8), { kind: 'sendback' })], null).length === 0);
+
+  const z = overDropFix(S, calc(0), ents, { by: 'มาลัย', date: '2026-12-08', follows: [S] });
+  ok('ปิดเรื่อง (เกินจริง 0): เรื่องเดิมยกเลิกแบบ "ยกเลิกเรื่อง" · เหตุผลบอกจาก X เหลือ N + ใบที่ยกเลิก · ไม่ตั้งเรื่องใหม่',
+     z.fresh === null && z.old.voided && stopMarkOf(z.old) === 'cancel' && z.old.void_by === 'มาลัย'
+     && stopWhy(z.old) === 'ยอดเกินลดลงจาก 1822 เหลือ 0 · ยกเลิกรับเข้า 1822 (คีย์รับเข้าซ้ำ)' && dropToOf(z.old) === 0
+     && z.old.qty === 1822, stopWhy(z.old));
+  const y = overDropFix(P, calc(70), [], { by: 'มาลัย', date: '2026-12-08', at: '2026-12-08T03:00:00.000Z', follows: [P] });
+  ok('ลดยอด (เกินจริง 70): เรื่องใหม่ 70 คู่เดิม นิติบุคคลเดิม ป้าย "ตั้งใหม่ตามยอดจริง" · BOM / รับเข้าตอนนี้ · เดิมจำ N = 70',
+     y.fresh && y.fresh.qty === 70 && y.fresh.done_qty === 0 && y.fresh.entity === E && y.fresh.po === PO && y.fresh.code === C
+     && y.fresh.note === DROP_NEW_NOTE && y.fresh.source === 'auto' && y.fresh.bom_qty === 3040 && y.fresh.recv_qty === 3040
+     && y.fresh.created_by === 'มาลัย' && y.fresh.date === '2026-12-08' && dropToOf(y.old) === 70
+     && stopWhy(y.old) === 'ยอดเกินลดลงจาก 120 เหลือ 70', JSON.stringify(y.fresh));
+  const y2 = overDropFix(P, calc(70), [], { by: 'มาลัย', date: '2026-12-08', follows: [P] });
+  ok('เรื่องใหม่ตั้งหลังเวลายกเลิกเรื่องเดิมเสมอ (ไม่ใช่มิลลิวินาทีเดียวกัน) → เรื่องเดิมไม่ค้างในปุ่มกรอง "ยกเลิกแล้ว"',
+     y2.fresh.created_at > y2.old.void_at && stoppedOvers([y2.old, y2.fresh], { entity: E }).length === 0
+     && stoppedOvers([z.old], { entity: E }).length === 1, y2.fresh.created_at + ' ' + y2.old.void_at);
+  let e1 = '', e2 = '';
+  try { overDropFix(S, calc(0), ents, { by: '' }); } catch (e) { e1 = e.message; }
+  try { overDropFix(S, calc(1822), ents, { by: 'มาลัย' }); } catch (e) { e2 = e.message; }
+  ok('ไม่มีชื่อคนกด / ยอดไม่ได้ลดแล้ว = ไม่ทำ', /ผู้บันทึก/.test(e1) && /ไม่ต้องแก้/.test(e2), e1 + ' | ' + e2);
+
+  // เพดาน "ไม่ขึ้นอีก" ของเรื่องที่ปิดด้วยปุ่มนี้ = N ไม่ใช่ยอดค้างเดิม — ไม่งั้นของเกินก้อนใหม่ (< 1822) หายเงียบ
+  const row = over => ({ po: PO, code: C, over });
+  ok('ปิดตอนเกินจริง 0 แล้วรับเกินมาใหม่ 50 → ขึ้น "ต้องตั้งเรื่อง" (เพดาน = 0 ไม่ใช่ 1822) · เกิน 0 ไม่ขึ้น',
+     overPending([row(50)], [z.old]).length === 1 && overPending([row(0)], [z.old]).length === 0);
+  ok('ยกเลิกเรื่องธรรมดายังใช้ยอดค้างเป็นเพดานเหมือนเดิม',
+     overPending([row(50)], [{ ...S, voided: true, void_at: t(6), void_by: 'x', void_reason: 'ยกเลิกเรื่อง — ของเสียหายแล้ว' }]).length === 0);
+  let e3 = '';
+  try { restartOver(z.old, { by: 'TP' }); } catch (e) { e3 = e.message; }
+  ok('กลับมาติดตามเรื่องที่ปิดตอนเกินจริง 0 = ไม่ได้ บอกว่าเกินใหม่จะขึ้นเอง', /ต้องตั้งเรื่อง/.test(e3), e3);
+  ok('กลับมาติดตามเรื่องที่ลดยอดไว้ (เช่น บันทึกเรื่องใหม่ไม่สำเร็จ) = ได้ยอด N ไม่ใช่ยอดเก่า',
+     restartOver(y.old, { by: 'TP', follows: [y.old] }).qty === 70);
+  // ผู้ตรวจ #244 รอบ 2: กล่องยืนยันต้องบอกยอดเดียวกับที่ restartOver ตั้งจริง (เดิมบอก remainOf = ยอดเก่า)
+  {
+    const { stopRemainOf } = await import('../v2/master/follow.js');
+    const appR = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    const foR = appR.slice(appR.indexOf('async function foRestart('), appR.indexOf('const rec = restartOver(', appR.indexOf('async function foRestart(')));
+    ok('กล่องยืนยันกลับมาติดตาม over บอกยอดเดียวกับที่ตั้งจริง (stopRemainOf) · เรื่องที่ลดยอด = 70 ไม่ใช่ 120',
+       stopRemainOf(y.old) === 70 && stopRemainOf(y.old) === restartOver(y.old, { by: 'TP', follows: [y.old] }).qty
+       && foR.includes('ยอด ${stopRemainOf(row)}') && !foR.includes('ยอด ${remainOf(row)}') && foR.includes("'ยอดที่เกินจริงตอนลดยอด'"),
+       JSON.stringify({ s: stopRemainOf(y.old), r: remainOf(y.old) }));
+  }
+
+  // ไทม์ไลน์: เรื่องใหม่บอกว่าตั้งใหม่ตามยอดจริง
+  const lg = storyLog([z.old, { ...y.fresh, po: PO, code: C }], ents, { kind: 'over', entity: E, po: PO, code: C, bom: 3040 });
+  ok('ไทม์ไลน์: เรื่องที่ตั้งจากปุ่มลดยอดขึ้นที่มา "ตั้งใหม่ตามยอดจริง"', lg.some(r => r.act === 'set' && r.note === DROP_NEW_NOTE) && !lg.some(r => r.act === 'restart'), JSON.stringify(lg.map(r => [r.act, r.note])));
+
+  // overAll withVoided: คู่ที่ยกเลิกรับเข้าหมดก็มีแถว (รับ 0 · เกินติดลบ) · คิดไม่ได้ไม่ขึ้น · ไม่ส่ง = เหมือนเดิม
+  const head = po => (po === PO ? { pn: 'PN1', order: 100 } : null);
+  const use = () => 30.4;
+  const gone = [rcv('G1', 500, t(1), { voided: true, void_at: t(2), void_by: 'x', void_reason: 'คีย์ผิด PO' }),
+                rcv('G2', 9, t(1), { doc_ref: 'TM000', voided: true, void_at: t(2), void_by: 'x', void_reason: 'y' })];
+  const wv = overAll(gone, E, { headerOf: head, usageOf: use, min: -Infinity, withVoided: true });
+  ok('overAll withVoided: ยกเลิกรับเข้าหมด = แถวรับ 0 เกิน −3040 · PO ที่คิดไม่ได้ไม่ขึ้น · ไม่ส่ง withVoided = ไม่มีแถว (เหมือนเดิม)',
+     wv.length === 1 && wv[0].recv === 0 && wv[0].over === -3040
+     && overAll(gone, E, { headerOf: head, usageOf: use, min: -Infinity }).length === 0, JSON.stringify(wv));
+
+  // จอ: ต่อสายครบ
+  const appD = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlD = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: foCalc0 ส่ง withVoided · ตัวจับใช้ overDrops · กล่องคืนบล็อกด้วย returnOverProblem ทุกแบบ · บันทึกเรื่องเดิมก่อนเรื่องใหม่',
+     /min: -Infinity, withVoided: true \}/.test(appD)
+     && /const foDrops = computed\(\(\) => overDrops\(shorts\.value, foCalcRowOf, \{ entity: entity\.value \}\)\);/.test(appD)
+     && /return returnOverProblem\(rtQty\.value, foRealOf\(rt\.row\)\);/.test(appD)
+     && /await fsPut\(old\);[^\n]*\n\s*if \(fresh\) await fsPut\(fresh\);/.test(appD)
+     && !/returnOverWarn\(\{[^}]*over:/.test(appD));
+  ok('จอ: ช่องยอดที่เกินจริงตอนนี้ · ป้าย + ? · ปุ่มแก้ในแถว · ปุ่มกรอง · กล่องคืนมีปุ่มแก้ · หน้าต่างยืนยัน',
+     htmlD.includes('<th class="r">ยอดที่เกินจริงตอนนี้</th>') && htmlD.includes('data-foreal') && htmlD.includes('<span v-if="foDrops.get(r.s.id)" class="tag bad">ยอดเกินลดลง</span>')
+     && htmlD.includes('@click="dfxOpen(r.s)" data-dfx') && htmlD.includes('data-fodrop') && htmlD.includes('@click="dfxOpen(rt.row, true)"')
+     && htmlD.includes('data-dfx-box') && htmlD.includes('@click="dfxSave" data-dfx-ok'));
+}
+
+console.log('\n=== NEGX. รับยังไม่ถึงสูตร: เกินจริงขึ้น 0 + ขาด N · คำเตือนแยก คืนไปเกินแล้ว / รับยังไม่ถึงสูตร (เจ้าของสั่ง 6 ธ.ค. 2026 · ข้อสังเกตผู้ตรวจ #236) ===');
+{
+  const { excessOf } = await import('../v2/master/follow.js');
+  ok('excessOf: รับ 150 · สูตร 200 → เกินจริง 0 · ขาด 50 · รับ 150 · สูตร 100 → 50 · 0 · คิดไม่ได้ = null',
+     JSON.stringify(excessOf({ recv: 150, bom_qty: 200 })) === '{"excess":0,"lack":50}'
+     && JSON.stringify(excessOf({ recv: 150, bom_qty: 100 })) === '{"excess":50,"lack":0}'
+     && excessOf(null).excess === null && excessOf({ why: 'x' }).lack === null
+     && excessOf({ recv: 0.3, bom_qty: 0.1 }).excess === 0.2);
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const ent = [{ id: 'R1', kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty: 150 },
+               { id: 'S1', kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', qty: 60 }];
+  const c = overAll(ent, E, { headerOf: () => ({ pn: 'PN1', order: 20, since: '' }), usageOf: () => 10, min: -Infinity })[0];
+  const g = doubleReturns([{ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 60, part_no: 'PN1' }), id: 'O1', return_entry_id: 'S1' }],
+                         ent, { entity: E, calcOf: () => c })[0];
+  ok('การ์ด: เกินจริง 0 · ขาด 50 · คืนไปรวม 60 · คืนเกินไป 60 → คืนไปรวม − เกินจริง = คืนเกินไป ลบกันลงตัว',
+     g.excess === 0 && g.lack === 50 && g.sentBack === 60 && g.extra === 60 && g.sentBack - g.excess === g.extra, JSON.stringify(g && [g.excess, g.lack, g.extra]));
+  // คำเตือนคืนของเกินยอดเกินจริงถูกแทนด้วยการบล็อก (returnOverProblem · ยอดเกินลดลง 8 ธ.ค. 2026) — ข้อความแยกสองส่วนเหลือที่ยกเลิกเรื่อง
+  ok('คำเตือนยกเลิกเรื่อง: คืนไปไม่ถึงยอดติดลบ → แยก · ไม่ได้คืนเลย → รับยังไม่ถึงสูตรอย่างเดียว · คืนไปมาก → คืนไปเกินแล้วอย่างเดียว', (() => {
+    const ov = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 10, part_no: 'PN1' }) };
+    return !cancelOverWarn(ov, -110, 60).includes('110') && cancelOverWarn(ov, -50, 0).includes('0 (รับยังไม่ถึงสูตรอีก 50)')
+      && cancelOverWarn(ov, -10, 60).includes('0 (คืนไปเกินแล้ว 10)'); })());
+  ok('คำเตือนยกเลิกเรื่อง: ใช้ข้อความเดียวกัน', (() => {
+    const ov = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 10, part_no: 'PN1' }) };
+    return cancelOverWarn(ov, -110, 60).includes('เกินจริง 0 (คืนไปเกินแล้ว 60 · รับยังไม่ถึงสูตรอีก 50)'); })());
+  const appN5 = appOver.replace(/\r\n/g, '\n'), htmlN5 = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: การ์ดกับหน้าต่างตรวจโชว์เกินจริงไม่ติดลบ + "รับยังไม่ครบสูตร ขาด" · คำเตือนส่งยอดคืน (foBackOf) ทั้งสองทาง',
+     htmlN5.includes('<div v-if="g.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(g.lack) }}</div>')
+     && htmlN5.includes('{{ mrpNum(chkEx.excess) }}') && !htmlN5.includes('chkCalc.recv - chkCalc.bom_qty')
+     && appN5.includes('cancelOverWarn(row, foCalcOf(row.po, row.code), foBackOf(row.po, row.code))'));
+}
+
+console.log('\n=== DROPSPLIT. ช่องยอดที่เกินจริงตอนนี้: ติดลบแยก คืนเกินไป / รับยังไม่ครบสูตร (แบบเดียวกับ #242) ===');
+{
+  const { overSplit } = await import('../v2/master/follow.js');
+  ok('overSplit: รับ 10 · คืน 16 · สูตร 14 (over −20) → คืนเกินไป 16 · ขาด 4 (ไม่ใช่ขาด 20)',
+     JSON.stringify(overSplit({ over: -20, sentBack: 16 })) === '{"back":16,"lack":4}');
+  ok('overSplit: ไม่ได้คืนเลย → ขาดอย่างเดียว · คืนไปมากกว่าที่ติดลบ → คืนเกินไปอย่างเดียว',
+     JSON.stringify(overSplit({ over: -50, sentBack: 0 })) === '{"back":0,"lack":50}'
+     && JSON.stringify(overSplit({ over: -10, sentBack: 60 })) === '{"back":10,"lack":0}');
+  ok('overSplit: เกิน / พอดี / คิดไม่ได้ = 0 ทั้งคู่',
+     [overSplit({ over: 5, sentBack: 1 }), overSplit({ over: 0, sentBack: 0 }), overSplit(null), overSplit({ over: null })]
+       .every(x => x.back === 0 && x.lack === 0));
+  ok('overSplit: ผลรวมสองก้อน = −over ทุกครั้ง (สุ่ม 500)', (() => {
+    for (let i = 0; i < 500; i++) {
+      const over = -Math.round(Math.random() * 10000) / 100, sentBack = Math.round(Math.random() * 10000) / 100;
+      const x = overSplit({ over, sentBack });
+      if (x.back < 0 || x.lack < 0 || x.back > sentBack + 1e-9 || Math.abs(x.back + x.lack + over) > 1e-4) return false;
+    }
+    return true; })());
+  const appS = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlS = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ช่องยอดที่เกินจริงตอนนี้ใช้ foSplitOf (overSplit) · ไม่มี "ขาด" ทั้งก้อนแล้ว',
+     /const foSplitOf = s => \{ const c = foCalcRowOf\(s\.po, s\.code\); return overSplit\(c && !c\.why \? c : null\); \};/.test(appS)
+     && htmlS.includes('คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}') && !htmlS.includes('รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}')
+     && !htmlS.includes('ขาด {{ mrpNum(-foRealOf(r.s)) }}'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
