@@ -1280,8 +1280,10 @@ console.log('\n=== แก้ยอดรายการรับเข้า (�
      /const st = storiesOfRecvFix\(src, add, shorts\.value, \{ by \}\);/.test(save) && /for \(const s of st\) await fsPut\(s\);/.test(save)
      && /fracSweep\(entries\.value, entity\.value, po, \[src\.material_code\], fracTolAt,\s*\{ person: by, device: device\.value, at: src\.at, part_no: src\.part_no \}\)/.test(save));
   ok('rvFixSrc กรองนิติบุคคล + รับเข้าที่ยังนับอยู่ (A3)', /e\.id === rvFix\.id && e\.entity === entity\.value\s*&& e\.kind === 'receive' && alive\(e\)/.test(appR));
-  ok('รายการเคลื่อนไหวราย PO: แถวรับเข้ามีปุ่มแก้ไข → rvFixOpen · แถวจ่ายออกมีปุ่มแก้ไข → กล่องแก้จ่ายเลือกใบนั้นให้',
-     /v-if="m\.e\.kind === 'receive'" class="btn edit-soft"[^>]*:data-rvfix="m\.e\.id"\s*@click\.stop="rvFixOpen\(r\.pn, p\.po, l\.code, m\.e\.id\)">แก้ไข</.test(htmlR)
+  // แก้ยอดรับเข้า: เจ้าของสั่งตัด 7 ธ.ค. 2026 — ยอดรับเข้ามาจากไฟล์เท่านั้น ไม่มีปุ่มเปิดกล่อง rvFix ที่ไหนบนจอ
+  ok('รายการเคลื่อนไหวราย PO: แถวรับเข้าไม่มีปุ่มแก้ไข (ไม่มี rvFixOpen บนจอ · ยังยกเลิกได้) · แถวจ่ายออกมีปุ่มแก้ไข → กล่องแก้จ่ายเลือกใบนั้นให้',
+     !/rvFixOpen\(/.test(htmlR) && !/:data-rvfix=/.test(htmlR)
+     && /v-if="m\.e\.kind === 'receive' \|\| m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"/.test(htmlR)
      && /v-if="m\.e\.kind === 'issue'" class="btn edit-soft"[^>]*:data-bpfix-mv="m\.e\.id"\s*@click\.stop="bpFixOpen\(r\.pn, p\.po, l\.code\); bpFix\.id = m\.e\.id">แก้ไข</.test(htmlR));
   ok('กล่องแก้รับเข้า: ปุ่มบันทึกปิดเมื่อไม่ผ่าน / คู่ทดแทน / ไม่มีชื่อ / เหตุผลไม่ผ่าน / กำลังบันทึก · บอกรับน้อยกว่าที่จ่ายเมื่อบล็อก',
      /:disabled="!rvFixChk \|\| !rvFixChk\.ok \|\| rvFixPair \|\| !rvFix\.by \|\| !!rvFixWhy \|\| rvFix\.busy">บันทึกการแก้</.test(htmlR)
