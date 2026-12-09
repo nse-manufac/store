@@ -2491,6 +2491,13 @@ createApp({
       l.unit = m ? m.unit : '';
       l.needExp = m ? m.requires_expiry === true : false;
     }
+    // ตั้งทะเบียนรหัสทีหลัง (ปุ่ม "เพิ่มเลย" · หน้าทะเบียน · ซิงค์) แถวที่ร่างไว้ต้องรู้ทันที — ชื่อ หน่วย ช่องวันหมดอายุ
+    // เดิมอาศัย @change ของช่องรหัส ซึ่งไม่มีแล้วตั้งแต่ #239 (ผู้ตรวจ #239 รอบ 2 ข้อสังเกต 1)
+    // แตะเฉพาะแถวที่ทะเบียนมีรหัสนั้น — แถวที่ยังไม่มีเก็บชื่อที่อ่านจากไฟล์ไว้
+    watch(matIndex, () => {
+      for (const l of inLines.value) if (matOf(l.code)) fillLine(l);
+      for (const l of wkLines.value) if (matOf(l.code)) wkFill(l);
+    });
     function wkAdd(copyCode) {
       const prev = wkLines.value[wkLines.value.length - 1];
       const l = wkBlank(copyCode ? prev : null);
@@ -2538,6 +2545,7 @@ createApp({
     const wkMsg = ref('');
     const wkTone = ref('ok');
     const wkOver = ref([]);
+    const wkMixed = ref([]);           // รหัสที่บล็อกมีแถว Return ปน — มี Total แต่ตั้งใจไม่เทียบ (chemPlan)
 
     async function onWkFile(e) {
       const file = e.target.files[0];
@@ -2568,6 +2576,7 @@ createApp({
           return l;
         });
         wkTotals.value = { ...plan.totals };
+        wkMixed.value = plan.mixed;
         wkOver.value = plan.fromOver;
 
         // ⚠️ เก็บแถวที่ Delta ตัดจากยอด over ลงเครื่องตั้งแต่ตอนอ่านไฟล์ (เจ้าของสั่ง 22 ก.ย. 2026)
@@ -2703,7 +2712,7 @@ createApp({
         entries.value.push(...posted);
         db.announce('entries');
         flash(`บันทึกรับเข้ารวม ${posted.length} รายการ · วันที่ ${wkH.date}`);
-        wkLines.value = []; wkTotals.value = {}; wkOver.value = []; wkMsg.value = '';
+        wkLines.value = []; wkTotals.value = {}; wkMixed.value = []; wkOver.value = []; wkMsg.value = '';
       } catch (err) { flash(err.message, true); }
     }
 
@@ -4852,7 +4861,7 @@ createApp({
              entities, entEdit, entCodes, entInfo, entMissing, entCounts,
              switchEntity, startEnt, saveEnt, addMissingEnt,
              entMoves, entMoveOpen, entMove, entMoveFroms, entMovePv, entClosed, MOVE_LABEL, doMove,
-             wkH, wkLines, wkTotals, wkAdd, wkFill, wkPo, wkUseIssued,
+             wkH, wkLines, wkTotals, wkMixed, wkAdd, wkFill, wkPo, wkUseIssued,
              onWkFile, wkBusy, wkMsg, wkTone, wkOver, wkNoExp, wkSeen, wkSkip,
              wkBomOf, wkPctOf, wkCheck, saveWeekly,
              pos, kits, shorts, imp, impBusy, impDrag, impChem, KIND_LABEL, onDropImp, onPickImp,

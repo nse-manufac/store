@@ -1046,5 +1046,15 @@ console.log('\n=== เก็บ Kit List จากการรับเข้า
      sw.length > 500 && !/กรอก/.test(sw.slice(0, sw.indexOf('INVARIANTS A4'))));
 }
 
+// ผู้ตรวจ #239 รอบ 2 ข้อสังเกต 1 — ไม่มีช่องรหัสให้ @change แล้ว ตั้งทะเบียนทีหลังแถวต้องรู้เอง
+{
+  const a = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const i = a.indexOf('watch(matIndex,');
+  const body = i > 0 ? a.slice(i, a.indexOf('});', i)) : '';
+  ok('ทะเบียนเปลี่ยน → แถวรับเข้า (fillLine) และรับเข้ารวมรายรอบ (wkFill) อัปเดตชื่อ/หน่วย/วันหมดอายุ',
+     /inLines\.value\)\s*if \(matOf\(l\.code\)\)\s*fillLine\(l\)/.test(body)
+     && /wkLines\.value\)\s*if \(matOf\(l\.code\)\)\s*wkFill\(l\)/.test(body));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
