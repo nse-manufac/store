@@ -40,7 +40,7 @@ import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPo
          planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
-         FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence,
+         FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence, storyLog,
          overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, storiesOfRecvFix, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
@@ -3197,6 +3197,25 @@ createApp({
     });
     const overSetEv = overSetEvidence;   // หลักฐานของยอดที่ตั้งเรื่อง (ปุ่มกรอง รอคืน) — ตรรกะอยู่ที่ follow.js
     const foStopEv = s => overStopEvidence(s, foCalcRows.value.get(s.po + '|' + String(s.code).toUpperCase()) || null);
+    /* ปุ่ม ? ในปุ่มกรอง ยกเลิกแล้ว / ไม่ติดตามแล้ว ของ short และ over — ไทม์ไลน์ทั้งเรื่องเป็นหลักฐานว่าทำไมหยุด (เจ้าของขอ 8 ธ.ค. 2026)
+     * ตรรกะอยู่ที่ storyLog (follow.js) · ที่นี่หายอดตามสูตรของคู่นั้นให้ แล้วเปิดหน้าต่าง */
+    const slog = reactive({ open: false, kind: '', s: null });
+    function slogOpen(kind, s) { Object.assign(slog, { open: true, kind, s }); }
+    const slogBom = computed(() => {
+      if (!slog.open || !slog.s) return null;
+      const po = slog.s.po, code = String(slog.s.code).toUpperCase();
+      if (slog.kind === 'over') { const r = foCalcRows.value.get(po + '|' + code); return r && !r.why && r.bom_qty != null ? r.bom_qty : null; }
+      const r = fsCalc.value.find(x => x.po === po && String(x.code).toUpperCase() === code);
+      return r && !r.why ? r.need : null;
+    });
+    const slogRows = computed(() => (slog.open && slog.s ? storyLog(shorts.value, entries.value,
+      { kind: slog.kind, entity: slog.s.entity, po: slog.s.po, code: slog.s.code, bom: slogBom.value }) : []));
+    const SLOG_ACT = { recv: 'รับเข้า', 'void-recv': 'ยกเลิกรับเข้า', back: 'ส่งคืน', 'void-back': 'ยกเลิกส่งคืน',
+      set: 'ตั้งเรื่อง', restart: 'กลับมาติดตาม', done: 'ปิดเรื่อง', cancel: 'ยกเลิกเรื่อง', skip: 'ไม่ติดตาม', void: 'ยกเลิก' };
+    const SLOG_SIGN = { recv: '+', 'void-recv': '−', back: '−', 'void-back': '+' };
+    // สีพื้นแถว: หยุดเรื่อง = เหลือง (ทุกเรื่องของคู่นี้ ไม่ใช่แค่เรื่องที่เปิดดู) · เรื่องอื่น ๆ = ฟ้า · ยกเลิกรับเข้า / ยกเลิกส่งคืน = แดง
+    const SLOG_ROW = r => (r.act === 'cancel' || r.act === 'skip' ? 'slog-stop' : r.sid ? 'slog-story'
+      : r.act === 'void-recv' || r.act === 'void-back' ? 'slog-cause' : '');
     // = overAll เพดานเดิม (OVER_MIN): แถวที่คิดไม่ได้ขึ้นเสมอ · ที่คิดได้ขึ้นเมื่อเกินถึงเพดาน
     const foCalc = computed(() => foCalc0.value.filter(r => r.why || r.over >= OVER_MIN));
     /** ที่ยังไม่มีใครตั้งเรื่อง — ตัดคู่ที่ตั้งไว้แล้วออก ไม่งั้นขึ้นซ้ำสองการ์ด */
@@ -4806,7 +4825,7 @@ createApp({
       fsAssign, fsClose, fsDate, fsReopen,
       fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
-      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv,
+      FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
