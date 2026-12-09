@@ -47,7 +47,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          overDrops, overDropCauses, overDropFix, returnOverProblem, DROP_NEW_NOTE, dropToOf,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, overSplit, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3203,6 +3203,8 @@ createApp({
     const foDrops = computed(() => overDrops(shorts.value, foCalcRowOf, { entity: entity.value }));
     const foDropOnly = ref(false);
     const foRealOf = s => { const c = foCalcRowOf(s.po, s.code); return c && !c.why && c.over != null ? c.over : null; };
+    // ยอดเกินจริงติดลบ แยก คืนเกินไป / รับยังไม่ครบสูตร (overSplit) — ช่องยอดที่เกินจริงตอนนี้
+    const foSplitOf = s => { const c = foCalcRowOf(s.po, s.code); return overSplit(c && !c.why ? c : null); };
     const dfx = reactive({ open: false, s: null, back: false, busy: false });
     const dfxDrop = computed(() => (dfx.open && dfx.s ? foDrops.value.get(dfx.s.id) || null : null));
     const dfxCauses = computed(() => (dfx.open && dfx.s ? overDropCauses(dfx.s, entries.value, foCalcRowOf(dfx.s.po, dfx.s.code)) : []));
@@ -4861,7 +4863,7 @@ createApp({
       fu, onFuCode, fuReady, fuSave, SHORT_TYPES,
       foSearch, foSeg, foCalc, foNew, foBlocked, foRows, foAll, fsStopHit, foStopHit,
       FOLLOW_SEG, isStopSeg, fsCounts, foCounts, fsGroups, foGroups, fsDraw, foDraw, fsFold, foFold, foldFlip, foldAll, fuShow, followNote, stopWhy, stopEvidence, overSetEv, foStopEv, slog, slogOpen, slogBom, slogRows, SLOG_ACT, SLOG_SIGN, SLOG_ROW,
-      foDrops, foDropOnly, foRealOf, foCalcRowOf, dfx, dfxDrop, dfxCauses, dfxOpen, dfxSave, rtDrop, DROP_NEW_NOTE, dropToOf,
+      foDrops, foDropOnly, foRealOf, foSplitOf, foCalcRowOf, dfx, dfxDrop, dfxCauses, dfxOpen, dfxSave, rtDrop, DROP_NEW_NOTE, dropToOf,
       ocDate, ocMatch,
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,

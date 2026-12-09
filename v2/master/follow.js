@@ -2138,8 +2138,18 @@ function overTxt(o, back = null) {
   const n = round5(Number(o));
   if (n >= 0) return String(n);
   if (back == null) return `${n} (คืนไปเกินแล้ว ${round5(-n)})`;
-  const x = overReturned({ sentBack: back, over: n }), lack = round5(-n - x);
+  const { back: x, lack } = overSplit({ over: n, sentBack: back });
   return '0 (' + [x > 0 ? `คืนไปเกินแล้ว ${x}` : '', lack > 0 ? `รับยังไม่ถึงสูตรอีก ${lack}` : ''].filter(Boolean).join(' · ') + ')';
+}
+
+/** ยอดเกินจริงติดลบ (over = รับ − คืนไปรวม − ตามสูตร) แยกเป็นสองก้อน: คืนไปเกิน (ไม่เกินยอดที่คืนจริง · overReturned) + รับยังไม่ครบสูตร
+ *  ใช้ทั้งคำเตือน (overTxt) และช่อง "ยอดที่เกินจริงตอนนี้" ของหน้า over รอคืน — เดิมช่องนั้นขึ้น "ขาด 20" ทั้งก้อน
+ *  ทั้งที่ 16 คือคืนไปเกิน ขาดสูตรจริงแค่ 4 (เรื่องเดียวกับ #242) · over ≥ 0 / คิดไม่ได้ = 0 ทั้งคู่ */
+export function overSplit(c) {
+  const n = c && c.over != null && isFinite(Number(c.over)) ? round5(Number(c.over)) : 0;
+  if (!(n < 0)) return { back: 0, lack: 0 };
+  const back = overReturned({ sentBack: c.sentBack == null ? null : Number(c.sentBack), over: n });
+  return { back, lack: round5(-n - back) };
 }
 
 /* ══════════ over: ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) ══════════

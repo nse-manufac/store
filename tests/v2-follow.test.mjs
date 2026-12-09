@@ -3778,5 +3778,31 @@ console.log('\n=== NEGX. รับยังไม่ถึงสูตร: เ�
      && appN5.includes('cancelOverWarn(row, foCalcOf(row.po, row.code), foBackOf(row.po, row.code))'));
 }
 
+console.log('\n=== DROPSPLIT. ช่องยอดที่เกินจริงตอนนี้: ติดลบแยก คืนเกินไป / รับยังไม่ครบสูตร (แบบเดียวกับ #242) ===');
+{
+  const { overSplit } = await import('../v2/master/follow.js');
+  ok('overSplit: รับ 10 · คืน 16 · สูตร 14 (over −20) → คืนเกินไป 16 · ขาด 4 (ไม่ใช่ขาด 20)',
+     JSON.stringify(overSplit({ over: -20, sentBack: 16 })) === '{"back":16,"lack":4}');
+  ok('overSplit: ไม่ได้คืนเลย → ขาดอย่างเดียว · คืนไปมากกว่าที่ติดลบ → คืนเกินไปอย่างเดียว',
+     JSON.stringify(overSplit({ over: -50, sentBack: 0 })) === '{"back":0,"lack":50}'
+     && JSON.stringify(overSplit({ over: -10, sentBack: 60 })) === '{"back":10,"lack":0}');
+  ok('overSplit: เกิน / พอดี / คิดไม่ได้ = 0 ทั้งคู่',
+     [overSplit({ over: 5, sentBack: 1 }), overSplit({ over: 0, sentBack: 0 }), overSplit(null), overSplit({ over: null })]
+       .every(x => x.back === 0 && x.lack === 0));
+  ok('overSplit: ผลรวมสองก้อน = −over ทุกครั้ง (สุ่ม 500)', (() => {
+    for (let i = 0; i < 500; i++) {
+      const over = -Math.round(Math.random() * 10000) / 100, sentBack = Math.round(Math.random() * 10000) / 100;
+      const x = overSplit({ over, sentBack });
+      if (x.back < 0 || x.lack < 0 || x.back > sentBack + 1e-9 || Math.abs(x.back + x.lack + over) > 1e-4) return false;
+    }
+    return true; })());
+  const appS = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlS = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  ok('จอ: ช่องยอดที่เกินจริงตอนนี้ใช้ foSplitOf (overSplit) · ไม่มี "ขาด" ทั้งก้อนแล้ว',
+     /const foSplitOf = s => \{ const c = foCalcRowOf\(s\.po, s\.code\); return overSplit\(c && !c\.why \? c : null\); \};/.test(appS)
+     && htmlS.includes('คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}') && htmlS.includes('รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}')
+     && !htmlS.includes('ขาด {{ mrpNum(-foRealOf(r.s)) }}'));
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

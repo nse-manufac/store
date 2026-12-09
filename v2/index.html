@@ -3440,7 +3440,7 @@ textarea{font:inherit}
                     <td class="mono r" :class="foDrops.get(r.s.id) ? 'fo-real' : 'fol-key'" data-foreal>
                       <template v-if="foRealOf(r.s) == null">—</template>
                       <template v-else>{{ mrpNum(Math.max(0, foRealOf(r.s))) }} <span class="hint">{{ r.s.unit }}</span>
-                        <div v-if="foRealOf(r.s) < 0" class="hint">ขาด {{ mrpNum(-foRealOf(r.s)) }}</div></template></td>
+                        <div v-if="foSplitOf(r.s).back > 0" class="hint">คืนเกินไป {{ mrpNum(foSplitOf(r.s).back) }}</div><div v-if="foSplitOf(r.s).lack > 0" class="hint">รับยังไม่ครบสูตร ขาด {{ mrpNum(foSplitOf(r.s).lack) }}</div></template></td>
                     <td class="fol-act">
                       <button v-if="foDrops.get(r.s.id)" class="btn danger" :disabled="dfx.busy" @click="dfxOpen(r.s)" data-dfx>
                         {{ foDrops.get(r.s.id).to > 0 ? 'ลดยอดเรื่องเหลือ ' + mrpNum(foDrops.get(r.s.id).to) : 'ปิดเรื่อง · ไม่เกินแล้ว' }}</button>
