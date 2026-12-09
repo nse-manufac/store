@@ -4134,7 +4134,7 @@ textarea{font:inherit}
               <td><b>{{ SLOG_ACT[r.act] }}</b><div v-if="r.why" class="slog-why">เหตุผล: {{ r.why }}</div><div v-else-if="r.note" class="slog-note">{{ r.note }}</div></td>
               <td class="mono r" style="white-space:nowrap">{{ SLOG_SIGN[r.act] || '' }}{{ mrpNum(r.qty) }}</td>
               <td>{{ r.by || '—' }}</td>
-              <td class="mono r">{{ mrpNum(r.net) }}<div v-if="r.have !== r.net" class="slog-note">นับเป็น 0</div></td>
+              <td class="mono r">{{ mrpNum(r.net) }}</td>
               <td class="mono r">{{ r.bom == null ? '—' : mrpNum(r.bom) }}</td>
               <td class="mono r" style="white-space:nowrap"><span v-if="r.diff == null">—</span><template v-else-if="r.diff > 0">เกิน <b>{{ mrpNum(r.diff) }}</b></template>
                 <span v-else-if="slog.kind === 'over'" class="slog-note">ไม่เกิน</span>
