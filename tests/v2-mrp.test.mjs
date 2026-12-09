@@ -911,7 +911,7 @@ console.log('\n=== รายการหน้ารายรหัสกลั�
   ok('app.js: หน้า short / over อ่านเรื่องทุกรหัส (ตาราง · คิดได้ · หยุดติดตาม · ซ้ำ · ตัวเลขปุ่ม · หน้าแรก · ไม่มีนิติบุคคล)',
      ["openFollow(shorts.value, { kind: 'short', entity: entity.value }));", "orphanFollow(shorts.value, { kind: 'short' }));",
       "(r.st === 'done') === fsShowDone.value)));", "(r.st === 'done') === foShowDone.value)));",
-      'all: true, tolOf: fracTolAt });', 'usageOf: bomUsageOf, min: -Infinity });',
+      'all: true, tolOf: fracTolAt });', 'usageOf: bomUsageOf, min: -Infinity, withVoided: true });',
       'stoppedShorts(shorts.value, { entity: entity.value }));', 'stoppedOvers(shorts.value, { entity: entity.value }));',
       "...followCounts(shorts.value, { kind: 'short'", "...followCounts(shorts.value, { kind: 'over'",
       'const foDouble = computed(() => doubleReturns(shorts.value, entries.value, { entity: entity.value,',
