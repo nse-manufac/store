@@ -3645,6 +3645,32 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
      htmlL.includes(`@click="slogOpen('short', x.s)" data-slog`) && htmlL.includes(`@click="slogOpen('over', x.s)" data-slog`)
      && /const slogRows = computed\(\(\) => \(slog\.open && slog\.s \? storyLog\(shorts\.value, entries\.value,/.test(appL)
      && /v-for="\(r, i\) in slogRows"/.test(htmlL) && !htmlL.includes('ตอนหยุด {{'));
+
+  // ผู้ตรวจ #243 ข้อ 1: short รับเข้าสุทธิติดลบ (ใบรับถูกยกเลิกหลังส่งคืน) — ขาดต้องเท่ากับการ์ด (shortAll นับติดลบเป็น 0)
+  const { shortAll, storyBom } = await import('../v2/master/follow.js');
+  const negEnts = [rcv('N0', 39.8, t(1), { kind: 'sendback' }), rcv('N1', 2, t(2)), rcv('N2', 27.4, t(3)),
+                   rcv('N3', 36.7, t(4), { voided: true, void_at: t(6), void_by: 'kyaw', void_reason: 'ผิด' }), rcv('N4', 8.5, t(5))];
+  const negLog = storyLog([], negEnts, { kind: 'short', entity: E, po: PO, code: C, bom: 50 });
+  const negCard = shortAll(negEnts, E, { headerOf: () => ({ pn: 'P1', order: 50, since: '' }), bomRowsOf: () => [{ code: C, usage: 1 }], all: true })
+    .find(r => r.code === C);
+  const negLast = negLog[negLog.length - 1];
+  ok('ไทม์ไลน์ short: รับเข้าสุทธิ −1.9 → ขาดเท่าการ์ด 50 (ไม่ใช่ 51.9) · ช่องรับเข้ารวมยังโชว์ −1.9 · have = 0',
+     negLast.net === -1.9 && negLast.have === 0 && negLast.diff === -50 && negCard && negCard.short === 50,
+     JSON.stringify({ negLast, negCard }));
+  // over ไม่ตัด — ตรงกับ overAll เหมือนเดิม
+  const negOver = storyLog([], negEnts, { kind: 'over', entity: E, po: PO, code: C, bom: 50 });
+  ok('ไทม์ไลน์ over: รับเข้าสุทธิติดลบไม่ถูกตัด (have = net)', negOver.every(r => r.have === r.net) && negOver[negOver.length - 1].diff === -51.9);
+
+  // ผู้ตรวจ #243 ข้อ 2–3: ยอดตาม BOM ในหน้าต่าง — short ใช้ที่แช่ไว้ในเรื่องก่อน (ตรงกับแถว) · over ใช้สดก่อน คิดไม่ได้ค่อยใช้ของเรื่อง
+  ok('storyBom: short ใช้ bom_qty ของเรื่องก่อน · ไม่มีค่อยใช้สด',
+     storyBom('short', { bom_qty: 100 }, 120) === 100 && storyBom('short', { bom_qty: '' }, 120) === 120
+     && storyBom('short', {}, null) === null && storyBom('short', { bom_qty: 0 }, 120) === 0);
+  ok('storyBom: over ใช้สดก่อน · ใบรับถูกยกเลิกหมด (สดคิดไม่ได้) ค่อยใช้ bom_qty ของเรื่อง · ไม่มีทั้งคู่ = null',
+     storyBom('over', { bom_qty: 3040 }, 3000) === 3000 && storyBom('over', { bom_qty: 3040 }, null) === 3040
+     && storyBom('over', { bom_qty: 'x' }, null) === null && storyBom('over', null, null) === null);
+  ok('จอ: slogBom ส่งผ่าน storyBom ทั้ง short และ over · ช่องรับเข้ารวมมีป้าย "นับเป็น 0" เมื่อ have ≠ net',
+     /storyBom\('over', slog\.s,/.test(appL) && /storyBom\('short', slog\.s,/.test(appL)
+     && htmlL.includes('<div v-if="r.have !== r.net" class="slog-note">นับเป็น 0</div>'));
 }
 
 /* ── ยอดเกินลดลงหลังตั้งเรื่อง (เจ้าของสั่ง 8 ธ.ค. 2026) ── ตั้งเรื่องแล้วยกเลิกรับเข้า → เกินจริงน้อยกว่ายอดค้าง */

@@ -40,7 +40,7 @@ import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPo
          planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
 import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
-         FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence, storyLog,
+         FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence, storyLog, storyBom,
          overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, storiesOfRecvFix, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
@@ -3237,9 +3237,9 @@ createApp({
     const slogBom = computed(() => {
       if (!slog.open || !slog.s) return null;
       const po = slog.s.po, code = String(slog.s.code).toUpperCase();
-      if (slog.kind === 'over') { const r = foCalcRows.value.get(po + '|' + code); return r && !r.why && r.bom_qty != null ? r.bom_qty : null; }
+      if (slog.kind === 'over') { const r = foCalcRows.value.get(po + '|' + code); return storyBom('over', slog.s, r && !r.why ? r.bom_qty : null); }
       const r = fsCalc.value.find(x => x.po === po && String(x.code).toUpperCase() === code);
-      return r && !r.why ? r.need : null;
+      return storyBom('short', slog.s, r && !r.why ? r.need : null);
     });
     const slogRows = computed(() => (slog.open && slog.s ? storyLog(shorts.value, entries.value,
       { kind: slog.kind, entity: slog.s.entity, po: slog.s.po, code: slog.s.code, bom: slogBom.value }) : []));

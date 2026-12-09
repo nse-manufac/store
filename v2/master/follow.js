@@ -1048,10 +1048,11 @@ export const SOURCE_LABEL = { file: 'จากไฟล์ PO', delta: 'จา�
  * คืน [{ at, act, qty, by, why, note, sid, net, bom, diff }]
  *   act: 'recv' 'void-recv' 'back' 'void-back' | 'set' 'restart' 'done' 'cancel' 'skip' 'void'
  *   qty บวกเสมอ (act บอกทิศ) · แถวเรื่องใช้ยอดของเรื่อง (ตั้ง = qty · หยุด = ยอดค้างตอนหยุด · ปิด = done_qty)
- *   net  = รับเข้าสุทธิ (รับ − คืน) หลังแถวนี้ — แถวสุดท้ายเท่ากับที่ overAll / shortAll คิดได้ตอนนี้
+ *   net  = รับเข้าสุทธิ (รับ − คืน) หลังแถวนี้ — ติดลบได้ (ใบรับถูกยกเลิกหลังส่งคืน)
+ *   have = ยอดที่เอาไปเทียบสูตร · over = net (ตรงกับ overAll) · short = net ที่ติดลบนับเป็น 0 (ตรงกับ shortAll)
  *   bom  = ยอดตามสูตร ซ้ำทุกแถว — จอวางเป็นคอลัมน์ข้างรับเข้ารวม ให้เทียบได้ทีละบรรทัด (เจ้าของสั่ง 8 ธ.ค. 2026:
  *          เดิมอยู่บนหัวหน้าต่างที่เดียว คนไม่เห็น แล้วยอดติดลบหลังยกเลิกรับเข้าอ่านไม่ออก)
- *   diff = net − bom หลังแถวนี้ · บวก = เกิน · ลบ = ขาด (ทั้ง short และ over ใช้ตัวเดียวกัน) · null = ไม่รู้ bom
+ *   diff = have − bom หลังแถวนี้ · บวก = เกิน · ลบ = ขาด (ทั้ง short และ over ใช้ตัวเดียวกัน) · null = ไม่รู้ bom
  *   sid  = เลขเรื่อง (แถวเรื่องเท่านั้น) ให้จอไฮไลต์แถวที่หยุดของเรื่องที่เปิดดู
  */
 export function storyLog(follows, entries, { kind, entity, po, code, bom = null } = {}) {
@@ -1085,8 +1086,21 @@ export function storyLog(follows, entries, { kind, entity, po, code, bom = null 
   let net = 0;
   return ev.map(({ d, i, ...x }) => {
     net = round5(net + d);
-    return { ...x, net, bom: b, diff: b == null ? null : round5(net - b) };
+    // short นับรับเข้าติดลบเป็น 0 แบบเดียวกับ shortAll (การ์ด) — ไม่งั้นการ์ดขึ้น "ขาด 50" แต่ไทม์ไลน์ขึ้น "ขาด 51.9" (ผู้ตรวจ #243 ข้อ 1)
+    const have = kind === 'short' ? Math.max(0, net) : net;
+    return { ...x, net, have, bom: b, diff: b == null ? null : round5(have - b) };
   });
+}
+
+/**
+ * ยอดตาม BOM ที่หน้าต่างไทม์ไลน์ใช้ (ผู้ตรวจ #243 ข้อ 2–3) — live = ยอดที่คิดได้ตอนนี้ (null = คิดไม่ได้)
+ *   short: ใช้ bom_qty ที่แช่ไว้ในเรื่องก่อน = ตัวเดียวกับคอลัมน์ "ยอดตาม BOM" บนแถวที่กด ? (stopEvidence) · ไม่มีค่อยใช้ live
+ *   over : ใช้ live ก่อน = ตัวเดียวกับแถว (overStopEvidence) · คิดไม่ได้ (เช่น ใบรับเข้าถูกยกเลิกหมด) ค่อยใช้ bom_qty ของเรื่อง
+ */
+export function storyBom(kind, story, live) {
+  const num = v => (v == null || v === '' || !isFinite(Number(v)) ? null : round5(Number(v)));
+  const kept = num(story && story.bom_qty), now = num(live);
+  return kind === 'short' ? (kept != null ? kept : now) : (now != null ? now : kept);
 }
 
 /**
