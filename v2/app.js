@@ -46,7 +46,7 @@ import { migrateAll, makeFollow, statusOf, remainOf, closeFollow,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
-         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, reopenOver, buyUnit,
+         startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
          SHORT_TYPES, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
 
@@ -3182,6 +3182,8 @@ createApp({
       for (const r of foCalc0.value) if (!r.why) m.set(r.po + '|' + String(r.code).toUpperCase(), r.over);
       return m;
     });
+    // ยอดที่คืนไปรวมของคู่นั้น — ให้คำเตือนแยก "คืนไปเกินแล้ว" ออกจาก "รับยังไม่ถึงสูตร" (overTxt) · คิดไม่ได้ = null
+    const foBackOf = (po, code) => { const r = foCalcRows.value.get(po + '|' + String(code).toUpperCase()); return r && !r.why ? r.sentBack : null; };
     const foCalcOf = (po, code) => {
       const k = po + '|' + String(code).toUpperCase();
       return foCalcMap.value.has(k) ? foCalcMap.value.get(k) : null;
@@ -3379,7 +3381,7 @@ createApp({
       const short = shortOfPo(entries.value, entity.value, o.po, opt);
       // แบบ 1 ของออกจากคลังจริง → เตือนเมื่อคงคลังจะติดลบ (เตือนเฉย ๆ ไม่บล็อก · เจ้าของสั่ง 27 พ.ย.) · แบบ 2 คงคลังไม่ขยับ
       const after = rt.mode === 1 ? round5(rtBook.value - rtQty.value) : 0;
-      return returnOverWarn({ after, short, qty: rtQty.value, over: foCalcOf(o.po, o.code),
+      return returnOverWarn({ after, short, qty: rtQty.value, over: foCalcOf(o.po, o.code), back: foBackOf(o.po, o.code),
                               shortWhy: short.length ? '' : shortWhyOf(o.po, opt) });
     });
     async function saveReturnPop() {
@@ -3470,6 +3472,7 @@ createApp({
     const chkOpenRows = computed(() => (chk.open ? shorts.value.filter(s => s && s.kind === 'over' && s.entity === entity.value && !s.voided
       && s.po + '|' + String(s.code).toUpperCase() === chkKey() && statusOf(s) !== 'done') : []));
     const chkKnown = computed(() => (chkCalc.value && !chkCalc.value.why ? chkCalc.value : null));
+    const chkEx = computed(() => excessOf(chkKnown.value));   // เกินจริงไม่ติดลบ + ยอดที่ขาด (excessOf)
     const chkStep = computed(() => doubleFixStep({ bad: !!chkGroup.value && chkGroup.value.verdict !== 'ok', open: chkOpenRows.value,
       over: chkKnown.value ? chkKnown.value.over : null,
       sentBack: chkKnown.value ? chkKnown.value.sentBack : null }));
@@ -3624,7 +3627,7 @@ createApp({
       if (!fsBy.value) { flash('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน', true); return; }
       if (!String(row.entity || '').trim()) { flash('เรื่องนี้ยังไม่รู้ว่าเป็นของนิติบุคคลไหน — กดปุ่ม "เป็นของ" ในการ์ด "ยังไม่รู้ว่าเป็นของนิติบุคคลไหน" ก่อน', true); return; }
       // ระบบคิดไม่ได้ = ไม่เตือน · คิดได้ = ยอดเกินตอนนี้ (0 หรือติดลบก็เตือนได้ — foCalc0 ไม่มีเพดาน)
-      const warn = cancelOverWarn(row, foCalcOf(row.po, row.code));
+      const warn = cancelOverWarn(row, foCalcOf(row.po, row.code), foBackOf(row.po, row.code));
       if (warn && !confirm(warn + '\n\nยกเลิกเรื่องต่อไหม')) return;
       const why = askWhy('ยกเลิกเรื่องนี้เพราะอะไร (ย้ายไปปุ่ม "ยกเลิกแล้ว" บนหัวหน้า)');
       if (why === null) return;
@@ -4808,7 +4811,7 @@ createApp({
       mf, mfBusy, mfMsg, onMfFile, mfApply,
       fbSearch, fbShowDone, fbNew, fbAll, fbRows, prices, priceBusy, priceSet, fbPrice, fbSum, fbPickSum, bahtTxt, unitPriceTxt, onPriceFile, fbOrphans, fbStart, unitOf, fbReq, fbReqBusy, fbDeptList, fbReqPicked, fbReqAll, fbReqMissing, fbReqSubmit, fbVoid, fbGot, fbDate, fbClose, fbReopen,
       cardPool, cdFix, cdFixOpen, cdFixSrc, cdFixLine, cdFixChk, cdFixWhy, cdFixSave,
-      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, chkFixOf, chkKeepOf, chkTrim, chkTrimRow, foFixOf, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
+      fsVoid, fsSkip, fsStopped, fsStopShown, remainOf, fsPartial, foPartial, fsRestart, foSkip, foStopped, foStopShown, foRestart, foStart, foVoid, foReopen, foDoubleBad, foDoubleOk, foDoubleOkShow, chk, chkOpen, chkCalc, chkGroup, chkMoves, chkOpenRows, chkStep, chkOver, chkOk, chkEx, chkFixOf, chkKeepOf, chkTrim, chkTrimRow, foFixOf, trail, trailBack, chkGoCard, chkVoid, dupLists, dupSkip, dupShow, dupPicked, dupShown, dupVoid, foDouble, starting, rt, openReturn, rtReasons, rtRemain, rtBook, rtGoStock, rtBack, rtBackGo, rtShorts, rtList, rtPcOf, rtCap, rtDone, rtPickSum, rtQty, rtProblem, rtReady,
       rtWarn, saveReturnPop,
              MISC, KINDS, mk, mkDef, mkReasons, mkMat, mkUnit, mkBook, mkLots,
              mkDelta, mkAfter, mkReady, onMkCode, onMkPo, saveMisc, fbm, fbmHead, fbmRows, fbmPlan, onFbmPo, fbmSave,

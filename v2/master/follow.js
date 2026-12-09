@@ -1061,11 +1061,11 @@ export function skipOver(calcRow, { entity, person = '', unit = '', date = '', a
 
 /** over: คำเตือนก่อน "ยกเลิกเรื่อง" — ยอดค้างในเรื่องไม่ตรงกับยอดเกินที่ระบบคิดได้ · calc null = คิดไม่ได้ ไม่เตือน
  *  ⚠️ ห้ามชวนกด "คืนแล้ว" แบบ short ชวนกด "มาแล้ว" — คืนแล้วตัดสต็อกจริง ถ้ายอดเกินลดเพราะคืนไปทางอื่นแล้วจะตัดซ้ำ */
-export function cancelOverWarn(row, calc) {
+export function cancelOverWarn(row, calc, back = null) {
   if (!row || calc == null || !isFinite(Number(calc))) return '';
   const remain = remainOf(row), c = round5(Number(calc));
   if (Math.abs(remain - c) < 5e-4) return '';
-  return `เรื่องนี้ยังค้าง ${remain} แต่ระบบคิดได้ว่าเกินจริง ${overTxt(c)}\n`
+  return `เรื่องนี้ยังค้าง ${remain} แต่ระบบคิดได้ว่าเกินจริง ${overTxt(c, back)}\n`
     + `ยกเลิกแล้วจะไม่ขึ้นในการ์ด "ของเกินที่ระบบคำนวณได้" อีก จนกว่ายอดเกินจะเกิน ${remain} (ยอดที่ค้างในเรื่อง)`;
 }
 
@@ -1457,7 +1457,7 @@ export function doubleReturns(follows, entries, { entity, calcOf = null } = {}) 
     const hit = verdict === 'over' ? [...rows].reverse().find(x => Math.abs(x.returned - extra) <= 0.00001) : null;
     return { po, code, rows, total: round5(rows.reduce((s, x) => s + x.returned, 0)),
              recv: known ? c.recv : null, bom_qty: known ? c.bom_qty : null,
-             excess: known ? round5(c.recv - c.bom_qty) : null, sentBack: known ? c.sentBack : null,
+             ...excessOf(known ? c : null), sentBack: known ? c.sentBack : null,
              extra, verdict, why: c && c.why ? c.why : '', suspect: hit ? hit.row.id : '' };
   }).filter(g => g.rows.length > 1 || g.verdict === 'over');
 }
@@ -1506,6 +1506,17 @@ export function doubleFixStep({ bad = false, open = [], over = null, sentBack = 
   if (bad || (over != null && over < -0.00001 && backLeft)) return 'return';
   if ((open || []).length && over != null && over < OVER_MIN) return 'cancel';
   return 'done';
+}
+
+/**
+ * ยอดที่เกินจริง (รับมา − ตามสูตร) ไม่ติดลบ + ยอดที่ยังขาดตามสูตร (เจ้าของสั่ง 6 ธ.ค. 2026 · ข้อสังเกตผู้ตรวจ #236)
+ * เดิมโชว์ −50 แล้วคนลบเอง "คืนไปรวม − เกินจริง" ได้ 60 − (−50) = 110 ไม่ตรงกับ "คืนเกินไป" 60 บนจอ
+ * รับยังไม่ถึงสูตร = ไม่มีของเกิน (0) · ส่วนที่ขาดเป็นเรื่อง short บอกแยก · calc null / คิดไม่ได้ = null ทั้งคู่
+ */
+export function excessOf(c) {
+  if (!c || c.why || c.recv == null || c.bom_qty == null) return { excess: null, lack: null };
+  const d = round5(Number(c.recv) - Number(c.bom_qty));
+  return { excess: d > 0 ? d : 0, lack: d < 0 ? round5(-d) : 0 };
 }
 
 /**
@@ -2033,9 +2044,9 @@ export function storiesOfVoid(voided, follows, { by = '', at = '' } = {}) {
  * ⚠️ เตือนได้ ห้ามบล็อก (INVARIANTS A4) · "ไม่มีคำเตือน" ต้องไม่แปลว่า "ตรวจแล้ว" — เทียบไม่ได้ก็ต้องบอก
  * after = ยอดคงคลังหลังคืน · short = shortOfPo(...) · shortWhy = shortWhyOf(...) (ว่าง = เทียบได้)
  */
-export function returnOverWarn({ after = 0, short = [], shortWhy = '', qty = 0, over = null } = {}) {
+export function returnOverWarn({ after = 0, short = [], shortWhy = '', qty = 0, over = null, back = null } = {}) {
   const out = [];
-  const ex = overExceedWarn(qty, over);
+  const ex = overExceedWarn(qty, over, back);
   if (ex) out.push(ex);
   if (Number(after) < 0) out.push(`ยอดคงคลังจะติดลบเป็น ${round5(Number(after))} — ตรวจก่อนว่ายอดรับเข้าครบหรือยัง`);
   if ((short || []).length) {
@@ -2048,21 +2059,27 @@ export function returnOverWarn({ after = 0, short = [], shortWhy = '', qty = 0, 
   return out.join('\n\n');
 }
 
-/** ยอดเกินที่ระบบคิดได้ เป็นข้อความ · ติดลบ = คืนไปเกินแล้ว (พูดให้คนอ่านเข้าใจ ไม่ใช่ "เกินจริง -2" เฉย ๆ) */
-function overTxt(o) {
+/** ยอดเกินที่ระบบคิดได้ เป็นข้อความ · ติดลบ = คืนไปเกินแล้ว (พูดให้คนอ่านเข้าใจ ไม่ใช่ "เกินจริง -2" เฉย ๆ)
+ *  back = ยอดที่คืนไปรวมของคู่นั้น — ติดลบแยกเป็น "คืนไปเกินแล้ว" (ไม่เกินยอดที่คืนจริง · overReturned) กับ "รับยังไม่ถึงสูตร"
+ *  เดิมพูด −110 (คืนไปเกินแล้ว 110) ทั้งที่คืนออกไปแค่ 60 อีก 50 คือรับยังไม่ครบ (เจ้าของสั่ง 6 ธ.ค. 2026 · ข้อสังเกตผู้ตรวจ #236)
+ *  back null (คนเรียกไม่รู้ยอดคืน) = พูดแบบเดิม */
+function overTxt(o, back = null) {
   const n = round5(Number(o));
-  return n < 0 ? `${n} (คืนไปเกินแล้ว ${round5(-n)})` : String(n);
+  if (n >= 0) return String(n);
+  if (back == null) return `${n} (คืนไปเกินแล้ว ${round5(-n)})`;
+  const x = overReturned({ sentBack: back, over: n }), lack = round5(-n - x);
+  return '0 (' + [x > 0 ? `คืนไปเกินแล้ว ${x}` : '', lack > 0 ? `รับยังไม่ถึงสูตรอีก ${lack}` : ''].filter(Boolean).join(' · ') + ')';
 }
 
 /** จะคืนมากกว่ายอดเกินที่ระบบคิดได้ตอนนี้ — เตือนได้ ไม่บล็อก (A4) · เจ้าของเคาะ 5 พ.ย. 2026 (ข้อสังเกตผู้ตรวจ #148)
  *  เกิดได้เมื่อยอดเกินจริงลดลงหลังตั้งเรื่อง/หยุดไว้ โดยไม่มีใครคืน เช่น ยกเลิกรับเข้าที่คีย์ผิด · นำเข้า PO/BOM ใหม่
  *  แล้วกด "กลับมาติดตาม" → เรื่องใหม่ได้ยอดค้างเดิม → กด "คืนแล้ว" = ตัดสต็อกเกินของจริง
  *  over = null (ระบบคิดไม่ได้) = ไม่พูด · ข้อ "เทียบไม่ได้" ของ returnOverWarn บอกอยู่แล้ว */
-export function overExceedWarn(qty, over) {
+export function overExceedWarn(qty, over, back = null) {
   if (over == null || over === '' || !isFinite(Number(over))) return '';
   const q = round5(Number(qty) || 0);
   if (q - round5(Number(over)) < 5e-4) return '';
-  return `จะคืน ${q} แต่ระบบคิดได้ว่าเกินจริงแค่ ${overTxt(over)} — `
+  return `จะคืน ${q} แต่ระบบคิดได้ว่าเกินจริงแค่ ${overTxt(over, back)} — `
     + 'ตรวจรายการรับเข้า / PO / BOM ก่อนว่าไม่ได้คืนเกินของจริง';
 }
 

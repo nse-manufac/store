@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-09.1">
+<meta name="app-version" content="2026-12-09.2">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -3291,7 +3291,7 @@ textarea{font:inherit}
                 <td class="mono"><b>{{ g.po }}</b></td><td class="mono hint">{{ poDateOf(g.po) || '—' }}</td><td class="mono">{{ g.code }}</td><td class="hint">{{ catOf(g.code) || '—' }}</td>
                 <td class="mono r">{{ g.recv != null ? mrpNum(g.recv) : '—' }}</td>
                 <td class="mono r">{{ g.bom_qty != null ? mrpNum(g.bom_qty) : '—' }}</td>
-                <td class="mono r">{{ g.excess != null ? mrpNum(g.excess) : '—' }}</td>
+                <td class="mono r">{{ g.excess != null ? mrpNum(g.excess) : '—' }}<div v-if="g.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(g.lack) }}</div></td>
                 <td class="mono r">{{ g.sentBack != null ? mrpNum(g.sentBack) : mrpNum(g.total) }}</td>
                 <td class="mono r"><b v-if="g.verdict === 'over'" style="color:var(--bad)">{{ mrpNum(g.extra) }}</b><span v-else-if="g.verdict === 'ok'" class="tag ok">ไม่เกิน</span><span v-else>—</span></td>
               </tr>
@@ -4355,7 +4355,8 @@ textarea{font:inherit}
           <div class="rt-ev" v-if="chkCalc && !chkCalc.why">
             <div><span class="hint">ยอดที่รับมา</span><b class="mono">{{ mrpNum(chkCalc.recv) }}</b></div>
             <div><span class="hint">ยอดตามสูตร</span><b class="mono">{{ mrpNum(chkCalc.bom_qty) }}</b></div>
-            <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkCalc.recv - chkCalc.bom_qty) }}</b></div>
+            <div><span class="hint">ยอดที่เกินจริง (รับมา − ตามสูตร)</span><b class="mono">{{ mrpNum(chkEx.excess) }}</b>
+              <span v-if="chkEx.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(chkEx.lack) }}</span></div>
             <div><span class="hint">ยอดที่คืนไปรวม</span><b class="mono">{{ mrpNum(chkCalc.sentBack) }}</b></div>
             <!-- ตัดเพดานด้วยยอดที่คืนไปรวม — over ติดลบเพราะรับมายังไม่ถึงสูตรก็มี ไม่ใช่ของที่คืนออกไป (ผู้ตรวจ #235 รอบ 3 ข้อ 1) -->
             <div :class="{key: chkOver > 0}"><span class="hint">ยอดที่คืนเกินไป</span>

@@ -2455,7 +2455,7 @@ console.log('\n=== OS. over: ยกเลิกเรื่อง / ไม่ต
   ok('จอ: ไม่ติดตามในการ์ดคิดได้ · ยกเลิกเรื่องจาง · การ์ดยกเลิก/ไม่ติดตาม · กลับมาติดตาม · เตือนก่อนยกเลิก',
      htmlO.includes('@click="foSkip(r)">ไม่ติดตาม</button>') && htmlO.includes(`:disabled="starting.has('fovoid|' + r.s.id)"`)
      && htmlO.includes("<template v-if=\"isStopSeg(foSeg)\">") && htmlO.includes('@click="foRestart(x.s)">กลับมาติดตาม</button>')
-     && /const warn = cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\)\);\s*if \(warn && !confirm\(/.test(appO) && /cancelOver\(plain\(row\), \{ by: fsBy\.value, why \}\)/.test(appO));
+     && /const warn = cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\), foBackOf\(row\.po, row\.code\)\);\s*if \(warn && !confirm\(/.test(appO) && /cancelOver\(plain\(row\), \{ by: fsBy\.value, why \}\)/.test(appO));
 }
 
 console.log('\n=== OX. over: เตือนเมื่อจะคืนมากกว่ายอดเกินที่ระบบคิดได้ตอนนี้ (เจ้าของเคาะ 5 พ.ย. 2026) ===');
@@ -2485,7 +2485,7 @@ console.log('\n=== OX. over: เตือนเมื่อจะคืนมา
   const htmlX = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   ok('จอ: หน้าต่างคืนของส่งยอดเกินตอนนี้ให้คำเตือน (เตือน ไม่ถาม) · ยกเลิกเรื่องใช้ตัวเดียวกัน',
      /qty: rtQty\.value, over: foCalcOf\(o\.po, o\.code\)/.test(appX) && htmlX.includes('v-if="rtWarn"')
-     && /cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\)\)/.test(appX));
+     && /cancelOverWarn\(row, foCalcOf\(row\.po, row\.code\), foBackOf\(row\.po, row\.code\)\)/.test(appX));
 }
 
 console.log('\n=== PN. ตาราง short แสดง P/N · ค้นด้วย P/N ได้ (เจ้าของสั่ง 7 พ.ย. 2026) ===');
@@ -3584,6 +3584,38 @@ console.log('\n=== TRIM. คืนเกินในใบเดียว — �
   ok('จอ: หน้าต่างตรวจกับการ์ดส่งเหตุที่ลดยอดคืนไม่ได้ (trimBlockOf) เข้า doubleFixOf ทั้งสองที่',
      /const chkFixOf = x => \(chkKnown\.value \? doubleFixOf\(\{[\s\S]{0,120}blocked: trimBlockOf\(x, entries\.value\) \}\) : ''\);/.test(appN4)
      && /const foFixOf = \(x, g\) => doubleFixOf\(\{[\s\S]{0,160}blocked: trimBlockOf\(x\.row, entries\.value\) \}\)/.test(appN4));
+}
+
+console.log('\n=== NEGX. รับยังไม่ถึงสูตร: เกินจริงขึ้น 0 + ขาด N · คำเตือนแยก คืนไปเกินแล้ว / รับยังไม่ถึงสูตร (เจ้าของสั่ง 6 ธ.ค. 2026 · ข้อสังเกตผู้ตรวจ #236) ===');
+{
+  const { excessOf } = await import('../v2/master/follow.js');
+  ok('excessOf: รับ 150 · สูตร 200 → เกินจริง 0 · ขาด 50 · รับ 150 · สูตร 100 → 50 · 0 · คิดไม่ได้ = null',
+     JSON.stringify(excessOf({ recv: 150, bom_qty: 200 })) === '{"excess":0,"lack":50}'
+     && JSON.stringify(excessOf({ recv: 150, bom_qty: 100 })) === '{"excess":50,"lack":0}'
+     && excessOf(null).excess === null && excessOf({ why: 'x' }).lack === null
+     && excessOf({ recv: 0.3, bom_qty: 0.1 }).excess === 0.2);
+  const E = 'TUE-H', PO = 'TM9270H003';
+  const ent = [{ id: 'R1', kind: 'receive', entity: E, doc_ref: PO, material_code: 'C1', qty: 150 },
+               { id: 'S1', kind: 'sendback', entity: E, doc_ref: PO, material_code: 'C1', qty: 60 }];
+  const c = overAll(ent, E, { headerOf: () => ({ pn: 'PN1', order: 20, since: '' }), usageOf: () => 10, min: -Infinity })[0];
+  const g = doubleReturns([{ ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 60, part_no: 'PN1' }), id: 'O1', return_entry_id: 'S1' }],
+                         ent, { entity: E, calcOf: () => c })[0];
+  ok('การ์ด: เกินจริง 0 · ขาด 50 · คืนไปรวม 60 · คืนเกินไป 60 → คืนไปรวม − เกินจริง = คืนเกินไป ลบกันลงตัว',
+     g.excess === 0 && g.lack === 50 && g.sentBack === 60 && g.extra === 60 && g.sentBack - g.excess === g.extra, JSON.stringify(g && [g.excess, g.lack, g.extra]));
+  ok('คำเตือนคืนของ: −110 กับคืนไป 60 → "0 (คืนไปเกินแล้ว 60 · รับยังไม่ถึงสูตรอีก 50)" ไม่ใช่ "คืนไปเกินแล้ว 110"',
+     overExceedWarn(60, -110, 60).includes('เกินจริงแค่ 0 (คืนไปเกินแล้ว 60 · รับยังไม่ถึงสูตรอีก 50)')
+     && !overExceedWarn(60, -110, 60).includes('110')
+     && overExceedWarn(5, -50, 0).includes('0 (รับยังไม่ถึงสูตรอีก 50)')
+     && overExceedWarn(5, -10, 60).includes('0 (คืนไปเกินแล้ว 10)')
+     && returnOverWarn({ qty: 60, over: -110, back: 60 }).includes('คืนไปเกินแล้ว 60 · รับยังไม่ถึงสูตรอีก 50'));
+  ok('คำเตือนยกเลิกเรื่อง: ใช้ข้อความเดียวกัน', (() => {
+    const ov = { ...makeFollow({ kind: 'over', entity: E, po: PO, code: 'C1', qty: 10, part_no: 'PN1' }) };
+    return cancelOverWarn(ov, -110, 60).includes('เกินจริง 0 (คืนไปเกินแล้ว 60 · รับยังไม่ถึงสูตรอีก 50)'); })());
+  const appN5 = appOver.replace(/\r\n/g, '\n'), htmlN5 = htmlOver.replace(/\r\n/g, '\n');
+  ok('จอ: การ์ดกับหน้าต่างตรวจโชว์เกินจริงไม่ติดลบ + "รับยังไม่ครบสูตร ขาด" · คำเตือนส่งยอดคืน (foBackOf) ทั้งสองทาง',
+     htmlN5.includes('<div v-if="g.lack > 0" class="hint" style="font-size:12px">รับยังไม่ครบสูตร ขาด {{ mrpNum(g.lack) }}</div>')
+     && htmlN5.includes('{{ mrpNum(chkEx.excess) }}') && !htmlN5.includes('chkCalc.recv - chkCalc.bom_qty')
+     && appN5.includes('back: foBackOf(o.po, o.code)') && appN5.includes('cancelOverWarn(row, foCalcOf(row.po, row.code), foBackOf(row.po, row.code))'));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
