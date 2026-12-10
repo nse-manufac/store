@@ -113,7 +113,8 @@ export function chemPlan(parsed, { date = '' } = {}) {
   // ⚠️ บล็อกที่มีแถวตัดจากยอด over ปนอยู่ ห้ามเติมยอดรวมให้ (ผู้ตรวจ #97)
   // ยอด Total ของบล็อกนั้นรวมแถว Return ไว้ด้วย แต่รายการรับเข้าตัดแถวพวกนั้นออกไปแล้ว
   // เติมไปจะขึ้นเตือน "ยอดไม่ตรง" ทั้งที่ไม่มีใครทำอะไรผิด แล้วพนักงานหาสาเหตุไม่เจอ
-  // ปล่อยว่างแทน = "ยังไม่กรอก" ซึ่งเป็นความจริง · เอกสารรอบที่เจอจริงไม่พิมพ์ Total
+  // ปล่อยว่าง แล้วส่งรายชื่อรหัสพวกนี้ออกไป (mixed) ให้จอบอกว่า "ไม่เทียบ" ไม่ใช่ "ไฟล์ไม่มี Total" (ผู้ตรวจ #239 รอบ 2)
+  // เอกสารรอบที่เจอจริงไม่พิมพ์ Total
   // ให้รหัสที่เป็น Return อยู่แล้ว ข้อนี้กันไว้เผื่อไฟล์รอบหน้าเปลี่ยนรูปแบบ
   const mixed = new Set((parsed.blocks || []).filter(b => b.overLines).map(b => b.code));
   const totals = {};
@@ -125,7 +126,7 @@ export function chemPlan(parsed, { date = '' } = {}) {
   return {
     receive: rows.filter(r => !r.fromOver).map(line),
     fromOver: rows.filter(r => r.fromOver).map(line),
-    totals, location: parsed.location || '', date
+    totals, mixed: [...mixed], location: parsed.location || '', date
   };
 }
 

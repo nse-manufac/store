@@ -2347,6 +2347,7 @@ textarea{font:inherit}
               <td class="mono">{{ wkTotals[x.code] }}</td>
               <td><span v-if="x.match === true" class="tag ok">ตรง</span>
                   <span v-else-if="x.match === false" class="tag bad">ต่าง {{ Math.round((x.doc - x.s41) * 1e5) / 1e5 }}</span>
+                  <span v-else-if="wkMixed.includes(x.code)" class="hint">ไม่เทียบ (มีแถว Return)</span>
                   <span v-else class="hint">ไฟล์ไม่มี Total</span></td>
             </tr></tbody>
           </table>
