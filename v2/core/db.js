@@ -87,6 +87,17 @@ export async function all(store) {
   });
 }
 
+/** อ่านแถวเดียวด้วยกุญแจหลัก (keyPath) — ไม่มี = undefined · ใช้ของที่มีอยู่ ไม่ต้องเพิ่ม index ไม่แตะ DB_VERSION (E2) */
+export async function get(store, key) {
+  const db = await open();
+  const { t } = tx(db, [store], 'readonly');
+  return new Promise((res, rej) => {
+    const r = t.objectStore(store).get(key);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
 /** โหลดทุกตารางพร้อมกันตอนเปิดแอป */
 export async function loadAll() {
   const names = Object.keys(STORES);

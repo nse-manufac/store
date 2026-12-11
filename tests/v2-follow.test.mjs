@@ -25,7 +25,8 @@ import { FOLLOW_KINDS, SHORT_TYPES, SOURCES, makeFollow, migrateFollow, migrateA
          entityTag, buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc,
          shortAll, shortPending, shortCheckOf, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cardShortOver, codeShortOver, shortOverTotal, startKey, startOnce, openPairFor, arriveShort, reopenShort,
-         negAfterVoids, buyUnit, dupFollows, doubleReturns, reopenOver, arriveBuy, reopenBuy, storiesOfVoid }
+         negAfterVoids, buyUnit, dupFollows, doubleReturns, reopenOver, arriveBuy, reopenBuy, storiesOfVoid,
+         bomLeftOf, arriveCap, freshFollow, poEntityProblem, bomUnitProblem }
   from '../v2/master/follow.js';
 import { receivedOfDoc, balanceOf } from '../v2/core/balance.js';
 import { normCode } from '../v2/master/materials.js';
@@ -42,6 +43,10 @@ const throws = (name, fn, want) => {
   try { fn(); ok(name, false, 'ไม่โยน error'); }
   catch (e) { ok(name, !want || e.message.includes(want), e.message); }
 };
+/* arriveShort บังคับส่งผลเทียบ BOM ตั้งแต่ 9 ธ.ค. 2026 · เทสเดิมที่ไม่ได้ทดสอบเพดานส่ง "คิด BOM ไม่ได้"
+ * = พฤติกรรมเดิมทุกอย่าง (ช่องที่เจ้าของเลื่อนไว้ Q2 · ดูหมวด H3) — ค่าที่คาดหวังของเทสเดิมจึงไม่ต้องแก้ */
+const NOBOM = { left: null, why: 'เทสเดิม — ไม่เทียบ BOM' };
+const NOBOMF = () => NOBOM;   // offsetShorts ต้องได้ตัวคิด BOM ของ PO ปลายทาง (codex ข้อ 4) · เทสเดิม = คิดไม่ได้ = พฤติกรรมเดิม
 
 const E = 'NSE';
 const CODE = '4010600100';
@@ -324,45 +329,34 @@ ok('ต่างกันจริงในห้าตำแหน่ง ยั
    statusOf({ qty: 10, done_qty: 9.9999 }) === 'partial');
 
 
-console.log('\n=== H. การ์ด "เพิ่มเรื่องเอง" ต้องบอกวันที่แบบเวลาไทย ===');
-/* ⚠️ makeFollow ตั้งต้น date ด้วย toISOString().slice(0,10) ซึ่งเป็นวันที่แบบ UTC
- *    ผู้เรียกจึงต้องส่ง date มาเอง ไม่งั้นคนที่คีย์ช่วง 00:00–07:00 ตามเวลาไทย
- *    จะได้ "แจ้งวันที่" ย้อนไปหนึ่งวัน (ผู้ตรวจ #68)
- *    ชั้นต่อสายอยู่ใน setup() ของ app.js node เรียกตรง ๆ ไม่ได้ จึงตรวจที่ตัวโค้ด
- *    แบบเดียวกับที่ v2-export เทียบโค้ด writeCard กับ v1 */
+console.log('\n=== H. ไม่มีทางตั้งเรื่อง short ด้วยมือบนจอ (เจ้าของสั่ง 8 ธ.ค. 2026 "ทุกอย่างต้องเป็นไปตามไฟล์") ===');
+/* เดิมหมวด H/I ยืนยันว่าแผง "เพิ่มเรื่องเอง" มีอยู่ (วันที่แบบเวลาไทยของ fuSave · ปุ่มค้นไม่ถูกทับ)
+ * แผงนั้นตัดออกแล้ว — แทนที่ด้วยการยืนยันว่าไม่มี · node เรนเดอร์จอไม่ได้ จึงตรวจที่ตัวโค้ด */
 const appSrc = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
-const iFu = appSrc.indexOf('async function fuSave(');
-ok('หา fuSave ใน app.js เจอ', iFu >= 0);
-const fuCall = iFu < 0 ? '' : appSrc.slice(iFu, appSrc.indexOf('});', iFu));
-ok('fuSave ส่ง date: todayLocal() เข้า makeFollow ไม่ปล่อยให้ตกไปใช้ค่าตั้งต้น UTC',
-   /\bdate:\s*todayLocal\(\)/.test(fuCall),
-   'ถ้าตกข้อนี้ เรื่องที่คีย์ช่วงกลางดึกจะขึ้นแจ้งวันที่ย้อนไปหนึ่งวัน');
+const htmlSrc = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+ok('index.html ไม่มีแผง/ปุ่มเพิ่มเรื่องเอง (fuShow · fuSave · fol-add · ข้อความ "เพิ่มเรื่องเอง")',
+   !htmlSrc.includes('fuShow') && !htmlSrc.includes('fuSave') && !htmlSrc.includes('fol-add') && !htmlSrc.includes('เพิ่มเรื่องเอง'));
+ok('app.js ไม่มีฟอร์มเพิ่มเรื่องเอง (function fuSave · fuShow · fuReady · onFuCode) และไม่เรียก makeFollow ตรง ๆ',
+   !/function fuSave\b/.test(appSrc) && !/\bfuShow\b/.test(appSrc) && !/\bfuReady\b/.test(appSrc)
+   && !/\bonFuCode\b/.test(appSrc) && !/\bmakeFollow\(/.test(appSrc));
+/* เรื่องเก่าที่เคยคีย์เองยังต้องอยู่ — ห้ามลบ 'manual' ออกจาก SOURCES
+ * migrateFollow เขียน source ที่ไม่รู้จักทับเป็น 'file' ลบแล้วเรื่องเก่าจะถูกเปลี่ยนป้ายเงียบ ๆ และส่งขึ้นชีตใหม่ทั้งกอง */
+{
+  const oldManual = makeFollow({ kind: 'short', entity: 'TUE-H', code: 'MX1', qty: 3, po: 'PO-T9', type: 'ขาด',
+                                 source: 'manual', date: '2026-11-01', now: '2026-11-01T02:00:00.000Z' });
+  ok('SOURCES ยังมี manual', SOURCES.includes('manual'));
+  ok('migrateFollow(เรื่อง manual เก่า) คืนแถวเดิมทั้งตัว — ไม่เปลี่ยนป้าย ไม่ติดธงส่งขึ้นชีตใหม่',
+     migrateFollow(oldManual, { known: ['TUE-H'] }) === oldManual && oldManual.source === 'manual');
+  ok('listFollow ยังแสดงเรื่อง manual เก่า', listFollow([oldManual], { kind: 'short', entity: 'TUE-H' }).length === 1);
+}
 
-/* วันที่ที่ผู้เรียกส่งมาต้องชนะค่าตั้งต้นจริง ๆ ไม่ใช่แค่รับไว้เฉย ๆ */
+/* วันที่ที่ผู้เรียกส่งมาต้องชนะค่าตั้งต้นจริง ๆ ไม่ใช่แค่รับไว้เฉย ๆ (ผู้ตรวจ #68 · ยังใช้กับทุกทางที่ตั้งเรื่อง) */
 const dz = makeFollow({ kind: 'short', entity: E, code: CODE, qty: 1, po: 'PO-TZ',
                         type: 'ขาด', date: '2026-09-11',
                         now: '2026-09-10T18:30:00.000Z' });
 ok('date ที่ผู้เรียกส่งมาชนะวันที่แบบ UTC ที่แกะจาก created_at',
    dz.date === '2026-09-11' && dz.created_at === '2026-09-10T18:30:00.000Z',
    JSON.stringify({ date: dz.date, created_at: dz.created_at }));
-
-
-console.log('\n=== I. ปุ่ม 🔍 ในการ์ด "เพิ่มเรื่องเอง" ต้องไม่ถูกช่องถัดไปทับ ===');
-/* ⚠️ ช่องรหัสอยู่ใน label กว้าง 190px และเป็น flex item ที่ min-width ตั้งต้นเป็น auto
- *    ขนาดในตัวของ input (20 ตัวอักษร) จึงกว้างกว่า label กล่องข้างในล้นออกมา
- *    ปุ่ม 🔍 ไปนั่งนอกคอลัมน์ตัวเอง แล้วโดนช่อง PO (มาทีหลังใน DOM) วาดทับจนกดไม่ได้
- *    ผู้ตรวจ #68 รอบ 2 วัดในเบราว์เซอร์จริง: ปุ่ม x 235..271 · ช่อง PO x 233..373
- *    node เรนเดอร์ไม่ได้ จึงตรวจที่ตัวโค้ดว่ามี min-width:0 ให้ช่องหดได้ */
-const htmlSrc = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
-// 21 พ.ย. 2026: การ์ดกลายเป็นแผงที่เปิดจากปุ่ม "เพิ่มเรื่องเอง" (class fol-add) · ปุ่ม 🔍 เปลี่ยนเป็นคำว่า "ค้น"
-const iCard = htmlSrc.indexOf('<div v-if="fuShow" class="fol-add">');
-ok('หาการ์ด "เพิ่มเรื่องเอง" ใน index.html เจอ', iCard >= 0 && htmlSrc.includes('@click="fuShow = !fuShow"'));
-const cardSrc = iCard < 0 ? '' : htmlSrc.slice(iCard, htmlSrc.indexOf('@click="fuSave"', iCard));
-ok('การ์ดนี้มีปุ่ม 🔍 เปิดทะเบียนจริง', /@click="openPick\(fu\)">ค้น<\/button>/.test(cardSrc));
-const codeInput = (cardSrc.match(/<input[^>]*fu\.code[^>]*>/) || [''])[0];
-ok('ช่องรหัสวัตถุดิบหดลงมาให้พอดี label ได้ (min-width:0) ปุ่ม 🔍 จึงไม่ถูกช่อง PO ทับ',
-   /min-width:\s*0/.test(codeInput),
-   codeInput || 'ไม่เจอช่องรหัสในการ์ด');
 
 
 console.log('\n=== J. ของเกินรอคืน (คิดสดจากสมุด) ===');
@@ -602,7 +596,7 @@ ok('หน้าจอส่ง usageOf ที่คืนตัวเลขต�
    /const bomUsageOf = \(pn, code, date, has\) => bomIdx\.value\.usageOf\(pn, code, date, has\)/.test(appOver)   // ดัชนีคืนตัวเลข (มีเทสหมวด SP)
    && !/usageOf: byPn/.test(appOver));
 ok('ตัดคู่ที่ตั้งเรื่องไว้แล้วออกจากรายการที่ระบบคำนวณได้',
-   /overPending\(foCalc\.value\.filter\(r => !r\.why\), shorts\.value\)/.test(appOver));
+   /overPending\(foCalc\.value\.filter\(r => !r\.why\), shorts\.value, \{ entity: entity\.value \}\)/.test(appOver));   // นิติบุคคลบนจอ (codex รอบ 2 ข้อ 6)
 ok('การ์ด "คำนวณไม่ได้" มีจริง — ไม่งั้น PO พวกนั้นหายจากจอเงียบ ๆ',
    /foBlocked/.test(appOver) && htmlOver.includes('v-if="foBlocked.length"'));
 
@@ -690,7 +684,7 @@ ok('วันที่ที่คนคีย์เป็นวันที่�
           .includes('เทียบไม่ได้'), rtSrc);
 }
 ok('แบบ 2 รายการ short กรองนิติบุคคลของเรื่อง over เอง (A3) และใช้ offsetShorts',
-   /s\.entity === o\.entity/.test(appOver) && /offsetShorts\(row, picks, \{ person, device: device\.value, date: rt\.date, at \}\)/.test(appOver));
+   /s\.entity === o\.entity/.test(appOver) && /offsetShorts\(row, picks, \{ person, device: device\.value, date: rt\.date, at,\s*bomOf: s => bomNowOf\(entries\.value, s\) \}\)/.test(appOver));
 ok('เลือก อื่น ๆ แต่หมายเหตุว่าง = ข้อความแดง + ปุ่มบันทึกกดไม่ได้ · ช่องหมายเหตุไม่มีคำอธิบายล่วงหน้า (เจ้าของสั่ง 27 พ.ย. 2026)',
    /rt\.reason === 'other' && !rt\.note\.trim\(\)\) return 'เลือก "อื่น ๆ" แล้ว — ใส่หมายเหตุก่อน/.test(appOver)
    && htmlOver.includes('<div class="msg bad" v-if="rtProblem">') && htmlOver.includes('<input v-model="rt.note"></label>')
@@ -1339,7 +1333,7 @@ console.log('\n=== R. ของขาดที่คิดจากการร�
        เดินเส้นจริงทั้งเส้น: fromShortRow → planMatFollow → arriveShort → cancelShort → restartShort (ห้ามตั้งค่าในมือ)
        ⚠️ calcRows ของสองเคสนี้ตั้งมือเป็น "ยอดที่ระบบคิดได้ตอนนี้" เหมือนเคสอื่นในบล็อกนี้ — เทียบข้อความที่ bubble พูด */
     const cycle = rec => {
-      const got = arriveShort(rec, { qty: 0.5, person: 'ก', date: '2026-11-20', at: '2026-11-20T02:00:00.000Z' }).rec;
+      const got = arriveShort(rec, { bom: NOBOM, qty: 0.5, person: 'ก', date: '2026-11-20', at: '2026-11-20T02:00:00.000Z' }).rec;
       const off = cancelShort(got, { by: 'ก', why: 'Delta ไม่ส่งของที่เหลือ' });
       return restartShort(off, { by: 'ก', date: '2026-11-25', at: '2026-11-25T02:00:00.000Z' });
     };
@@ -1717,29 +1711,29 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
   const E = 'TUE-H';
   const sh = makeFollow({ kind: 'short', type: 'ขาด', entity: E, po: 'TM9269H001', code: 'A1', part_no: 'PN1', qty: 8 });
   const at = '2026-10-10T03:00:00.000Z';
-  const a = arriveShort(sh, { person: 'สมชาย', device: 'PC-T', date: '2026-10-10', at });
+  const a = arriveShort(sh, { bom: NOBOM, person: 'สมชาย', device: 'PC-T', date: '2026-10-10', at });
   ok('เว้นยอด = ปิดทั้งเรื่อง + รับเข้า 8 · อ้าง PO ของเรื่อง · ล็อต = วันที่ · นิติบุคคลของเรื่อง · ผูกเลขที่ไว้',
      statusOf(a.rec) === 'done' && a.entry && a.entry.kind === 'receive' && a.entry.qty === 8 && a.entry.doc_ref === 'TM9269H001'
      && a.entry.doc_kind === 'po' && a.entry.part_no === 'PN1' && a.entry.lot === '2026-10-10' && a.entry.entity === E
      && a.entry.material_code === 'A1' && a.rec.receive_entry_id === a.entry.id && a.entry.person === 'สมชาย', JSON.stringify(a.entry));
-  const b = arriveShort(sh, { qty: 3, person: 'สมชาย', date: '2026-10-10', at });
+  const b = arriveShort(sh, { bom: NOBOM, qty: 3, person: 'สมชาย', date: '2026-10-10', at });
   ok('ใส่ยอด 3 = มาบางส่วน รับเข้า 3 เหลือค้าง 5', statusOf(b.rec) === 'partial' && b.entry.qty === 3 && remainOf(b.rec) === 5);
-  const b2 = arriveShort(b.rec, { qty: 5, person: 'สมชาย', date: '2026-10-11', at: '2026-10-11T03:00:00.000Z' });
+  const b2 = arriveShort(b.rec, { bom: NOBOM, qty: 5, person: 'สมชาย', date: '2026-10-11', at: '2026-10-11T03:00:00.000Z' });
   ok('รอบสองรับที่เหลือ — ผูกเลขที่ต่อท้าย ไม่ทับของเดิม', statusOf(b2.rec) === 'done' && b2.entry.qty === 5
      && b2.rec.receive_entry_id === b.entry.id + ' ' + b2.entry.id);
   // 26 พ.ย. 2026: เจ้าของสั่งให้รับเข้าคลังทุกครั้ง — ส่ง receive: false มาก็ไม่มีผล
-  const c0 = arriveShort(sh, { receive: false, person: 'สมชาย', at });
+  const c0 = arriveShort(sh, { bom: NOBOM, receive: false, person: 'สมชาย', at });
   ok('ส่ง receive: false มา = ยังรับเข้าคลัง (ไม่มีทางปิดเรื่องอย่างเดียวแล้ว)', statusOf(c0.rec) === 'done' && c0.entry && c0.entry.qty === 8);
   // เรื่องเก่าที่ปิดไปแบบไม่รับเข้า (ก่อน 26 พ.ย. 2026) ยังเอากลับได้
   const c = { rec: closeFollow(sh, { by: 'สมชาย', at }) };
   // แถวที่แกะจากไฟล์ PO แล้วไม่บอกจำนวนมี qty 0 โดยการออกแบบ (makeFollow ไม่สร้างให้ จึงต่อเอง)
   const z = { ...makeFollow({ kind: 'short', type: 'รอส่ง', entity: E, po: 'TM9269H002', code: 'B1', qty: 1 }), qty: 0 };
-  throws('เรื่องไม่ระบุจำนวน + เว้นยอด = โยน บอกให้ใส่ยอดที่มา (รับเข้าคลังทุกครั้ง)', () => arriveShort(z, { person: 'สมชาย', at }), 'ใส่ยอดที่มา');
-  const z2 = arriveShort(z, { qty: 12, person: 'สมชาย', date: '2026-10-10', at });
+  throws('เรื่องไม่ระบุจำนวน + เว้นยอด = โยน บอกให้ใส่ยอดที่มา (รับเข้าคลังทุกครั้ง)', () => arriveShort(z, { bom: NOBOM, person: 'สมชาย', at }), 'ใส่ยอดที่มา');
+  const z2 = arriveShort(z, { bom: NOBOM, qty: 12, person: 'สมชาย', date: '2026-10-10', at });
   ok('เรื่องไม่ระบุจำนวน + ใส่ยอด 12 = ปิด + รับเข้า 12', statusOf(z2.rec) === 'done' && z2.entry && z2.entry.qty === 12);
-  throws('รับเข้าแต่ไม่มีชื่อผู้บันทึก = โยน บอกทางออก', () => arriveShort(sh, { at }), 'ผู้บันทึก');
-  throws('เรื่องไม่มีนิติบุคคล = ไม่รับเข้าให้ (A3)', () => arriveShort({ ...sh, entity: '' }, { person: 'ก', at }), 'A3');
-  throws('ใช้กับเรื่องชนิดอื่นไม่ได้', () => arriveShort({ ...sh, kind: 'over' }, { person: 'ก', at }), 'short');
+  throws('รับเข้าแต่ไม่มีชื่อผู้บันทึก = โยน บอกทางออก', () => arriveShort(sh, { bom: NOBOM, at }), 'ผู้บันทึก');
+  throws('เรื่องไม่มีนิติบุคคล = ไม่รับเข้าให้ (A3)', () => arriveShort({ ...sh, entity: '' }, { bom: NOBOM, person: 'ก', at }), 'A3');
+  throws('ใช้กับเรื่องชนิดอื่นไม่ได้', () => arriveShort({ ...sh, kind: 'over' }, { bom: NOBOM, person: 'ก', at }), 'short');
 
   const r = reopenShort(b2.rec, [b.entry, b2.entry, { ...a.entry }], { by: 'หัวหน้า' });
   ok('เอากลับ = เปิดเรื่องใหม่ ล้างเลขที่ผูก · ยกเลิกรายการรับเข้าทั้งสองรอบแบบไม่ลบ (B1) · ไม่แตะรายการอื่น',
@@ -1751,7 +1745,7 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
   ok('เรื่องที่ปิดแบบไม่รับเข้า เอากลับได้โดยไม่ต้องมีชื่อ', reopenShort(c.rec, [], {}).voids.length === 0);
   // คีย์ย้อนวัน — ของมาเมื่อวานแต่เพิ่งกดวันนี้ (เจ้าของสั่ง 10 ต.ค. 2026)
   const nowIso = '2026-10-12T02:00:00.000Z';
-  const bk = arriveShort(sh, { person: 'สมชาย', date: '2026-10-11', at: '2026-10-11T02:00:00.000Z', now: nowIso });
+  const bk = arriveShort(sh, { bom: NOBOM, person: 'สมชาย', date: '2026-10-11', at: '2026-10-11T02:00:00.000Z', now: nowIso });
   ok('วันที่ของมาย้อนหลัง = รายการรับเข้า/ล็อต/วันปิดเรื่องเป็นวันนั้น · updated_at ของเรื่องเป็นเวลาจริงตอนกด (D5)',
      bk.entry.lot === '2026-10-11' && bk.entry.at === '2026-10-11T02:00:00.000Z'
      && bk.rec.done_at === '2026-10-11T02:00:00.000Z' && bk.rec.updated_at === nowIso, JSON.stringify(bk.rec));
@@ -1778,7 +1772,7 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
   // แล้วตารางเหลือแต่แถวกำพร้า (G3 · ผู้ตรวจ #130 รอบ 4 ข้อ 1)
   {
     let msg = '';
-    try { arriveShort({ ...sh, entity: '' }, { person: 'ก', at }); } catch (e) { msg = e.message; }
+    try { arriveShort({ ...sh, entity: '' }, { bom: NOBOM, person: 'ก', at }); } catch (e) { msg = e.message; }
     const named = [...msg.matchAll(/"([^"]+)"/g)].map(m => m[1]);
     const ghost = named.filter(n => !html.includes(n));
     ok('ข้อความ A3 อ้างแต่ปุ่ม/การ์ดที่มีอยู่จริงใน index.html (G3)',
@@ -1789,8 +1783,8 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
    * รายการรับเข้าของเรื่องเดียวเป็นรหัสเดียวกันทั้งหมด เทียบทีละใบกับยอดก้อนเดิมจะเตือนน้อยกว่าจริง */
   {
     const sh6 = makeFollow({ kind: 'short', type: 'ขาด', entity: E, po: 'TM9269H003', code: 'C1', part_no: 'PN1', qty: 6 });
-    const d1 = arriveShort(sh6, { qty: 3, person: 'สมชาย', date: '2026-10-10', at });
-    const d2 = arriveShort(d1.rec, { qty: 3, person: 'สมชาย', date: '2026-10-10', at });
+    const d1 = arriveShort(sh6, { bom: NOBOM, qty: 3, person: 'สมชาย', date: '2026-10-10', at });
+    const d2 = arriveShort(d1.rec, { bom: NOBOM, qty: 3, person: 'สมชาย', date: '2026-10-10', at });
     const issued = makeEntry({ entity: E, kind: 'issue', material_code: 'C1', qty: 1,
       doc_kind: 'po', doc_ref: 'TM9269H003', at, person: 'สมชาย' });
     const led6 = [d1.entry, d2.entry, issued];
@@ -1811,8 +1805,8 @@ console.log('\n=== V. short "มาแล้ว" = รับเข้าคล�
     ok('ไม่มีรายการให้ยกเลิก = ไม่เตือน', negAfterVoids(led6, []).length === 0);
     // A2 — เลขในคำเตือนต้องปัดแล้ว ไม่ใช่ −0.30000000000000004
     const f1 = arriveShort(makeFollow({ kind: 'short', type: 'ขาด', entity: E, po: 'TM9269H004', code: 'D1', qty: 0.3 }),
-      { qty: 0.1, person: 'สมชาย', date: '2026-10-10', at });
-    const f2 = arriveShort(f1.rec, { qty: 0.2, person: 'สมชาย', date: '2026-10-10', at });
+      { bom: NOBOM, qty: 0.1, person: 'สมชาย', date: '2026-10-10', at });
+    const f2 = arriveShort(f1.rec, { bom: NOBOM, qty: 0.2, person: 'สมชาย', date: '2026-10-10', at });
     const issued2 = makeEntry({ entity: E, kind: 'issue', material_code: 'D1', qty: 0.3,
       doc_kind: 'po', doc_ref: 'TM9269H004', at, person: 'สมชาย' });
     const rf = reopenShort(f2.rec, [f1.entry, f2.entry, issued2], { by: 'หัวหน้า' });
@@ -2007,12 +2001,12 @@ console.log('\n=== Z. เรื่องจุกจิก Mat Follow up (เจ
   const sh = makeFollow({ kind: 'short', type: 'ขาด', entity: E, po: 'TM9269H101', code: 'A1', qty: 4 });
   const at = '2026-10-19T03:00:00.000Z';
   // short ไม่มีเลข PO + ติ๊กรับเข้า — เดิมโยน "รับเข้า ต้องอ้างอิงเอกสาร" ไม่บอกทางออก
-  throws('short ไม่มี PO = บอกว่าไม่มีเลข PO', () => arriveShort({ ...sh, po: '' }, { person: 'ก', at }), 'ไม่มีเลข PO');
+  throws('short ไม่มี PO = บอกว่าไม่มีเลข PO', () => arriveShort({ ...sh, po: '' }, { bom: NOBOM, person: 'ก', at }), 'ไม่มีเลข PO');
   const htmlZ = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   const appZ = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   {
     let msg = '';
-    try { arriveShort({ ...sh, po: '' }, { person: 'ก', at }); } catch (e) { msg = e.message; }
+    try { arriveShort({ ...sh, po: '' }, { bom: NOBOM, person: 'ก', at }); } catch (e) { msg = e.message; }
     // G3 — ทางออกที่ข้อความบอกต้องเป็นปุ่มที่มีอยู่จริงบนจอ
     // ไม่ชี้ "เพิ่มเรื่องเอง" — เจ้าของจะเอาปุ่มนั้นออก (26 พ.ย. 2026)
     ok('ไม่มี PO: ข้อความชี้ปุ่ม "ยกเลิกเรื่อง" ที่มีอยู่จริงบนจอ (G3) · ไม่ชี้ "เพิ่มเรื่องเอง"',
@@ -2165,7 +2159,19 @@ console.log('\n=== ST. short: ยกเลิกเรื่อง / ไม่�
   ok('กลับมาติดตามแล้ว หายจากการ์ด · คู่นั้นมีเรื่องเปิด (ไม่ขึ้นในการ์ดคิดได้)',
      stoppedShorts([sk, back], { entity: E }).length === 0 && shortPending([calc], [sk, back]).length === 0);
   throws('กลับมาติดตามซ้ำทั้งที่มีเรื่องเปิดอยู่ = โยน', () => restartShort(sk, { by: 'ก', follows: [back] }), 'เปิดอยู่แล้ว');
-  throws('เรื่องไม่ระบุจำนวน = บอกให้เพิ่มเอง', () => restartShort({ ...cx, qty: 0 }, { by: 'ก' }), 'เพิ่มเรื่องเอง');
+  // แผง "เพิ่มเรื่องเอง" ตัดแล้ว 9 ธ.ค. 2026 — ข้อความต้องชี้ปุ่ม/แท็บที่มีบนจอจริง (G3)
+  throws('เรื่องไม่ระบุจำนวน = บอกทางออกที่มีบนจอ (ปุ่ม "ต้องตั้งเรื่อง")', () => restartShort({ ...cx, qty: 0 }, { by: 'ก' }), 'ต้องตั้งเรื่อง');
+  {
+    let msg = '';
+    try { restartShort({ ...cx, qty: 0 }, { by: 'ก' }); } catch (e) { msg = e.message; }
+    const htmlR = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+    const appR = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    const named = [...msg.matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    // ชื่อที่อ้าง = ปุ่มกรองของแท็บ short (FOLLOW_SEG) · ชื่อแท็บ (label ใน app.js) · หรือข้อความที่มีใน index.html
+    const ghost = named.filter(n => !FOLLOW_SEG.short.some(x => x.label === n) && !appR.includes("label: '" + n + "'") && !htmlR.includes(n));
+    ok('กลับมาติดตามไม่ได้: ไม่ชี้ "เพิ่มเรื่องเอง" · ชื่อที่อ้างมีอยู่จริงในจอ (G3)',
+       !msg.includes('เพิ่มเรื่องเอง') && named.length > 0 && ghost.length === 0, msg);
+  }
   // ของมาแล้วบางส่วน (รับเข้าคลังไปแล้ว) แล้วยกเลิก → กลับมาติดตามต้องถือแค่ยอดที่ยังค้าง
   // ไม่งั้นกด "มาแล้ว" ทั้งใบรอบสองจะรับเข้าคลังซ้ำยอดที่มาแล้ว (ผู้ตรวจ #146 รอบ 2 ข้อ 1)
   const half = closeFollow(makeFollow({ kind: 'short', type: 'ขาด', entity: E, po: 'TM0001H203',
@@ -2173,8 +2179,8 @@ console.log('\n=== ST. short: ยกเลิกเรื่อง / ไม่�
   const halfBack = restartShort(cancelShort(half, { by: 'ก', why: 'ยอดน้อย' }), { by: 'ก', at });
   ok('กลับมาติดตามเรื่องที่ของมาแล้วบางส่วน = ตั้งยอดเท่าที่ยังค้าง ไม่ใช่ยอดเต็ม (กันรับเข้าคลังเกิน)',
      halfBack.qty === 6 && remainOf(halfBack) === 6, JSON.stringify({ q: halfBack.qty, remain: remainOf(halfBack) }));
-  throws('เรื่องที่ของมาครบแล้วแต่ยกเลิกไว้ = ไม่มียอดค้าง บอกให้เพิ่มเอง',
-         () => restartShort({ ...cx, qty: 10, done_qty: 10 }, { by: 'ก' }), 'เพิ่มเรื่องเอง');
+  throws('เรื่องที่ของมาครบแล้วแต่ยกเลิกไว้ = ไม่มียอดค้าง บอกทางออกที่มีบนจอ',
+         () => restartShort({ ...cx, qty: 10, done_qty: 10 }, { by: 'ก' }), 'ไม่มียอดค้าง');
   throws('ใช้กับเรื่องที่ยกเลิกแบบอื่นไม่ได้', () => restartShort(dupVoided, { by: 'ก' }), 'ยกเลิก / ไม่ติดตาม');
 
   const appS = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
@@ -2788,7 +2794,7 @@ console.log('\n=== RT. คืนของ แบบ 2 — over ทดแทน�
   const s1 = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9270H015', part_no: 'PN-C', qty: 60 }), id: 'SH1', done_qty: 20 };
   const s2 = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9271H003', part_no: 'PN-A', qty: 120 }), id: 'SH2' };
   const r = offsetShorts(ov, [{ row: s1, qty: 40 }, { row: s2, qty: 110 }, { row: s2, qty: '' }],
-                         { person: 'สมชาย', device: 'PC-T', date: '2026-11-27', at, now });
+                         { person: 'สมชาย', device: 'PC-T', date: '2026-11-27', at, now, bomOf: NOBOMF });
   const backs = r.entries.filter(e => e.kind === 'sendback'), recvs = r.entries.filter(e => e.kind === 'receive');
   ok('ลงเป็นคู่: ส่งคืนจาก PO ของ over + รับเข้า PO ของ short · ยอดเท่ากันทุกคู่ · แถวยอดว่างข้ามไป',
      backs.length === 2 && recvs.length === 2
@@ -2804,12 +2810,12 @@ console.log('\n=== RT. คืนของ แบบ 2 — over ทดแทน�
   ok('updated_at = เวลาจริงตอนกด · done_at = วันที่คืน (D5)', r.overRec.updated_at === now && r.overRec.done_at === at);
   ok('เลขที่คู่ลงท้ายตัวใหญ่ P — เลขที่ปกติเป็นตัวเล็กล้วน ไม่ชนกัน', PAIR_SUFFIX === 'P' && !/[A-Z]/.test(backs[0].id.slice(1)));
 
-  throws('รวมเกินยอด over ที่ค้าง = โยน', () => offsetShorts(ov, [{ row: s2, qty: 120 }, { row: s1, qty: 40 }], { person: 'ก', at }), 'เกินยอด over');
-  throws('เกินยอด short ที่ค้างของแถวนั้น = โยน', () => offsetShorts(ov, [{ row: s1, qty: 41 }], { person: 'ก', at }), 'ไม่เกินยอดที่ยังค้าง');
-  throws('ข้ามนิติบุคคล = โยน (A3)', () => offsetShorts(ov, [{ row: { ...s1, entity: 'TUE-U' }, qty: 1 }], { person: 'ก', at }), 'A3');
-  throws('คนละรหัส = โยน', () => offsetShorts(ov, [{ row: { ...s1, code: 'B9' }, qty: 1 }], { person: 'ก', at }), 'คนละรหัส');
-  throws('ไม่ใส่ชื่อผู้คืน = โยน', () => offsetShorts(ov, [{ row: s1, qty: 1 }], { at }), 'ผู้คืน');
-  throws('ไม่ได้ใส่ยอดสักแถว = โยน', () => offsetShorts(ov, [{ row: s1, qty: '' }], { person: 'ก', at }), 'อย่างน้อยหนึ่งแถว');
+  throws('รวมเกินยอด over ที่ค้าง = โยน', () => offsetShorts(ov, [{ row: s2, qty: 120 }, { row: s1, qty: 40 }], { person: 'ก', at, bomOf: NOBOMF }), 'เกินยอด over');
+  throws('เกินยอด short ที่ค้างของแถวนั้น = โยน', () => offsetShorts(ov, [{ row: s1, qty: 41 }], { person: 'ก', at, bomOf: NOBOMF }), 'ไม่เกินยอดที่ยังค้าง');
+  throws('ข้ามนิติบุคคล = โยน (A3)', () => offsetShorts(ov, [{ row: { ...s1, entity: 'TUE-U' }, qty: 1 }], { person: 'ก', at, bomOf: NOBOMF }), 'A3');
+  throws('คนละรหัส = โยน', () => offsetShorts(ov, [{ row: { ...s1, code: 'B9' }, qty: 1 }], { person: 'ก', at, bomOf: NOBOMF }), 'คนละรหัส');
+  throws('ไม่ใส่ชื่อผู้คืน = โยน', () => offsetShorts(ov, [{ row: s1, qty: 1 }], { at, bomOf: NOBOMF }), 'ผู้คืน');
+  throws('ไม่ได้ใส่ยอดสักแถว = โยน', () => offsetShorts(ov, [{ row: s1, qty: '' }], { person: 'ก', at, bomOf: NOBOMF }), 'อย่างน้อยหนึ่งแถว');
 
   // เอากลับฝั่ง over — ยกเลิกส่งคืนทั้งสองใบ + รับเข้าคู่ · คืนยอดค้างให้ short ทีละเรื่อง (ไม่เปิดทั้งเรื่อง)
   const follows = [r.overRec, ...r.shortRecs];
@@ -2840,7 +2846,7 @@ console.log('\n=== RT. คืนของ แบบ 2 — over ทดแทน�
     const n2 = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9271H003', qty: 10 }), id: 'SN2' };
     const typed = ['10', '-3'];                                                  // ค่าที่พนักงานพิมพ์ลงสองช่อง
     const onScreen = round5(typed.reduce((t, v) => t + (Number(v) || 0), 0));     // สูตรเดียวกับ rtPickSum ใน app.js
-    const rn = offsetShorts(ovN, [{ row: n1, qty: typed[0] }, { row: n2, qty: typed[1] }], { person: 'ก', at });
+    const rn = offsetShorts(ovN, [{ row: n1, qty: typed[0] }, { row: n2, qty: typed[1] }], { person: 'ก', at, bomOf: NOBOMF });
     ok('ที่ต้องกันตั้งแต่ต้น: ค่าติดลบทำให้ยอดที่ลงสมุดมากกว่ายอดที่จอบอก · เรื่อง over ปิดครบทั้งที่จอบอกว่าเหลือค้าง',
        onScreen === 7 && rn.overRec.done_qty === 10 && statusOf(rn.overRec) === 'done' && rn.entries.length === 2,
        `จอบอก ${onScreen} · ลงสมุด ${rn.overRec.done_qty}`);
@@ -2899,7 +2905,7 @@ console.log('\n=== RT. คืนของ แบบ 2 — over ทดแทน�
   ok('returnOverWarn: after ติดลบขึ้นเตือน (ไม่บล็อก — เป็นข้อความเฉย ๆ)',
      returnOverWarn({ after: -3, qty: 5 }).includes('ยอดคงคลังจะติดลบเป็น -3'));
 
-  const plainArr = arriveShort(s2, { person: 'ก', at, date: '2026-11-27' });
+  const plainArr = arriveShort(s2, { bom: NOBOM, person: 'ก', at, date: '2026-11-27' });
   const plainUndo = reopenShortP(plainArr.rec, [plainArr.entry, ...r.entries], { by: 'ก', follows });
   ok('รับเข้าจาก "มาแล้ว" ปกติ (ไม่มีคู่) เอากลับแล้วยกเลิกแค่ใบนั้น ไม่แตะเรื่อง over',
      plainUndo.voids.length === 1 && plainUndo.voids[0].id === plainArr.entry.id && plainUndo.overRecs.length === 0);
@@ -2910,13 +2916,13 @@ console.log('\n=== RT3. คืนของ แบบ 3 — PC return (เจ้�
   const E = 'TUE-H', at = '2026-11-28T03:00:00.000Z';
   const ov = { ...makeFollow({ kind: 'over', entity: E, code: 'A1', po: 'TM9269H001', part_no: 'PN-A', qty: 20 }), id: 'OV3' };
   const sh = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9272H001', part_no: 'PN-B', qty: 10 }), id: 'SH3' };
-  throws('"Short 5.4" ในหมายเหตุ = เพดาน · ใส่ 6 = โยน', () => offsetShorts(ov, [{ row: sh, qty: 6, cap: 5.4, tag: 'PC RETURN' }], { person: 'ก', at }), 'PC return ได้ไม่เกิน 5.4');
-  const r = offsetShorts(ov, [{ row: sh, qty: 5.4, cap: 5.4, tag: 'MC RETURN' }], { person: 'ก', at });
+  throws('"Short 5.4" ในหมายเหตุ = เพดาน · ใส่ 6 = โยน', () => offsetShorts(ov, [{ row: sh, qty: 6, cap: 5.4, tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF }), 'PC return ได้ไม่เกิน 5.4');
+  const r = offsetShorts(ov, [{ row: sh, qty: 5.4, cap: 5.4, tag: 'MC RETURN' }], { person: 'ก', at, bomOf: NOBOMF });
   ok('ใส่ไม่เกินเพดานได้คู่เหมือนแบบ 2 · หมายเหตุทั้งคู่ติดป้าย MC RETURN ให้ตามรอยได้',
      r.entries.length === 2 && r.entries.every(e => e.qty === 5.4 && e.note.includes('(คืนของ · MC RETURN)'))
      && remainOf(r.shortRecs[0]) === 4.6, JSON.stringify(r.entries.map(e => e.note)));
   ok('ไม่ส่ง tag (แบบ 2) = หมายเหตุเดิม "(คืนของ)"',
-     offsetShorts(ov, [{ row: sh, qty: 1 }], { person: 'ก', at }).entries.every(e => e.note.endsWith('(คืนของ)')));
+     offsetShorts(ov, [{ row: sh, qty: 1 }], { person: 'ก', at, bomOf: NOBOMF }).entries.every(e => e.note.endsWith('(คืนของ)')));
   ok('จอ: แบบ 2 / 3 แยกกันด้วย pcReturnIndex · เรื่องเดียวอยู่แบบเดียว · แบบ 3 ส่ง cap + tag เข้า offsetShorts',
      /const rtList = computed\(\(\) => \(rt\.mode === 1 \? \[\] : rtShorts\.value\.filter\(s => !!rtPcOf\(s\) === \(rt\.mode === 3\)\)\)\);/.test(appOver)
      && /const rtPcIdx = computed\(\(\) => pcReturnIndex\(pos\.value\)\);/.test(appOver)
@@ -2939,26 +2945,26 @@ console.log('\n=== RT3. คืนของ แบบ 3 — PC return (เจ้�
      capOf([], sh) === CAP && pcCapLeft([], sh, null) === null && pairedInQty([], sh) === 0);
 
   // รอบ 1 — ใส่เต็มเพดาน 5.4 (ยอด short ค้าง 10 → เหลือ 4.6)
-  const g1 = offsetShorts(ov, [{ row: sh, qty: CAP, cap: capOf([], sh), tag: 'PC RETURN' }], { person: 'ก', at });
+  const g1 = offsetShorts(ov, [{ row: sh, qty: CAP, cap: capOf([], sh), tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF });
   const book1 = g1.entries, sh1 = g1.shortRecs[0], ov1 = g1.overRec;
   ok('pairedInQty: นับยอดที่ทดแทนไปแล้วจากคู่ในสมุด (ใบรับเข้าที่เลขที่ลงท้าย P + มีใบส่งคืนคู่)',
      pairedInQty(book1, sh1) === CAP && remainOf(sh1) === 4.6, `${pairedInQty(book1, sh1)}`);
   ok('pcCapLeft: เพดานที่เหลือหลังรอบแรก = 0 (เทียบกับยอด short ที่ยังค้าง 4.6 — จอต้องยังโชว์ "ได้ไม่เกิน 0")',
      capOf(book1, sh1) === 0);
   throws('กดรอบสองติด: เพดานสะสมเต็มแล้ว ทดแทนยอดที่เหลือต่อไม่ได้',
-         () => offsetShorts(ov1, [{ row: sh1, qty: 4.6, cap: capOf(book1, sh1), tag: 'PC RETURN' }], { person: 'ก', at }),
+         () => offsetShorts(ov1, [{ row: sh1, qty: 4.6, cap: capOf(book1, sh1), tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF }),
          'PC return ได้ไม่เกิน 0');
 
   // ทดแทนบางส่วนแล้วกดต่อ — เพดานที่เหลือต้องเป็นส่วนต่าง ไม่ใช่เพดานเต็มอีกรอบ
-  const g2 = offsetShorts(ov, [{ row: sh, qty: 2, cap: capOf([], sh), tag: 'PC RETURN' }], { person: 'ก', at });
+  const g2 = offsetShorts(ov, [{ row: sh, qty: 2, cap: capOf([], sh), tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF });
   const book2 = g2.entries, sh2 = g2.shortRecs[0];
   ok('ทดแทนบางส่วน 2 → เพดานเหลือ 3.4', capOf(book2, sh2) === 3.4, `${capOf(book2, sh2)}`);
   throws('รอบสองใส่ 4 (รวม 6 เกินเพดาน 5.4) = โยน',
-         () => offsetShorts(g2.overRec, [{ row: sh2, qty: 4, cap: capOf(book2, sh2), tag: 'PC RETURN' }], { person: 'ก', at }),
+         () => offsetShorts(g2.overRec, [{ row: sh2, qty: 4, cap: capOf(book2, sh2), tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF }),
          'PC return ได้ไม่เกิน 3.4');
   ok('รอบสองใส่ 3.4 (รวมพอดีเพดาน) ผ่าน · ยอดรวมที่ทดแทนทั้งสองรอบ = 5.4',
      (() => {
-       const g3 = offsetShorts(g2.overRec, [{ row: sh2, qty: 3.4, cap: capOf(book2, sh2), tag: 'PC RETURN' }], { person: 'ก', at });
+       const g3 = offsetShorts(g2.overRec, [{ row: sh2, qty: 3.4, cap: capOf(book2, sh2), tag: 'PC RETURN' }], { person: 'ก', at, bomOf: NOBOMF });
        const all = [...book2, ...g3.entries];
        return pairedInQty(all, g3.shortRecs[0]) === CAP && capOf(all, g3.shortRecs[0]) === 0;
      })());
@@ -2979,10 +2985,10 @@ console.log('\n=== RT3. คืนของ แบบ 3 — PC return (เจ้�
     const pick = (a, b) => [{ row: shA, qty: a, cap: CAP, tag: 'PC RETURN' },
                             { row: shB, qty: b, cap: CAP, tag: 'PC RETURN' }];
     throws('เรื่อง short สองใบของ PO + รหัสเดียวกัน ใส่ใบละเต็มเพดานในการกดครั้งเดียว = โยน',
-           () => offsetShorts(ov, pick(CAP, CAP), { person: 'ก', at }), 'รวมทุกเรื่องของ PO นี้ 10.8 เกินเพดาน 5.4');
+           () => offsetShorts(ov, pick(CAP, CAP), { person: 'ก', at, bomOf: NOBOMF }), 'รวมทุกเรื่องของ PO นี้ 10.8 เกินเพดาน 5.4');
     throws('สองใบรวมเกินเพดานแม้ใบละไม่เกิน (3 + 3 = 6) = โยน',
-           () => offsetShorts(ov, pick(3, 3), { person: 'ก', at }), 'เกินเพดาน 5.4');
-    const okPair = offsetShorts(ov, pick(3, 2.4), { person: 'ก', at });
+           () => offsetShorts(ov, pick(3, 3), { person: 'ก', at, bomOf: NOBOMF }), 'เกินเพดาน 5.4');
+    const okPair = offsetShorts(ov, pick(3, 2.4), { person: 'ก', at, bomOf: NOBOMF });
     ok('สองใบรวมพอดีเพดาน (3 + 2.4) ผ่าน · ลงคู่ครบสี่รายการ ยอดรวมที่ทดแทน = เพดาน',
        okPair.entries.length === 4 && okPair.shortRecs.length === 2
        && round5(okPair.entries.filter(e => e.kind === 'receive').reduce((t, e) => t + e.qty, 0)) === CAP,
@@ -2990,9 +2996,9 @@ console.log('\n=== RT3. คืนของ แบบ 3 — PC return (เจ้�
     ok('เรื่องของ PO อื่นในชุดเดียวกันใช้เพดานของตัวเอง ไม่ถูกรวมข้าม PO',
        offsetShorts(ov, [{ row: shA, qty: CAP, cap: CAP, tag: 'PC RETURN' },
                          { row: { ...shB, po: 'TM9999H001' }, qty: CAP, cap: CAP, tag: 'PC RETURN' }],
-                    { person: 'ก', at }).entries.length === 4);
+                    { person: 'ก', at, bomOf: NOBOMF }).entries.length === 4);
     ok('แบบ 2 (ไม่ส่ง cap) สองใบของ PO เดียวกันยังไม่ถูกบังคับเพดาน ผลเท่าเดิม',
-       offsetShorts(ov, [{ row: shA, qty: 9 }, { row: shB, qty: 9 }], { person: 'ก', at }).entries.length === 4);
+       offsetShorts(ov, [{ row: shA, qty: 9 }, { row: shB, qty: 9 }], { person: 'ก', at, bomOf: NOBOMF }).entries.length === 4);
   }
 
   ok('จอ: rtCap หักยอดที่กรอกไว้ในแถวอื่นของ PO + รหัสเดียวกัน · ส่งเพดานของ PO (rtCapPo) เข้าชั้นตรรกะ ไม่ใช่เพดานที่หักแล้ว',
@@ -3058,11 +3064,11 @@ console.log('\n=== LVS. ยกเลิกรายการที่ Log แล
      JSON.stringify(back2));
   // short กด "มาแล้ว" แล้วยกเลิกรับเข้าที่ Log
   const sh = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'TM9272H001', part_no: 'PN-B', qty: 10 }), id: 'SHL' };
-  const ar = arriveShort(sh, { qty: 10, person: 'ก', date: '2026-12-01', at: '2026-12-01T03:00:00.000Z', now: at });
+  const ar = arriveShort(sh, { bom: NOBOM, qty: 10, person: 'ก', date: '2026-12-01', at: '2026-12-01T03:00:00.000Z', now: at });
   const back3 = storiesOfVoid([ar.entry], [ar.rec], { by: 'ข', at })[0];
   ok('short "มาแล้ว": ยกเลิกรับเข้าที่ Log → เรื่อง short กลับไปรอของ', statusOf(back3) === 'open' && remainOf(back3) === 10 && back3.receive_entry_id === '');
   // แบบ 2: ยกเลิกใบส่งคืน → คู่รับเข้าถูกยกเลิกตาม (pairTwins) → ทั้ง over และ short ถอย
-  const off = offsetShorts(ov, [{ row: sh, qty: 4 }], { person: 'ก', at });
+  const off = offsetShorts(ov, [{ row: sh, qty: 4 }], { person: 'ก', at, bomOf: NOBOMF });
   const back4 = storiesOfVoid(off.entries, [off.overRec, ...off.shortRecs], { by: 'ข', at });
   ok('แบบ 2: ยกเลิกคู่ทดแทน (ส่งคืน + รับเข้า) → over ค้างกลับ 20 · short ค้างกลับ 10',
      back4.length === 2 && remainOf(back4.find(f => f.kind === 'over')) === 20 && remainOf(back4.find(f => f.kind === 'short')) === 10,
@@ -3137,7 +3143,7 @@ console.log('\n=== FSB. "เอากลับ" ยกเลิกล้าง�
   const sh = { ...makeFollow({ kind: 'short', type: 'ขาด', entity: E, code: 'A1', po: 'POQ', part_no: 'PN-B', qty: 2 }), id: 'SHF' };
   const R3 = mkE({ kind: 'receive', qty: 9, lot: 'L', doc_ref: 'POQ', at: '2026-12-01T03:00:00.000Z' });
   const I3 = mkE({ kind: 'issue', qty: 10, doc_ref: 'POQ', at: '2026-12-02T03:00:00.000Z' });
-  const ar = arriveShort(sh, { qty: 1.4, person: 'ก', date: '2026-12-03', at: '2026-12-03T03:00:00.000Z', now: '2026-12-03T03:00:00.000Z' });
+  const ar = arriveShort(sh, { bom: NOBOM, qty: 1.4, person: 'ก', date: '2026-12-03', at: '2026-12-03T03:00:00.000Z', now: '2026-12-03T03:00:00.000Z' });
   const fr3 = fracSweep([R3, I3, ar.entry], E, 'POQ', ['A1'], one, { person: 'ก', at: '2026-12-04T03:00:00.000Z' });
   const b3 = reopenShort(ar.rec, [R3, I3, ar.entry, ...fr3], { by: 'ข', follows: [ar.rec] });
   ok('short เอากลับ: ยกเลิกรับเข้า "มาแล้ว" + ล้างเศษที่ทำหลังใบนั้น',
@@ -3929,6 +3935,320 @@ console.log('\n=== SHORTDROP-A. เพดาน "ไม่ขึ้นอีก"
      JSON.stringify(stopEvidence(cancelShort(story('S15', { done_qty: 100 }), { by: 'TP', why: 'ของเสียหายแล้ว' }))) === JSON.stringify({ bom: 1000, recv: 600, short: 400 })
      && JSON.stringify(stopEvidence({ ...story('S16', { done_qty: 100 }), voided: true, void_reason: `${SKIP_MARK} — ${DROP_WHY_SHORT} 400 เหลือ 0` })) === JSON.stringify({ bom: 1000, recv: 600, short: 400 })
      && JSON.stringify(stopEvidence(d0)) === JSON.stringify({ bom: 1000, recv: 1000, short: 0 }));
+}
+
+console.log('\n=== H3. เพดาน BOM ของปุ่ม "มาแล้ว" (เจ้าของเคาะ 9 ธ.ค. 2026 "ทุกอย่างต้องเป็นไปตามไฟล์") ===');
+{
+  /* เลขทั้งหมดสมมติ — PO-T1 สั่ง 10 ชิ้น · สูตร PN-T1: A1 ชิ้นละ 1 (ต้องใช้ 10) · B1 ชิ้นละ 0.5 (5) · D1 ชิ้นละ 0.06 (0.6)
+   * PO-T2 สั่ง 4 ชิ้น ยังไม่เคยรับเลย · PO-NB ไม่มีสูตร */
+  const EH = 'TUE-H', EU = 'TUE-U', at = '2026-12-09T03:00:00.000Z', day = '2026-12-09';
+  const heads = { 'PO-T1': { pn: 'PN-T1', order: 10, since: '2026-01-01' },
+                  'PO-T2': { pn: 'PN-T1', order: 4, since: '2026-01-01' },
+                  'PO-NB': { pn: 'PN-NONE', order: 5, since: '2026-01-01' } };
+  const opt = { headerOf: po => heads[po] || null,
+                bomRowsOf: pn => pn === 'PN-T1' ? [{ code: 'A1', usage: 1 }, { code: 'B1', usage: 0.5 }, { code: 'D1', usage: 0.06 }] : [] };
+  const mv = (kind, code, qty, x = {}) => ({ id: 'M' + Math.random().toString(36).slice(2, 8), entity: EH, kind,
+                                             material_code: code, qty, doc_ref: 'PO-T1', voided: false, ...x });
+  const led = [mv('receive', 'A1', 6), mv('sendback', 'A1', 2), mv('receive', 'B1', 5),
+               mv('receive', 'D1', 0.1), mv('receive', 'D1', 0.2),
+               mv('receive', 'A1', 50, { voided: true }), mv('receive', 'A1', 100, { entity: EU })];
+  const left = (code, po = 'PO-T1', entries = led, ent = EH) => bomLeftOf(entries, ent, po, code, opt);
+
+  // ── bomLeftOf: สูตรเดียวกับ shortAll ──
+  const calc = shortAll(led, EH, { ...opt, all: true }).filter(r => r.po === 'PO-T1');
+  ok('bomLeftOf เท่ากับ short ของ shortAll ทุกรหัสของ PO ที่รับแล้ว',
+     calc.length === 3 && calc.every(r => left(r.code).left === r.short), JSON.stringify(calc.map(r => [r.code, r.short, left(r.code).left])));
+  ok('หักส่งคืน Delta (รับ 6 − คืน 2 = 4 → ยังขาด 6) · ไม่ส่งคืน = ขาด 4',
+     left('A1').left === 6 && left('A1', 'PO-T1', led.filter(e => e.kind !== 'sendback')).left === 4);
+  ok('ใบที่ยกเลิกไม่นับ · นิติบุคคลอื่นไม่นับ (A3)', left('A1').left === 6 && left('A1', 'PO-T1', led, EU).left === 0);
+  ok('รับเกินสูตร = 0 ไม่ติดลบ', left('B1', 'PO-T1', [...led, mv('receive', 'B1', 7)]).left === 0);
+  ok('ทศนิยม: สูตร 0.6 − รับ 0.1 + 0.2 = 0.3 พอดี (A2)', left('D1').left === 0.3, String(left('D1').left));
+  throws('ไม่ส่งนิติบุคคล = โยน (A3)', () => bomLeftOf(led, '', 'PO-T1', 'A1', opt), 'A3');
+  // ── คิดได้แม้ PO ยังไม่เคยรับ (ต่างจาก shortAll ข้อเดียว) ──
+  ok('PO ที่ยังไม่เคยรับ: shortAll ไม่มีแถว แต่ bomLeftOf ได้ยอดตามสูตรเต็ม (4 × 1 = 4)',
+     !shortAll(led, EH, { ...opt, all: true }).some(r => r.po === 'PO-T2') && left('A1', 'PO-T2').left === 4);
+  ok('คิดไม่ได้ = left null พร้อมเหตุ: ไม่รู้จัก PO · ไม่มีสูตร · รหัสไม่อยู่ในสูตร',
+     left('A1', 'PO-XX').left === null && left('A1', 'PO-XX').why.includes('ยังไม่รู้จัก PO')
+     && left('A1', 'PO-NB').left === null && left('A1', 'PO-NB').why.includes('ไม่มีสูตร')
+     && left('Z9').left === null && left('Z9').why.includes('ไม่มีรหัสนี้ในสูตร'));
+
+  // ── arriveShort ต้องได้ bom ──
+  const sh = (x = {}) => makeFollow({ kind: 'short', type: 'ขาด', entity: EH, po: 'PO-T1', code: 'A1', part_no: 'PN-T1',
+                                      unit: 'PCE', qty: 10, source: 'auto', ...x });
+  const go = (row, x) => arriveShort(row, { person: 'ก', date: day, at, ...x });
+  // ยอดใบรับเข้าที่ได้ · โยน = ข้อความ (ให้เทสตกเป็นข้อ ไม่ใช่ทั้งไฟล์ล้ม)
+  const qtyOf = (row, x) => { try { return go(row, x).entry.qty; } catch (e) { return 'โยน: ' + e.message; } };
+  throws('ไม่ส่ง bom = โยน (กันคนเรียกใหม่ลืมเพดาน)', () => go(sh(), { qty: 1 }), 'BOM');
+
+  // ── auto: ตั้งเรื่องจากการ์ด 10 → ของมากับไฟล์ Kit List 6 → กด "มาแล้ว" ได้ไม่เกิน 4 ──
+  const card = shortAll([mv('receive', 'B1', 5)], EH, { ...opt, all: true }).find(r => r.code === 'A1');
+  const auto = fromShortRow(card, { entity: EH, unit: 'PCE', date: day });
+  const viaFile = [mv('receive', 'B1', 5), mv('receive', 'A1', 6)];
+  const bomNow = left('A1', 'PO-T1', viaFile);
+  ok('ตั้งเรื่องจากการ์ดได้ 10 · หลังรับผ่านไฟล์ 6 BOM ยังขาด 4', auto.qty === 10 && auto.source === 'auto' && bomNow.left === 4);
+  throws('ใส่ 5 = โยน บอกยอดสูงสุดและเหตุ', () => go(auto, { qty: 5, bom: bomNow }), 'รับได้ไม่เกิน 4 PCE');
+  {
+    let msg = '';
+    try { go(auto, { qty: 5, bom: bomNow }); } catch (e) { msg = e.message; }
+    ok('ข้อความบอกทั้งยอดที่ BOM ยังขาดและยอดค้างของเรื่อง', msg.includes('ยังขาดอีก 4') && msg.includes('ค้าง 10'), msg);
+  }
+  const got4 = go(auto, { qty: 4, bom: bomNow });
+  ok('ใส่ 4 = ผ่าน ได้ใบรับเข้า 4 · เรื่องค้าง 6', got4.entry.qty === 4 && got4.entry.kind === 'receive' && remainOf(got4.rec) === 6);
+  throws('เว้นช่อง (ปิดทั้งใบ) แต่ BOM เหลือน้อยกว่ายอดค้าง = โยน ไม่ปิดบางส่วนเงียบ ๆ', () => go(auto, { bom: bomNow }), 'ไม่เกิน 4');
+  const full = left('A1', 'PO-T1', [...viaFile, got4.entry]);
+  throws('cap = 0 = โยน และบอกให้กด "ยกเลิกเรื่อง"', () => go(got4.rec, { qty: 1, bom: full }), 'ยกเลิกเรื่อง');
+  ok('เว้นช่อง + BOM เหลือมากกว่ายอดค้าง = ปิดทั้งใบตามเดิม', qtyOf(sh({ qty: 3 }), { bom: bomNow }) === 3);
+  throws('BOM ยังพอ แต่ใส่เกินยอดค้างของเรื่อง = โยน (ไม่เกินค่าต่ำกว่าของสองยอด)', () => go(sh({ qty: 3 }), { qty: 4, bom: bomNow }), 'รับได้ไม่เกิน 3');
+  throws('เรื่องที่ยกเลิกแล้ว = บอกว่ายกเลิก ไม่ใช่ข้อความเพดาน', () => go({ ...sh(), voided: true }, { qty: 1, bom: bomNow }), 'ถูกยกเลิก');
+
+  // ── G3: ชื่อที่ข้อความอ้างต้องมีบนจอจริง และไม่ชี้ "เพิ่มเรื่องเอง" ──
+  {
+    const htmlH = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+    const appH = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    const msgs = [() => go(auto, { qty: 5, bom: bomNow }), () => go(auto, { bom: bomNow }), () => go(got4.rec, { qty: 1, bom: full })]
+      .map(f => { try { f(); return ''; } catch (e) { return e.message; } });
+    const named = msgs.flatMap(m => [...m.matchAll(/"([^"]+)"/g)].map(x => x[1]));
+    const ghost = named.filter(n => !htmlH.includes('>' + n + '<') && !htmlH.includes('<th>' + n) && !appH.includes("label: '" + n + "'"));
+    ok('ข้อความเพดานทั้งสามแบบอ้างแต่ปุ่ม/หัวคอลัมน์/แท็บที่มีจริง (G3) · ไม่ชี้ "เพิ่มเรื่องเอง"',
+       msgs.every(Boolean) && named.length >= 4 && ghost.length === 0 && msgs.every(m => !m.includes('เพิ่มเรื่องเอง')),
+       'ไม่มีบนจอ: ' + ghost.join(' · ') + '  ← ' + msgs.join(' | '));
+  }
+
+  // ── เรื่องไม่บอกจำนวน (qty 0 · แถวเก่า) ──
+  const z = { ...sh({ type: 'รอส่ง', source: 'file' }), qty: 0 };
+  throws('qty 0 + คิด BOM ได้ = ไม่เกินยอดที่ BOM ยังขาด', () => go(z, { qty: 5, bom: bomNow }), 'รับได้ไม่เกิน 4');
+  ok('qty 0 + คิด BOM ได้ + ใส่ 4 = ผ่าน', qtyOf(z, { qty: 4, bom: bomNow }) === 4);
+  throws('qty 0 + เว้นช่อง = ยังโยนให้ใส่ยอดที่มาเหมือนเดิม', () => go(z, { bom: bomNow }), 'ใส่ยอดที่มา');
+  /* ⚠️ ล็อกพฤติกรรมที่เจ้าของเลื่อนไว้ (Q2 · 9 ธ.ค. 2026 "ปล่อยไปก่อน") — คิด BOM ไม่ได้ = ไม่เพิ่มการบล็อก
+   *    ถ้าเทสนี้แดงเพราะมีคนเปลี่ยนเป็นบล็อก ต้องได้คำสั่งเจ้าของก่อน */
+  const zNb = { ...z, po: 'PO-NB' };
+  const nbBom = bomLeftOf(led, EH, 'PO-NB', 'A1', opt);
+  ok('Q2 เลื่อนไว้: qty 0 + คิด BOM ไม่ได้ = ไม่มีเพดาน (คงพฤติกรรมเดิม)',
+     nbBom.left === null && qtyOf(zNb, { qty: 999, bom: nbBom }) === 999 && arriveCap(zNb, nbBom).cap === null,
+     String(qtyOf(zNb, { qty: 999, bom: nbBom })));
+
+  // ── manual เก่า ──
+  const man = sh({ source: 'manual' });
+  throws('manual + คิด BOM ได้ = ไม่เกิน min(ค้าง, BOM)', () => go(man, { qty: 5, bom: bomNow }), 'รับได้ไม่เกิน 4');
+  ok('manual + คิด BOM ได้ + ใส่ 4 = ผ่าน', qtyOf(man, { qty: 4, bom: bomNow }) === 4);
+  const manNb = { ...man, po: 'PO-NB' };
+  ok('Q2 เลื่อนไว้: manual + คิด BOM ไม่ได้ = เพดานเดิมคือยอดค้างของเรื่อง (ใส่ 10 ผ่าน)',
+     qtyOf(manNb, { qty: 10, bom: nbBom }) === 10 && arriveCap(manNb, nbBom).cap === 10,
+     String(qtyOf(manNb, { qty: 10, bom: nbBom })));
+  throws('Q2 เลื่อนไว้: manual + คิด BOM ไม่ได้ + เกินยอดค้าง = โยนตามเดิม (closeFollow)', () => go(manNb, { qty: 11, bom: nbBom }), 'ไม่เกินยอดที่ค้าง');
+
+  // ── Q1: เรื่องจากใบแจ้งของ Delta ใช้เพดาน BOM ด้วย ──
+  const dl = sh({ source: 'delta' });
+  throws('delta + คิด BOM ได้ = ไม่เกิน min(ยอดในใบแจ้ง, BOM) — กันรับซ้ำของที่มากับไฟล์ Kit List', () => go(dl, { qty: 5, bom: bomNow }), 'รับได้ไม่เกิน 4');
+  ok('delta + ใส่ 4 = ผ่าน', qtyOf(dl, { qty: 4, bom: bomNow }) === 4);
+
+  // ── ทศนิยม (A2) ──
+  const dBom = left('D1');
+  const dRow = sh({ code: 'D1', qty: 0.5 });
+  ok('BOM เหลือ 0.3 จากเศษ 0.1 + 0.2 · ใส่ 0.3 ผ่าน · ใส่ 0.1 + 0.2 ดิบ ๆ ก็ผ่าน (ปัดก่อนเทียบ)',
+     qtyOf(dRow, { qty: 0.3, bom: dBom }) === 0.3 && qtyOf(dRow, { qty: 0.1 + 0.2, bom: dBom }) === 0.3);
+  throws('ใส่ 0.30001 = เกิน โยน', () => go(dRow, { qty: 0.30001, bom: dBom }), 'รับได้ไม่เกิน 0.3');
+
+  // ── arriveCap ตารางกติกา ──
+  ok('arriveCap: บอกจำนวน+BOM ได้ = min · ไม่บอก+BOM ได้ = left · บอก+BOM ไม่ได้ = ยอดค้าง · ไม่บอก+BOM ไม่ได้ = null',
+     arriveCap(sh(), { left: 4 }).cap === 4 && arriveCap(sh({ qty: 2 }), { left: 4 }).cap === 2
+     && arriveCap(z, { left: 4 }).cap === 4 && arriveCap(sh(), { left: null }).cap === 10 && arriveCap(z, { left: null }).cap === null);
+  throws('arriveCap ไม่ส่ง bom = โยน', () => arriveCap(sh()), 'BOM');
+
+  // ── ต่อสาย: fsClose อ่านเรื่อง + สมุดจากฐานข้อมูลตอนกด แล้วส่ง bom เข้า arriveShort (codex ข้อ 3) ──
+  {
+    const appW = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+    const i = appW.indexOf('async function fsClose(');
+    const body = i < 0 ? '' : appW.slice(i, appW.indexOf('catch (err)', i));
+    ok('fsClose อ่าน shorts + entries จาก IndexedDB ตอนกด แล้วใช้แถวล่าสุด (freshFollow) ไม่ใช่แถวในหน่วยความจำ',
+       /const \[one, dbEntries\] = await Promise\.all\(\[db\.get\('shorts', row\.id\), db\.all\('entries'\)\]\);/.test(body)   // แถวเดียวด้วย id (codex รอบ 2 ข้อ 8)
+       && /const cur = freshFollow\(normKeysAll\(dbShorts\), plain\(row\)\), book = normKeysAll\(dbEntries\);/.test(body)
+       && /arriveShort\(cur, \{[\s\S]*?bom: bomNowOf\(book, cur\)\s*\}\)/.test(body), body.slice(0, 300));
+    ok('fsClose ล็อกราย PO + รหัส (กดสองเรื่องของคู่เดียวกันซ้อนในแท็บเดียวไม่ได้) และอ่านฐานข้อมูลภายในล็อก',
+       /const pairLock = 'fsbom\|' \+ row\.entity \+ '\|' \+ row\.po \+ '\|' \+ normCode\(row\.code\);/.test(body)
+       && body.indexOf('startOnce(starting, pairLock') >= 0 && body.indexOf('startOnce(starting, pairLock') < body.indexOf("db.get('shorts'"));
+    ok('bomNowOf ใช้ bomLeftOf กับ poIdx + bomIdx.rowsOf ตัวเดียวกับ shortAll · ทุกที่ใน app.js ที่เรียก arriveShort( ผ่าน fsClose ที่เดียว',
+       /const bomNowOf = \(book, s\) => s\.entity \? bomLeftOf\(book, s\.entity, s\.po, s\.code,\s*\{ headerOf: poIdx\.value, bomRowsOf: bomIdx\.value\.rowsOf \}\)/.test(appW)
+       && (appW.match(/arriveShort\(/g) || []).length === 1 && body.includes('arriveShort('));
+    ok('แท็บอื่นแจ้งเปลี่ยน = โหลด shorts ใหม่ด้วย (จอไม่โชว์ยอดค้างเก่า) · เฉพาะเมื่อแจ้งว่า shorts (codex รอบ 2 ข้อ 8)',
+       /db\.onChange\(async \(msg\) => \{[\s\S]{0,1200}if \(msg && msg\.what === 'shorts'\) shorts\.value = normKeysAll\(await db\.all\('shorts'\)\);/.test(appW));
+  }
+  {
+    // freshFollow: แถวในฐานชนะแถวในหน่วยความจำ · ไม่มีในฐาน = ใช้แถวที่ส่งมา
+    const mem = sh({ id: 'FX1' }), stored = { ...mem, done_qty: 10, done: true };
+    ok('freshFollow: ใช้แถวล่าสุดจากฐาน · ไม่เจอ = แถวเดิม', freshFollow([stored], mem) === stored && freshFollow([], mem) === mem);
+    // แท็บค้าง: เรื่องค้าง 3 แท็บแรกรับครบแล้ว แท็บสองกดด้วยแถวเก่า → ใช้แถวจากฐาน = ไม่มียอดค้าง รับซ้ำไม่ได้
+    const old3 = sh({ id: 'FX2', qty: 3 }), done3 = go(old3, { bom: { left: 10 } }).rec;
+    throws('แท็บค้าง: แถวจากฐาน (รับครบแล้ว) → รับซ้ำไม่ได้', () => go(freshFollow([done3], old3), { qty: 3, bom: { left: 7 } }), 'ปิดไปแล้ว');
+  }
+}
+
+console.log('\n=== H3b. เพดาน BOM — ทดแทน short · นิติบุคคลจากเลข PO · หน่วย · ปัดเศษ (codex ข้อ 4–7 · เจ้าของเลือก 9 ธ.ค. 2026) ===');
+{
+  // เลขทั้งหมดสมมติ · TM0001H901 = เลข PO รูปแบบที่บอกนิติบุคคล TUE-H (ตัวอักษรตำแหน่งที่ 7) แต่เป็นเลขแต่งขึ้น
+  const at = '2026-12-09T03:00:00.000Z', day = '2026-12-09';
+  const st = x => makeFollow({ kind: 'short', type: 'ขาด', entity: 'TUE-H', po: 'PO-T1', code: 'A1', part_no: 'PN-T1',
+                               qty: 10, source: 'auto', ...x });
+  const go = (row, x) => arriveShort(row, { person: 'ก', date: day, at, ...x });
+  const qtyOf = (row, x) => { try { return go(row, x).entry.qty; } catch (e) { return 'โยน: ' + e.message; } };
+  const htmlB = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const appB = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const onScreen = n => htmlB.includes('>' + n + '<') || htmlB.includes('<th>' + n) || appB.includes("label: '" + n + "'")
+                        || FOLLOW_SEG.short.some(x => x.label === n);
+  const ghostsOf = msg => [...msg.matchAll(/"([^"]+)"/g)].map(m => m[1]).filter(n => !onScreen(n));
+
+  // ── ข้อ 5: นิติบุคคลของเรื่องต้องตรงกับเลข PO ──
+  const wrongEnt = st({ po: 'TM0001H901', entity: 'TUE-U' });
+  const msg5 = poEntityProblem(wrongEnt);
+  ok('poEntityProblem: เลข PO บอก TUE-H แต่เรื่องผูก TUE-U = ข้อความบอกเหตุ · ตรงกัน / เลข PO ไม่เข้ารูปแบบ / ยังไม่มีนิติบุคคล = ว่าง',
+     msg5.includes('TUE-H') && msg5.includes('TUE-U') && msg5.includes('A3')
+     && poEntityProblem(st({ po: 'TM0001H901' })) === '' && poEntityProblem(st()) === '' && poEntityProblem({ ...wrongEnt, entity: '' }) === '', msg5);
+  ok('ข้อความนิติบุคคลไม่ตรงอ้างแต่ปุ่ม/แท็บที่มีจริง (G3)', ghostsOf(msg5).length === 0 && /"([^"]+)"/.test(msg5), 'ไม่มีบนจอ: ' + ghostsOf(msg5).join(' · '));
+  throws('มาแล้ว: นิติบุคคลไม่ตรงเลข PO = บล็อก (แม้คิด BOM ไม่ได้)', () => go(wrongEnt, { qty: 1, bom: NOBOM }), 'ดูจากเลข PO');
+  const ledH = [{ id: 'X1', entity: 'TUE-H', kind: 'receive', material_code: 'A1', qty: 10, doc_ref: 'TM0001H901', voided: false }];
+  const optH = { headerOf: po => po === 'TM0001H901' ? { pn: 'PN-T1', order: 10, since: '2026-01-01' } : null,
+                 bomRowsOf: pn => pn === 'PN-T1' ? [{ code: 'A1', usage: 1, unit: 'PCE' }] : [] };
+  const crossB = bomLeftOf(ledH, 'TUE-U', 'TM0001H901', 'A1', optH);
+  ok('bomLeftOf: สมุด TUE-U กับ PO ของ TUE-H = ไม่ใช้หัว PO/สูตรของอีกบริษัท (left null + owner)',
+     crossB.left === null && crossB.owner === 'TUE-H' && bomLeftOf(ledH, 'TUE-H', 'TM0001H901', 'A1', optH).left === 0, JSON.stringify(crossB));
+
+  // ── ข้อ 6: หน่วย ──
+  const optU = { headerOf: po => po === 'PO-T1' ? { pn: 'PN-T1', order: 10, since: '2026-01-01' } : null,
+                 bomRowsOf: pn => pn === 'PN-T1' ? [{ code: 'A1', usage: 1, unit: 'kgm' }, { code: 'B1', usage: 1, unit: '' }] : [] };
+  const bU = bomLeftOf([], 'TUE-H', 'PO-T1', 'A1', optU);
+  ok('bomLeftOf คืนหน่วยของบรรทัด BOM (ตัวใหญ่) · สูตรไม่บอกหน่วย = ว่าง', bU.unit === 'KGM' && bU.left === 10
+     && bomLeftOf([], 'TUE-H', 'PO-T1', 'B1', optU).unit === '', JSON.stringify(bU));
+  throws('เรื่องหน่วย GRM แต่ BOM เป็น KGM = บล็อก บอกทั้งสองหน่วย', () => go(st({ unit: 'GRM' }), { qty: 1, bom: bU }), 'หน่วยของเรื่องนี้ (GRM) ไม่ตรงกับหน่วยใน BOM');
+  ok('ข้อความหน่วยไม่ตรงอ้างแต่แท็บที่มีจริง (G3)', ghostsOf(bomUnitProblem(st({ unit: 'GRM' }), bU)).length === 0);
+  ok('หน่วยตรงกันไม่สนตัวเล็กตัวใหญ่ (kgm = KGM) = ผ่าน', qtyOf(st({ unit: 'kgm' }), { qty: 2, bom: bU }) === 2);
+  throws('เรื่องไม่มีหน่วย (ใบแจ้งของ Delta) = ใช้หน่วยของ BOM ในข้อความ', () => go(st({ unit: '', source: 'delta' }), { qty: 5, bom: { ...bU, left: 4 } }), 'รับได้ไม่เกิน 4 KGM');
+  throws('BOM ไม่มีหน่วย = ไม่เทียบหน่วย ใช้หน่วยของเรื่องในข้อความ', () => go(st({ unit: 'PCE' }), { qty: 5, bom: { left: 4, unit: '' } }), 'รับได้ไม่เกิน 4 PCE');
+
+  // ── ข้อ 7: เทียบเพดานกับยอดที่จะลงสมุดจริง ──
+  const r7 = { ...st({ qty: 1 }), done_qty: 0.00001 };
+  // กรอก 0.000035 → ปัดเดี่ยว ๆ ได้ 0.00003 (ไม่เกินเพดาน) แต่ closeFollow บวกยอดสะสมก่อนปัด ยอดที่ลงสมุดจริง = 0.00004
+  throws('ขอบการปัด: ยอดที่ลงสมุดจริง 0.00004 เกินเพดาน 0.00003 = โยน (A2)', () => go(r7, { qty: 0.000035, bom: { left: 0.00003 } }), 'รับได้ไม่เกิน 0.00003');
+  ok('ขอบการปัด: ยอดที่ลงสมุดจริงไม่เกินเพดาน = ผ่าน และใบรับเข้าเท่าเพดาน', qtyOf(r7, { qty: 0.000025, bom: { left: 0.00003 } }) === 0.00003);
+
+  // ── ข้อ 4: ทดแทน short จากหน้า over ใช้เพดาน BOM ของ PO ปลายทาง ──
+  const ov = makeFollow({ kind: 'over', entity: 'TUE-H', po: 'PO-OV', part_no: 'PN-T1', code: 'A1', qty: 20 });
+  const s1 = st({ id: 'SX1' }), s2 = st({ id: 'SX2', qty: 3 }), other = st({ id: 'SX3', po: 'PO-T2' });
+  const asked = [];
+  const bomOf = left => s => { asked.push(s.po); return { left: s.po === 'PO-T2' ? 50 : left, unit: 'PCE', why: '' }; };
+  throws('ไม่ส่ง bomOf = โยน (กันคนเรียกใหม่ลืมเพดาน)', () => offsetShorts(ov, [{ row: s1, qty: 1 }], { person: 'ก', at }), 'bomOf');
+  throws('ทดแทนเกินที่ BOM ของ PO ปลายทางยังขาด = โยน', () => offsetShorts(ov, [{ row: s1, qty: 5 }], { person: 'ก', at, bomOf: bomOf(4) }), 'รับได้ไม่เกิน 4 PCE');
+  const ok4 = offsetShorts(ov, [{ row: s1, qty: 4 }], { person: 'ก', at, bomOf: bomOf(4) });
+  const rc4 = ok4.entries.find(e => e.kind === 'receive');
+  ok('ทดแทนไม่เกินที่ BOM ยังขาด = ผ่าน · รับเข้าฝั่ง PO ปลายทาง 4 · ถาม BOM ของ PO ปลายทาง (ไม่ใช่ PO ของ over)',
+     rc4.qty === 4 && rc4.doc_ref === 'PO-T1' && asked.includes('PO-T1') && !asked.includes('PO-OV'));
+  throws('สองเรื่องของ PO + รหัสเดียวกันรวมกันเกิน (3 + 2 > 4) = โยน แม้ทีละแถวไม่เกิน',
+         () => offsetShorts(ov, [{ row: s1, qty: 3 }, { row: s2, qty: 2 }], { person: 'ก', at, bomOf: bomOf(4) }), 'รวมทุกเรื่องของ PO นี้');
+  ok('คนละ PO ปลายทาง = เพดานแยกกัน', offsetShorts(ov, [{ row: s1, qty: 4 }, { row: other, qty: 6 }], { person: 'ก', at, bomOf: bomOf(4) }).entries.length === 4);
+  throws('PO ปลายทางครบ BOM แล้ว = โยน บอกให้เว้นช่องแถวนั้น', () => offsetShorts(ov, [{ row: s1, qty: 1 }], { person: 'ก', at, bomOf: bomOf(0) }), 'ครบตาม BOM');
+  ok('Q2 เลื่อนไว้: คิด BOM ไม่ได้ = คงพฤติกรรมเดิม (ทดแทนได้เต็มยอดค้าง 10)',
+     offsetShorts(ov, [{ row: s1, qty: 10 }], { person: 'ก', at, bomOf: () => ({ left: null, why: 'ไม่มีสูตร' }) }).entries.length === 2);
+  throws('ทดแทน: หน่วยไม่ตรงกับ BOM = โยน', () => offsetShorts(ov, [{ row: st({ unit: 'GRM' }), qty: 1 }], { person: 'ก', at, bomOf: () => ({ left: 9, unit: 'KGM' }) }), 'ไม่ตรงกับหน่วยใน BOM');
+  const ovU = makeFollow({ kind: 'over', entity: 'TUE-U', po: 'PO-OV', part_no: 'PN-T1', code: 'A1', qty: 20 });
+  throws('ทดแทน: เรื่อง short ผูกนิติบุคคลไม่ตรงเลข PO = โยน (A3)', () => offsetShorts(ovU, [{ row: wrongEnt, qty: 1 }], { person: 'ก', at, bomOf: NOBOMF }), 'ดูจากเลข PO');
+}
+
+console.log('\n=== H3c. codex รอบ 2 ข้อ 3 · 4 · 6 · 7 · 8 (เจ้าของเลือก 9 ธ.ค. 2026) ===');
+{
+  // เลขทั้งหมดสมมติ · TM0001H901 / TM0001U001 = เลข PO รูปแบบที่บอกนิติบุคคล (TUE-H / TUE-U) แต่เป็นเลขแต่งขึ้น
+  const at = '2026-12-09T03:00:00.000Z', day = '2026-12-09';
+  const st = x => makeFollow({ kind: 'short', type: 'ขาด', entity: 'TUE-H', po: 'PO-T1', code: 'A1', part_no: 'PN-T1',
+                               qty: 10, source: 'auto', ...x });
+  const go = (row, x) => arriveShort(row, { person: 'ก', date: day, at, ...x });
+  const qtyOf = (row, x) => { try { return go(row, x).entry.qty; } catch (e) { return 'โยน: ' + e.message; } };
+  const offOf = (over, picks, bomOf) => { try { return offsetShorts(over, picks, { person: 'ก', at, bomOf }).entries.length; }
+                                          catch (e) { return 'โยน: ' + e.message; } };
+  const htmlC = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const appC = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const onScreen = n => htmlC.includes('>' + n + '<') || htmlC.includes('<th>' + n) || appC.includes("label: '" + n + "'")
+                        || FOLLOW_SEG.short.some(x => x.label === n) || FOLLOW_SEG.over.some(x => x.label === n);
+  const ghostsOf = msg => [...msg.matchAll(/"([^"]+)"/g)].map(m => m[1]).filter(n => !onScreen(n));
+  const why = 'ผูกนิติบุคคลผิด ต้องตั้งเรื่องใหม่ที่บริษัทที่ถูก';
+
+  // ── ข้อ 3: ต้นทาง over ต้องตรงกับเลข PO ด้วย (A3) ──
+  const ovBad = makeFollow({ kind: 'over', entity: 'TUE-H', po: 'TM0001U001', part_no: 'PN-T1', code: 'A1', qty: 20 });
+  const ovGood = makeFollow({ kind: 'over', entity: 'TUE-U', po: 'TM0001U001', part_no: 'PN-T1', code: 'A1', qty: 20 });
+  const sH = st({ id: 'SC1' }), sU = st({ id: 'SC2', entity: 'TUE-U' });
+  const r3 = offOf(ovBad, [{ row: sH, qty: 1 }], NOBOMF);
+  ok('ทดแทน: over ผูก TUE-H แต่เลข PO บอก TUE-U = โยน ไม่ลงสมุดทั้งคู่ (A3)',
+     typeof r3 === 'string' && r3.includes('ดูจากเลข PO') && r3.includes('TUE-U') && r3.includes('over รอคืน'), String(r3));
+  ok('ทดแทน: over ตรงกับเลข PO (ตัวคุม) = ผ่าน ลงสมุดคู่ส่งคืน + รับเข้า', offOf(ovGood, [{ row: sU, qty: 1 }], NOBOMF) === 2);
+  const msg3 = poEntityProblem(ovBad);
+  ok('ข้อความ over ผิดนิติบุคคลชี้แท็บ "over รอคืน" และอ้างแต่ปุ่ม/แท็บที่มีจริง (G3) · เรื่อง short ยังชี้ "short รอส่ง"',
+     msg3.includes('"over รอคืน"') && ghostsOf(msg3).length === 0
+     && poEntityProblem(st({ po: 'TM0001H901', entity: 'TUE-U' })).includes('"short รอส่ง"'), 'ไม่มีบนจอ: ' + ghostsOf(msg3).join(' · '));
+
+  // ── ข้อ 4: ตรวจหน่วยทุกแถวของ PO + รหัสเดียวกัน ไม่ใช่แค่แถวแรก ──
+  const ovH = makeFollow({ kind: 'over', entity: 'TUE-H', po: 'PO-OV', part_no: 'PN-T1', code: 'A1', qty: 20 });
+  const kg = () => ({ left: 9, unit: 'KGM', why: '' });
+  const r4 = offOf(ovH, [{ row: st({ id: 'SU1', unit: 'KGM' }), qty: 1 }, { row: st({ id: 'SU2', unit: 'GRM' }), qty: 1 }], kg);
+  ok('ทดแทน: แถวแรก KGM ผ่าน แถวที่สองของ PO + รหัสเดียวกันเป็น GRM = โยน (ไม่ใช่ลงสมุดทั้งสองแถว)',
+     typeof r4 === 'string' && r4.includes('หน่วยของเรื่องนี้ (GRM)'), String(r4));
+  ok('ทดแทน: สองแถวหน่วยตรงกันทั้งคู่ (ตัวคุม) = ผ่าน',
+     offOf(ovH, [{ row: st({ id: 'SU1', unit: 'KGM' }), qty: 1 }, { row: st({ id: 'SU2', unit: 'kgm' }), qty: 1 }], kg) === 4);
+
+  // ── ข้อ 6: ยกเลิกเรื่องที่ผูกผิดนิติบุคคลแล้ว แถว "ต้องตั้งเรื่อง" ของนิติบุคคลที่ถูกต้องต้องขึ้น ──
+  const wrongS = st({ id: 'SW1', po: 'TM0001H901', entity: 'TUE-U', qty: 3 });
+  const gone = cancelShort(wrongS, { by: 'ก', why });
+  const calcH = [{ po: 'TM0001H901', code: 'A1', short: 3 }];
+  ok('ไม่ส่ง entity = พฤติกรรมเดิม (นับทุกเรื่อง) — เรื่อง TUE-U ที่ยกเลิกไปกันแถวไว้',
+     shortPending(calcH, [gone]).length === 0);
+  ok('ส่ง entity TUE-H = เรื่องที่ยกเลิกของ TUE-U ไม่กันแถวของ TUE-H — กด "ต้องตั้งเรื่อง" ตั้งใหม่ได้',
+     shortPending(calcH, [gone], { entity: 'TUE-H' }).length === 1);
+  ok('เรื่องที่ยกเลิกของ TUE-H เอง ยังกันแถวเหมือนเดิม (ยอดไม่เกินที่ค้างตอนยกเลิก)',
+     shortPending(calcH, [cancelShort({ ...wrongS, entity: 'TUE-H' }, { by: 'ก', why })], { entity: 'TUE-H' }).length === 0);
+  ok('เรื่องที่เปิดค้างของอีกนิติบุคคลไม่กัน · ของ TUE-H เอง / ยังไม่มีนิติบุคคล ยังกัน',
+     shortPending(calcH, [wrongS], { entity: 'TUE-H' }).length === 1
+     && shortPending(calcH, [{ ...wrongS, entity: 'TUE-H' }], { entity: 'TUE-H' }).length === 0
+     && shortPending(calcH, [{ ...wrongS, entity: '' }], { entity: 'TUE-H' }).length === 0);
+  const wrongO = makeFollow({ kind: 'over', entity: 'TUE-U', po: 'TM0001H901', part_no: 'PN-T1', code: 'A1', qty: 2 });
+  const goneO = cancelOver(wrongO, { by: 'ก', why });
+  const calcO = [{ po: 'TM0001H901', code: 'A1', over: 2 }];
+  ok('over แบบเดียวกัน: ไม่ส่ง entity กันไว้ · ส่ง entity TUE-H = แถวขึ้น',
+     overPending(calcO, [goneO]).length === 0 && overPending(calcO, [goneO], { entity: 'TUE-H' }).length === 1);
+  ok('app.js: ปุ่ม "ต้องตั้งเรื่อง" ของ short / over ส่งนิติบุคคลบนจอเข้า shortPending / overPending',
+     /shortPending\(fsCalc\.value\.filter\([^)]*\), shorts\.value, \{ entity: entity\.value \}\)/.test(appC)
+     && /overPending\(foCalc\.value\.filter\(r => !r\.why\), shorts\.value, \{ entity: entity\.value \}\)/.test(appC));
+
+  // ── ข้อ 7: ด่านแรกเทียบยอดที่จะลงสมุดจริง ไม่ปฏิเสธยอดที่พอดีเพดานหลังปัด ──
+  const r7 = { ...st({ qty: 1 }), done_qty: 0.00003 };
+  // สะสม 0.00003 กรอก 0.000525 → ลงสมุดจริง 0.00052 (round5(0.000555 ทศนิยมลอยตัว) − 0.00003) · ปัดเดี่ยว ๆ ได้ 0.00053
+  ok('ขอบการปัด: กรอก 0.000525 ลงสมุดจริง 0.00052 = พอดีเพดาน 0.00052 → รับได้ (A2)',
+     qtyOf(r7, { qty: 0.000525, bom: { left: 0.00052 } }) === 0.00052, String(qtyOf(r7, { qty: 0.000525, bom: { left: 0.00052 } })));
+  throws('ขอบการปัด: ลงสมุดจริง 0.00054 เกินเพดาน 0.00052 = ยังโยน', () => go(r7, { qty: 0.00054, bom: { left: 0.00052 } }), 'รับได้ไม่เกิน 0.00052');
+  // ทางเต็ม: ยอดค้างในเรื่อง = เพดาน BOM = 0.00052 พอดี — ต้องผ่านทั้ง capGate และด่านยอดค้างของ closeFollow
+  const r7f = { ...st({ qty: 0.00055 }), done_qty: 0.00003 };
+  const full7 = (() => { try { return go(r7f, { qty: 0.000525, bom: { left: 0.00052 } }); } catch (e) { return 'โยน: ' + e.message; } })();
+  ok('ทางเต็ม: ค้าง 0.00052 = เพดาน 0.00052 · กรอก 0.000525 → ใบรับเข้า 0.00052 และเรื่องปิดครบ (capGate + closeFollow)',
+     typeof full7 === 'object' && full7.entry.qty === 0.00052 && full7.rec.done === true && full7.rec.done_qty === 0.00055, String(full7));
+  ok('closeFollow เดี่ยว ๆ: ค้าง 0.00052 กรอก 0.000525 (บวกจริง 0.00052) = ปิดได้ไม่โยน',
+     (() => { try { return closeFollow(r7f, { qty: 0.000525, by: 'ก', at }).done === true; } catch (e) { return false; } })());
+  throws('ทางเต็ม: กรอก 0.00054 (บวกจริง 0.00054) เกินทั้งยอดค้างและเพดาน = ยังโยน', () => go(r7f, { qty: 0.00054, bom: { left: 0.00052 } }), 'ไม่เกิน');
+  throws('closeFollow เดี่ยว ๆ: กรอก 0.00054 เกินยอดค้าง 0.00052 = ยังโยน', () => closeFollow(r7f, { qty: 0.00054, by: 'ก', at }), 'ปิดได้ไม่เกินยอดที่ค้างอยู่ (0.00052)');
+
+  // ── ข้อ 8: อ่านน้อยลง ──
+  const i = appC.indexOf('async function fsClose(');
+  const body = i < 0 ? '' : appC.slice(i, appC.indexOf('catch (err)', i));
+  ok('fsClose อ่านเรื่องแถวเดียวด้วย id (กุญแจหลัก) · ไม่เจอค่อยอ่านทั้งตาราง · สมุดยังอ่านทั้งตาราง (index by_code ตกแถวรหัสเก่าที่เป็นตัวเลข)',
+     /const \[one, dbEntries\] = await Promise\.all\(\[db\.get\('shorts', row\.id\), db\.all\('entries'\)\]\);/.test(body)
+     && /const dbShorts = one \? \[one\] : await db\.all\('shorts'\);/.test(body), body.slice(0, 300));
+  const dbSrc = fs.readFileSync(new URL('../v2/core/db.js', import.meta.url), 'utf8');
+  ok('db.get อ่านด้วยกุญแจหลัก · index ของ entries ยังเหมือนเดิม (ไม่ต้องย้ายโครงสร้างฐาน E2)',
+     /export async function get\(store, key\)[\s\S]{0,200}objectStore\(store\)\.get\(key\)/.test(dbSrc)
+     && /entries:\s+\{ keyPath: 'id', indexes: \[\['by_code', 'material_code'\], \['by_at', 'at'\]\] \}/.test(dbSrc));
+  ok('แท็บอื่นแจ้งเปลี่ยน: โหลด shorts เฉพาะเมื่อแจ้งว่า shorts · ตารางอื่นโหลดทุกครั้งเหมือนเดิม',
+     /db\.onChange\(async \(msg\) => \{[\s\S]{0,300}entries\.value = normKeysAll\(await db\.all\('entries'\)\);[\s\S]{0,900}if \(msg && msg\.what === 'shorts'\) shorts\.value = normKeysAll\(await db\.all\('shorts'\)\);/.test(appC)
+     && !/db\.onChange\([\s\S]{0,1400}\n\s+shorts\.value = normKeysAll/.test(appC));
+  // ทางที่ลงสมุดแล้วบันทึกเรื่องต่อ ต้องแจ้ง 'shorts' ไม่งั้นแท็บอื่นไม่โหลดเรื่องใหม่
+  const stale = [...appC.matchAll(/db\.announce\('entries'\);?[^\n]*\n((?:[^\n]*\n){0,3})/g)]
+    .filter(m => /fsPut\(|db\.put\('shorts'/.test(m[1])).map(m => m[0].trim().slice(0, 80));
+  ok("ไม่มีที่ไหนแจ้ง 'entries' แล้วบันทึกเรื่องในสามบรรทัดถัดไป · มาแล้ว / ทดแทน แจ้ง 'shorts'",
+     stale.length === 0 && body.includes("db.announce('shorts')")
+     && /db\.put\('entries', add\); entries\.value\.push\(\.\.\.add\); db\.announce\('shorts'\);/.test(appC), stale.join(' | '));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
