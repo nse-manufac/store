@@ -3676,7 +3676,8 @@ createApp({
     const fsStopShown = computed(() => sliceKeep(fsStopHit.value, SHOW_MAX, x => x.s.id === followPin.value));
     async function fsRestart(row) {
       if (!fsBy.value) { flash('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน', true); return; }
-      if (!confirm(`กลับมาติดตาม ${row.po} · ${row.code} — ตั้งเรื่อง short ใหม่ ยอด ${remainOf(row)} (ยอดที่ยังค้างตอนหยุด)?`)) return;
+      // ยอดเดียวกับที่ restartShort ตั้งจริง — เรื่องที่ถูกลดยอด = ยอดที่ขาดจริงตอนลดยอด ไม่ใช่ยอดค้างเดิม (แบบ foRestart)
+      if (!confirm(`กลับมาติดตาม ${row.po} · ${row.code} — ตั้งเรื่อง short ใหม่ ยอด ${stopRemainOf(row)} (${dropToOf(row) == null ? 'ยอดที่ยังค้างตอนหยุด' : 'ยอดที่ขาดจริงตอนลดยอด'})?`)) return;
       try {
         await startOnce(starting, 'fsrestart|' + row.id, async () => {
           const rec = restartShort(plain(row), { by: fsBy.value, date: todayLocal(), follows: shorts.value });

@@ -974,13 +974,14 @@ export function stopWhy(f) {
  * หลักฐานของแถวในปุ่มกรอง "ยกเลิก / ไม่ติดตาม" — ตาม BOM · รับเข้าแล้ว · ขาด ณ ตอนหยุด
  * ให้คนดูเห็นว่าขาดน้อยจริงจึงหยุดตาม (เจ้าของสั่ง 24 พ.ย. 2026)
  *
- * ขาด = ยอดค้างตอนหยุด (remainOf) · รับเข้า = ตาม BOM − ขาด (ยอดขาดคิดจาก need − have ตรง ๆ)
+ * ขาด = ยอดค้างตอนหยุด (stopRemainOf — ลดยอดแล้ว = N) · รับเข้า = ตาม BOM − ขาด (ยอดขาดคิดจาก need − have ตรง ๆ)
  * ⚠️ ห้ามใช้ recv_qty ตรง ๆ — แช่ไว้ตอนตั้งเรื่อง ไม่นับของที่กด "มาแล้ว" ทีหลัง
  *    และเรื่องที่กลับมาติดตามแล้วตั้งใหม่ก๊อป recv_qty ของรอบแรกมา แต่ qty เป็นยอดค้างของรอบแรก → บวกลบไม่ลง
  * ไม่รู้ยอดตาม BOM (เรื่องเก่าจากไฟล์ PO · ตั้งเอง) = bom / recv เป็น null ให้จอขึ้น —
  */
 export function stopEvidence(row) {
-  const short = remainOf(row);
+  // ยอดเดียวกับที่ "กลับมาติดตาม" ตั้งจริง — เรื่องที่ปิดด้วยการลดยอด = N (ขาดจริงตอนลดยอด) ไม่ใช่ยอดค้างเดิม
+  const short = stopRemainOf(row);
   const b = row ? row.bom_qty : null;
   if (b == null || b === '' || !isFinite(Number(b))) return { bom: null, recv: null, short };
   const bom = round5(Number(b));
@@ -1219,6 +1220,7 @@ export function restartOver(rec, { by = '', date = '', at = '', follows = null }
 export function restartShort(rec, { by = '', date = '', at = '', follows = null } = {}) {
   if (!rec || rec.kind !== 'short' || !stopMarkOf(rec)) throw new Error('ใช้ได้กับเรื่อง short ที่ยกเลิก / ไม่ติดตามไว้เท่านั้น');
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน');
+  if (dropToOf(rec) === 0) throw new Error('เรื่องนี้ปิดไปตอนยอดขาดจริงเหลือ 0 — ถ้าตอนนี้ขาดขึ้นมาใหม่ จะขึ้นที่ปุ่มกรอง "ต้องตั้งเรื่อง" เอง');
   // ⚠️ ยอดที่ยังค้าง ไม่ใช่ qty เต็มของเรื่องเดิม — makeFollow ตั้ง done_qty เป็น 0 และล้าง receive_entry_id
   //    ถ้าส่ง qty เต็มไป ยอดที่กด "มาแล้ว" รับเข้าคลังไปแล้วจะถูกนับใหม่ได้อีก = คงคลังเกินจริง (ผู้ตรวจ #146 รอบ 2 ข้อ 1)
   if (!(remainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่ได้ระบุจำนวน — เพิ่มเองที่แผง "เพิ่มเรื่องเอง" ด้านล่าง');
@@ -1227,7 +1229,8 @@ export function restartShort(rec, { by = '', date = '', at = '', follows = null 
   }
   return makeFollow({
     kind: 'short', type: txt(rec.type) || 'ขาด', entity: rec.entity, source: txt(rec.source) || 'manual',
-    code: rec.code, po: rec.po, part_no: rec.part_no, unit: rec.unit, qty: remainOf(rec), eta: rec.eta,
+    // เรื่องที่ปิดด้วยการลดยอด = ยอดที่ขาดจริงตอนลดยอด (N) ไม่ใช่ยอดค้างเดิม (X) — กฎเดียวกับ restartOver
+    code: rec.code, po: rec.po, part_no: rec.part_no, unit: rec.unit, qty: stopRemainOf(rec), eta: rec.eta,
     order_qty: rec.order_qty, bom_qty: rec.bom_qty, recv_qty: rec.recv_qty,
     note: splitNoteTrace(rec.note).base, by, now: at, date
   });
@@ -2170,18 +2173,24 @@ export function overSplit(c) {
  * เจ้าของเลือก 4 ข้อ: โชว์ยอดที่เกินจริงข้างยอดค้าง + ป้าย · ปุ่มลดยอด / ปิดเรื่อง · ปุ่มกรอง · บล็อกคืนเกินยอดที่เกินจริง
  *
  * ลดยอด = ยกเลิกเรื่องเดิม (ไม่ลบ B1 · ระบบเขียนเหตุผลให้) แล้วตั้งเรื่องใหม่ด้วยยอดที่เกินจริง — ประวัติอยู่ครบในไทม์ไลน์ ?
- * ⚠️ เหตุผลขึ้นต้นด้วย DROP_WHY + "จาก X เหลือ N" ตายตัว — stopGate / restartOver อ่าน N เป็นเพดานแทนยอดค้าง X
+ * ⚠️ เหตุผลขึ้นต้นด้วย DROP_WHY (short = DROP_WHY_SHORT) + "จาก X เหลือ N" ตายตัว — stopGate / restartOver / restartShort อ่าน N เป็นเพดานแทนยอดค้าง X
  *    ไม่งั้นเรื่องที่ปิดตอนเกินจริง 0 จะกันการ์ด "ต้องตั้งเรื่อง" ไว้จนเกินถึง X (ของเกินก้อนใหม่หายเงียบ)
  *    และ "กลับมาติดตาม" จะได้ยอดเก่า X กลับมา · ไม่ต้องเพิ่มช่องในชีต (ไม่แตะ Apps Script)
  */
 export const DROP_WHY = 'ยอดเกินลดลงจาก';
+/** คำนำหน้าเดียวกันของ short (ยอดขาดจริงน้อยกว่ายอดค้าง) — DROP_RE อ่านได้ทั้งสองแบบ เพดานกับ "กลับมาติดตาม" จึงใช้ N เหมือนกัน */
+export const DROP_WHY_SHORT = 'ยอดขาดลดลงจาก';
 export const DROP_NEW_NOTE = 'ตั้งใหม่ตามยอดจริง';
-const DROP_RE = /^ยอดเกินลดลงจาก (-?[\d.]+) เหลือ ([\d.]+)/;
-/** ยอดเกินจริงตอนกดลดยอด (N) ของเรื่องที่ปิดด้วยปุ่มลดยอด · null = ไม่ใช่เรื่องแบบนั้น */
+// ทนจุลภาคในเลข ("เหลือ 1,200") — ตัวเขียน (overDropFix) ไม่ใส่จุลภาค แต่เหตุผลที่คนพิมพ์มืออาจมี · ไม่งั้นอ่านได้ 1
+const DROP_RE = /^ยอด(เกิน|ขาด)ลดลงจาก (-?[\d.,]+) เหลือ ([\d.,]+)/;
+/** ยอดเกิน / ขาดจริงตอนกดลดยอด (N) ของเรื่องที่ปิดด้วยการลดยอด · null = ไม่ใช่เรื่องแบบนั้น
+ *  "ขาด" นับเฉพาะเรื่อง short · "เกิน" เฉพาะเรื่อง over — คำนำหน้าไม่ตรงชนิดเรื่อง (คนพิมพ์มือ) = ยกเลิกธรรมดา */
 export function dropToOf(f) {
   if (stopMarkOf(f) !== 'cancel') return null;
   const m = DROP_RE.exec(stopWhy(f));
-  return m ? round5(Number(m[2])) : null;
+  if (!m || f.kind !== (m[1] === 'ขาด' ? 'short' : 'over')) return null;
+  const n = Number(m[3].replace(/,/g, ''));
+  return isFinite(n) ? round5(n) : null;
 }
 /** เพดาน "ไม่ขึ้นอีก" / ยอดกลับมาติดตาม ของเรื่องที่หยุดไว้ — ลดยอดแล้ว = N · ที่เหลือ = ยอดค้างตอนกด */
 export function stopRemainOf(f) {
