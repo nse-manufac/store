@@ -16,6 +16,7 @@
 import { round5 } from '../core/ledger.js';
 // นิติบุคคลมีที่นิยามที่เดียวคือ entities.js — ที่นี่ส่งต่อให้ของเดิมที่เรียกใช้อยู่
 import { entityOfPo } from './entities.js';
+import { kitDocTag, hasDocTag, isDocTagged } from './po-kit.js';
 export { entityOfPo };
 
 /** ยอดที่สูตรบอกว่าควรได้ = usage ต่อชิ้น × ยอดสั่งของ PO นั้น */
@@ -59,9 +60,10 @@ export function summarize(lines, totals = {}) {
   });
 }
 
-/** บรรทัดที่กรอกครบพอจะบันทึกได้ */
+/** บรรทัดที่กรอกครบพอจะบันทึกได้ · บรรทัดที่รับจากเอกสารนี้ครบแล้ว (locked · kitApplyDoc) ไม่นับ (เจ้าของสั่ง 8 ธ.ค. 2026)
+ *  ยอดที่ปัดห้าตำแหน่งแล้วเป็นศูนย์ไม่นับ — makeEntry จะเก็บเป็น 0 (A2 · codex ใบ 2 รอบ 2 ข้อ 1) */
 export const readyLines = lines =>
-  lines.filter(l => l.code && l.po && Number(l.qty) > 0);
+  lines.filter(l => l.code && l.po && round5(Number(l.qty) || 0) > 0 && !l.locked);
 
 /**
  * ตรวจทั้งใบก่อนบันทึก
@@ -99,11 +101,19 @@ export function checkWeekly(lines, { totals = {}, materials = [], entity = '' } 
  * เลขล็อตตั้งเป็นวันที่รับเข้า (เจ้าของเคาะ 22 ก.ย. 2026) เพราะเอกสารไม่มีเลขล็อตมาให้เลย
  * ของกลุ่มนี้มาเป็นรอบ วันที่รับจึงเป็นตัวแยกรอบที่ตรงที่สุดเท่าที่มี
  */
-export function chemPlan(parsed, { date = '' } = {}) {
+/*
+ * ป้ายเอกสารรายบรรทัด (kitDocTag · เจ้าของสั่ง 8 ธ.ค. 2026) — ส่ง kind (chem | packing) กับ fileDate (วันที่จากชื่อไฟล์) มาด้วย
+ * วันที่ในป้าย = วันที่ของแถวจากเอกสาร (r.date) ถ้าไม่มี = fileDate · ⚠️ ห้ามใช้ date (วันที่รับเข้าบนหัวจอ)
+ * คนเปลี่ยนวันที่บนหัวจอได้ ถ้าป้ายตามวันที่นั้น นำไฟล์เดิมเข้าซ้ำโดยเปลี่ยนวันที่ก็หลบด่านได้
+ * ไม่ส่ง kind = ไม่มีป้าย (บันทึกไม่ได้ — kitSaveCheck)
+ */
+export function chemPlan(parsed, { date = '', kind = '', fileDate = '' } = {}) {
   const line = r => ({
     code: String(r.code), po: r.po, pn: r.pn || '', orderQty: r.orderQty,
     // Packing ไม่มียอด 541 — เจ้าของเคาะ 24 ก.ย. 2026 ให้เติมรับจริงจาก Req Qty ตามไฟล์เป๊ะ (มีทศนิยม) แก้ได้ถ้านับไม่ตรง
     req: r.req, s41: r.issue, qty: r.packing ? r.req : r.issue, lot: date,
+    fileQty: r.packing ? r.req : r.issue,
+    tag: kind ? kitDocTag(kind, r.date || fileDate) : '',
     desc: r.desc || '', remark: r.remark || ''
   });
   const rows = parsed.rows || [];
@@ -131,18 +141,33 @@ export function chemPlan(parsed, { date = '' } = {}) {
 }
 
 /**
- * บรรทัดที่ PO + รหัสนี้เคยคีย์รับเข้าไปแล้ว — กันนำไฟล์เดิมเข้าซ้ำรอบ
+ * บรรทัดที่ PO + รหัสนี้เคยคีย์รับเข้าไปแล้ว — กันนำไฟล์เดิมเข้าซ้ำรอบ (กล่องยืนยัน)
  *
  * ใบเดียวมีได้สามร้อยบรรทัด กดยืนยันซ้ำอีกครั้งเดียวคือยอดเข้าคลังสองเท่าทั้งใบ
  * และไม่มีใครเห็นจนกว่าจะนับของ · เตือนอย่างเดียว ไม่ห้าม (A4)
  * เพราะ PO ใบเดิมรับของรอบสองได้จริง ของกลุ่มนี้ Delta ทยอยจ่ายเป็นรอบ
+ *
+ * ⚠️ ตั้งแต่ 8 ธ.ค. 2026 บรรทัดที่มีป้ายเอกสาร (l.tag) นับเฉพาะใบรับเข้าที่**ไม่มีป้ายเลย** (legacy)
+ *   - รับจากเอกสารเดียวกันแล้ว = ล็อกและตัดออกตั้งแต่กางไฟล์ (kitApplyDoc · readyLines) ไม่มีกล่องให้กดผ่าน
+ *   - รับจากเอกสารอื่น = ของรอบใหม่ตามปกติ ไม่ต้องถาม
+ *   - ไม่มีป้าย = รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ แยกไม่ออกว่าเป็นไฟล์เดิมหรือรอบใหม่ และหน้านี้ไม่มีปุ่มสลับรายบรรทัด
+ *     จึงคงกล่องยืนยันเดิมไว้**ชั่วคราว** — หายไปเองเมื่อไม่มีใครเปิดไฟล์ที่รับก่อนมีป้ายอีก
+ * บรรทัดที่ไม่มีป้าย (ทางเก่า) ยังนับทุกใบรับเข้าเหมือนเดิม
  */
 export function seenBefore(lines, entries = []) {
   const key = (e, p, c) => String(e || '') + '|' + String(p || '') + '|' + String(c || '');
-  const seen = new Set();
+  // เดินสมุดรอบเดียว (computed นี้วิ่งใหม่ทุกครั้งที่แถวบนจอเปลี่ยน — ห้ามวนสมุดซ้อนในทุกบรรทัด)
+  const seen = new Set(), bare = new Set(), tagged = new Set();
   for (const e of entries) {
     if (e.voided || e.kind !== 'receive') continue;
-    seen.add(key(e.entity, e.doc_ref, e.material_code));
+    const k = key(e.entity, e.doc_ref, e.material_code);
+    seen.add(k);
+    if (!isDocTagged(e.note)) bare.add(k);
+    else tagged.add(k);
   }
-  return lines.filter(l => seen.has(key(l.entity, l.po, l.code)));
+  const sameDoc = l => tagged.has(key(l.entity, l.po, l.code)) && entries.some(e => !e.voided && e.kind === 'receive'
+    && key(e.entity, e.doc_ref, e.material_code) === key(l.entity, l.po, l.code) && hasDocTag(e.note, l.tag));
+  return lines.filter(l => l.tag
+    ? bare.has(key(l.entity, l.po, l.code)) && !sameDoc(l)
+    : seen.has(key(l.entity, l.po, l.code)));
 }

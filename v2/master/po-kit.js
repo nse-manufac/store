@@ -23,6 +23,7 @@
 
 import { localDate } from '../core/localtime.js';
 import { receivedOfDoc } from '../core/balance.js';
+import { counts, round5 } from '../core/ledger.js';
 import { poOwnerOf, poVisibleTo, resolveEntity } from './entities.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -568,7 +569,10 @@ export function kitReceivePlan(rows = [], { poList = [] } = {}) {
       desc: String(r.desc == null ? '' : r.desc).trim(),
       unit: String(r.unit == null ? '' : r.unit).trim(),
       issued: n6(r.issue),
-      qty: n6(r.issue)               // ตั้งไว้ให้ก่อน แก้ทับเป็นยอดนับจริงได้
+      qty: n6(r.issue),              // ตั้งไว้ให้ก่อน แก้ทับเป็นยอดนับจริงได้
+      // ยอดไฟล์ดิบ ไม่ผ่าน n6 — เพดานต้องปัดห้าตำแหน่งครั้งเดียวจากตัวนี้ (kitApplyDoc · cap5)
+      // ปัดสองชั้น 0.0000049 → 0.000005 → 0.00001 = ได้ยอดทั้งที่ไฟล์บอกศูนย์ (codex ใบ 2 รอบ 3 ข้อ 1)
+      fileQty: numOf(r.issue)
     };
     g.lines.push(line);
     lines.push(line);                // ลำดับตามไฟล์ — ตัวเดียวกับใน g.lines ไม่ใช่สำเนา
@@ -621,7 +625,13 @@ export function kitReceiveByPo(groups = [], entries = [], { current = '', known 
  * ถ้านับด้วย ชิปจะขึ้น "บางส่วน" ตั้งแต่ยังไม่มีใครแตะ และปุ่ม "ยังไม่มา" จะล้างยอด
  * ที่พนักงานคีย์เองทิ้ง โดยกดชิปเอากลับไม่ได้ เพราะไฟล์ไม่มีเลขให้เติมคืน
  */
-const fromFile = l => !!l && Number(l.issued) > 0;
+// ยอดที่ปุ่มเติมให้ — บรรทัดที่ผ่าน kitApplyDoc แล้วใช้ "ที่เหลือรับได้จากเอกสารนี้" (docLeft) ไม่ใช่ยอดเต็มไฟล์
+// บรรทัดที่ล็อก (รับจากเอกสารนี้ครบแล้ว) ไม่นับ ไม่สลับ ไม่เติม (เจ้าของสั่ง 8 ธ.ค. 2026)
+const fillOf = l => (l.docLeft !== undefined && l.docLeft !== null) ? l.docLeft : l.issued;
+// ปุ่มรายบรรทัดกดได้ไหม — บรรทัด legacy (เคยรับก่อนมีป้าย) กดได้ทีละบรรทัดเท่านั้น
+const canFill = l => !!l && !l.locked && Number(fillOf(l)) > 0;
+// ชิป PO · "มาครบทุก PO" — ข้ามบรรทัด legacy ด้วย กดครั้งเดียวต้องไม่รับซ้ำทั้งชุด (เจ้าของสั่ง 9 ธ.ค. 2026)
+const fromFile = l => canFill(l) && !l.legacy;
 
 export function kitPoSummary(lines = [], { headerPo = '' } = {}) {
   const byPo = new Map();
@@ -653,7 +663,7 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
   let n = 0;
   for (const l of lines || []) {
     if (!fromFile(l) || String(l.po || headerPo || '').trim() !== want) continue;
-    const next = arrived ? l.issued : null;
+    const next = arrived ? fillOf(l) : null;
     if (l.qty !== next) { l.qty = next; n++; }
   }
   return n;
@@ -671,9 +681,198 @@ export const nextArrived = g => !!g && g.state === 'none';
  * บรรทัดที่ไฟล์ไม่บอกยอด สลับไม่ได้ (คืน false) — ไม่มีเลขให้เติม
  */
 export function toggleLineArrived(l) {
-  if (!fromFile(l)) return false;
-  l.qty = Number(l.qty) > 0 ? null : l.issued;
+  if (!canFill(l)) return false;
+  l.qty = Number(l.qty) > 0 ? null : fillOf(l);
   return true;
+}
+
+/*
+ * ── ป้ายเอกสาร: กันนำไฟล์ Kit List เดิมเข้าซ้ำ (เจ้าของสั่ง 8 ธ.ค. 2026 "รับเข้าทุกอย่างต้องเป็นไปตามไฟล์") ──
+ *
+ * ใบรับเข้าจากไฟล์ทุกใบพกป้ายในช่อง note เดิม: `ไฟล์ <ชื่อไฟล์> · เอกสาร <Mat|Chem|Packing> <วันที่เอกสาร>`
+ * ไม่เพิ่มคอลัมน์ (ไม่แตะโครงสร้างข้อมูล · ไม่ต้อง redeploy Apps Script) · ชื่อไฟล์ขึ้นในช่อง Remark ของ Bin Card ให้ตามรอยได้
+ *
+ * "บรรทัดเดียวกันของเอกสารเดียวกัน" = นิติบุคคล + PO + รหัส + **ท่อนป้ายตรงทุกตัวอักษร**
+ *   - วันที่ในป้าย = วันที่ในตัวเอกสาร ถ้าไม่มี = วันที่จากชื่อไฟล์ — ⚠️ ห้ามใช้วันที่บนหัวจอ
+ *     คนเปลี่ยนได้ แล้วนำไฟล์เดิมเข้าซ้ำโดยเปลี่ยนวันที่ก็หลบด่านได้
+ *   - นิยามเดียวกับ id ของตาราง kits (K<วันที่เอกสาร>-<PO>-<รหัส>) — "เอกสารเดียวกัน" มีความหมายเดียวทั้งโปรแกรม
+ *   - ไม่ใช้ชื่อไฟล์เป็นตัวตน: ดาวน์โหลดซ้ำได้ "(1)" ต่อท้าย · เปลี่ยนชื่อได้
+ *   - เทียบเป็นท่อน (แยกด้วย ' · ') ไม่ใช่หาคำในข้อความ — setExpiry ต่อท้ายหมายเหตุด้วย ' · ' ได้โดยไม่ทำให้หาไม่เจอ
+ *     และวันที่ที่ยาวกว่า / ฉบับอื่น ไม่ถูกนับเป็นเอกสารเดียวกัน
+ * Delta ไม่เคยส่งไฟล์ Mat สองใบวันเดียวกันของนิติบุคคลเดียวกัน (เจ้าของยืนยัน 9 ธ.ค. 2026) —
+ *    ถ้าวันหนึ่งต้องแยก ให้ส่ง seq มาที่ kitDocTag ตัวเดียว (ป้ายได้ " ฉบับ N" ต่อท้าย · TAG_RX รู้จักอยู่แล้ว)
+ *    ห้ามสร้างป้ายเองที่อื่น
+ */
+const TAG_KIND = { mat: 'Mat', chem: 'Chem', packing: 'Packing' };
+const NOTE_SEP = ' · ';
+const TAG_RX = /^เอกสาร (Mat|Chem|Packing) \d{4}-\d{2}-\d{2}( ฉบับ \d+)?$/;
+const segsOf = note => String(note == null ? '' : note).split(NOTE_SEP).map(s => s.trim());
+const keyOf = v => String(v == null ? '' : v).trim().toUpperCase();
+
+/** ป้ายเอกสาร — kind = mat | chem | packing · day = YYYY-MM-DD จากเอกสาร/ชื่อไฟล์ (ห้ามวันที่บนหัวจอ) */
+export function kitDocTag(kind, day, { seq = 0 } = {}) {
+  const k = TAG_KIND[String(kind || '').toLowerCase()];
+  if (!k) throw new Error('ไม่รู้จักแบบไฟล์ "' + kind + '" — ป้ายเอกสารมีแค่ Mat · Chem · Packing');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) throw new Error('ป้ายเอกสารต้องมีวันที่ของเอกสาร (YYYY-MM-DD)');
+  return 'เอกสาร ' + k + ' ' + day + (Number(seq) > 1 ? ' ฉบับ ' + Number(seq) : '');
+}
+
+/** หมายเหตุของใบรับเข้าจากไฟล์ = ชื่อไฟล์เต็ม + ป้าย · ตัด ' · ' ในชื่อไฟล์ ไม่ให้ไปเป็นท่อนปลอม */
+export function fileNote(fileName, tag) {
+  if (!TAG_RX.test(String(tag || ''))) throw new Error('หมายเหตุรับเข้าจากไฟล์ต้องมีป้ายเอกสาร (kitDocTag)');
+  const name = String(fileName == null ? '' : fileName).replace(/\s*·\s*/g, ' - ').trim();
+  return (name ? 'ไฟล์ ' + name + NOTE_SEP : '') + tag;
+}
+
+/** note นี้มีท่อนป้าย tag ตรงทุกตัวอักษรไหม */
+export const hasDocTag = (note, tag) => !!tag && segsOf(note).includes(String(tag));
+/** note นี้มีป้ายเอกสารแบบไหนก็ได้ไหม — ไม่มี = ใบที่รับก่อนมีป้าย / จาก "มาแล้ว" / คู่ทดแทน */
+export const isDocTagged = note => segsOf(note).some(s => TAG_RX.test(s));
+
+/**
+ * หมายเหตุแบบย่อสำหรับช่อง Remark ของ Bin Card — ตัดท่อนป้ายเอกสาร คำว่า "ไฟล์" และนามสกุลไฟล์ออก (เหลือ "<ชื่อ>")
+ * ช่อง Remark กว้างได้ไม่เกิน FIT_MAX และไม่ตัดบรรทัด ข้อความเต็มล้นช่อง (ผู้ตรวจ codex ใบ 2 ข้อ 8 · รอบ 2 ข้อ 3)
+ * ชื่อยาวกว่าที่เหลือในช่อง bincard.js ตัดท้ายต่อ "…" ให้อีกชั้น
+ * ⚠️ ย่อเฉพาะตอนแสดงบนการ์ด — ช่อง note ในสมุดต้องเก็บป้ายครบ ไม่งั้นกันรับซ้ำไม่ได้
+ * หมายเหตุที่ไม่มีป้าย คืนตัวเดิมทุกตัวอักษร
+ */
+export function cardNote(note) {
+  if (!isDocTagged(note)) return note == null ? '' : String(note);
+  return segsOf(note).filter(s => s && !TAG_RX.test(s))
+    .map(s => s.replace(/^ไฟล์ (.+?)(\.(xlsx|xlsm|xls|csv))?$/i, '$1')).join(NOTE_SEP);
+}
+
+// ยอดไฟล์ที่ใช้เป็นเพดาน — ปัดห้าตำแหน่งแบบเดียวกับยอดที่ makeEntry เก็บ (A2) ก่อนหักยอดสะสม
+// ไม่ปัด = ไฟล์ 0.000565 รับครั้งแรกได้ 0.00056 แล้วเหลือเศษ 0.00001 ให้รับเพิ่มได้อีก (ผู้ตรวจ codex ใบ 2 ข้อ 7)
+const cap5 = v => round5(Number(v) || 0);
+
+/*
+ * เดินสมุดครั้งเดียว: ยอดที่รับจากเอกสารนี้แล้ว + มีใบรับเข้าที่ไม่มีป้ายเลยไหม
+ * ⚠️ done นับ**ทุกนิติบุคคล** (เจ้าของสั่ง 9 ธ.ค. 2026) — PO ใบเดียวเป็นของนิติบุคคลเดียว (ดูจากเลข PO)
+ *    เอกสารเดียวกันลงสองนิติบุคคลจึงเป็นการรับซ้ำเสมอ · ใช้กันรับซ้ำเท่านั้น
+ *    ห้ามเอา done ไปคิดยอดคงคลังหรือยอด PO (A3 — ยอดของนิติบุคคลอื่นต้องไม่ปน)
+ *    untagged (legacy) ยังดูเฉพาะนิติบุคคลของบรรทัด · where = นิติบุคคลที่รับจากเอกสารนี้ไปแล้ว ให้ข้อความบอก
+ *    own = ยอดจากเอกสารนี้เฉพาะนิติบุคคลของบรรทัด — ตัดสิน legacy ด้วยตัวนี้ ไม่ใช่ done (codex ใบ 2 รอบ 2 ข้อ 2)
+ */
+function scanDocLine(entries, { entity, po, code, tag }) {
+  if (!entity) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
+  if (!tag) throw new Error('ต้องระบุป้ายเอกสาร');
+  const P = String(po == null ? '' : po).trim(), C = keyOf(code);
+  let done = 0, own = 0, untagged = false;
+  const where = new Set();
+  for (const e of entries || []) {
+    if (!e || e.kind !== 'receive' || !counts(e)) continue;
+    if (String(e.doc_ref == null ? '' : e.doc_ref).trim() !== P || keyOf(e.material_code) !== C) continue;
+    if (hasDocTag(e.note, tag)) {
+      done = round5(done + (Number(e.qty) || 0)); where.add(String(e.entity || ''));
+      if (e.entity === entity) own = round5(own + (Number(e.qty) || 0));
+    }
+    else if (e.entity === entity && !isDocTagged(e.note)) untagged = true;
+  }
+  return { done, own, untagged, where: [...where].filter(Boolean).sort() };
+}
+
+/** ยอดที่รับจากเอกสารนี้ไปแล้ว (PO + รหัส + ป้าย · ทุกนิติบุคคล) — ตัวกันรับซ้ำเท่านั้น · ใบที่ยกเลิกไม่นับ */
+export const docLineReceived = (entries, q = {}) => scanDocLine(entries, q).done;
+
+/**
+ * สถานะบรรทัดของไฟล์เทียบกับสมุด — { done, left, legacy }
+ *   left   = ยอดไฟล์ − ที่รับจากเอกสารนี้แล้ว (ไม่ติดลบ) · ≤ 0 = ล็อก
+ *   legacy = ยังไม่เคยรับจากเอกสารนี้ แต่มีใบรับเข้า PO + รหัสนี้ที่ไม่มีป้ายเลย
+ *            (รับก่อนมีป้าย · มาจาก "มาแล้ว" · คู่ทดแทน) — แยกไม่ได้ว่าใช่ของก้อนนี้ไหม
+ * เคยรับจากเอกสาร**อื่น** ไม่ใช่ legacy — ของทยอยมาหลายไฟล์ต่อ PO เป็นเรื่องปกติ
+ * ⚠️ legacy ดูยอดของนิติบุคคลตัวเองเท่านั้น — นิติบุคคลอื่นรับเอกสารนี้ไปแล้วไม่ได้แปลว่าใบไม่มีป้ายของเราเป็นของก้อนอื่น
+ *    (เดิมใช้ done ข้ามนิติบุคคล แล้วบรรทัด legacy ถูกเติมยอดให้เลือกอัตโนมัติ · codex ใบ 2 รอบ 2 ข้อ 2)
+ */
+export function kitLineState(entries, { entity, po, code, tag, fileQty } = {}) {
+  const { done, own, untagged, where } = scanDocLine(entries, { entity, po, code, tag });
+  const left = round5(Math.max(0, cap5(fileQty) - done));
+  // ล็อกชนะ legacy — รับครบแล้ว (แม้ในนิติบุคคลอื่น) ไม่มีอะไรให้กด ห้ามบอกให้กดทีละบรรทัด (codex ใบ 2 รอบ 3)
+  return { done, left, legacy: left > 0 && own === 0 && untagged,
+           others: where.filter(x => x !== entity) };
+}
+
+/**
+ * ตั้งสถานะบรรทัดที่กางจากไฟล์ตามสมุด — แก้บรรทัดในที่ (หน้าจอผูกกับอ็อบเจกต์ตัวนั้นอยู่)
+ *   tag        ป้ายของทั้งไฟล์ (Mat) · ไม่ส่ง = ใช้ l.tag ของแต่ละบรรทัด (Chem รายแถว)
+ *   entity     ตัวสำรองเมื่อบรรทัดไม่มีนิติบุคคล (saveIn / saveWeekly ก็ตกมาที่ตัวนี้)
+ * บรรทัด legacy ตั้งเป็น "ยังไม่มา" เสมอ ให้คนกดทีละบรรทัด (แบบอย่าง kitPrefill 22 พ.ย.) — ทั้งสองหน้า
+ *   ชิป PO / "มาครบทุก PO" ไม่แตะบรรทัดพวกนี้ (fromFile) · เดิมหน้ารับเข้ารวมเติมไว้แล้วถามยืนยันทีเดียวทั้งชุด
+ * ยอดไฟล์เก็บไว้ที่ l.fileQty ครั้งแรก (Mat = issued) — เรียกซ้ำได้ ไม่เพี้ยน
+ * คืน { locked, partial, legacy, zero, others } = จำนวนบรรทัดแต่ละแบบ + นิติบุคคลอื่นที่รับเอกสารนี้ไปแล้ว ให้หน้าจอบอก
+ *   zero = ไฟล์บอกยอดที่ปัดห้าตำแหน่งแล้วเป็นศูนย์ (l.zeroQty) — ไม่มีอะไรให้รับ ไม่ใช่ค้างรับ (kitLineOpen)
+ */
+/** บรรทัดนี้ยังมีของให้รับจากไฟล์ไหม — ล็อก (รับครบแล้ว) กับยอดไฟล์ปัดเป็นศูนย์ ไม่นับเป็นค้างรับ / ไฟล์บอกไม่ครบ */
+export const kitLineOpen = l => !!l && !l.locked && !l.zeroQty;
+
+export function kitApplyDoc(lines = [], entries = [], { tag = '', entity = '' } = {}) {
+  const out = { locked: 0, partial: 0, legacy: 0, zero: 0, others: [] };
+  const others = new Set();
+  for (const l of lines || []) {
+    if (!l) continue;
+    if (tag) l.tag = tag;
+    if (l.fileQty === undefined) l.fileQty = n6(l.issued);
+    const ent = l.entity || entity, fq = cap5(l.fileQty);
+    l.locked = false; l.legacy = false; l.zeroQty = false; l.docDone = 0; l.docLeft = null; l.docOthers = [];
+    // ไฟล์บอกยอดที่ปัดห้าตำแหน่งแล้วเป็นศูนย์ (เช่น 0.000004) = ไม่มีอะไรให้รับ ล้างยอดที่กางมา
+    // ไม่งั้นบรรทัดนี้นับเป็น "พร้อมบันทึก" แล้วด่านตอนบันทึกปฏิเสธทั้งชุด (codex ใบ 2 รอบ 2 ข้อ 1)
+    // docLeft = 0 ด้วย ชิป PO / ปุ่มรายบรรทัดจะได้ไม่นับและไม่เติมเศษนั้นกลับ (fillOf)
+    if (l.tag && !(fq > 0) && Number(l.fileQty) > 0) { l.qty = null; l.docLeft = 0; l.zeroQty = true; out.zero++; continue; }
+    if (!l.tag || !(fq > 0)) continue;          // ไฟล์ไม่บอกยอด — ไม่มีอะไรให้เติม (fromFile ไม่นับอยู่แล้ว)
+    l.docLeft = fq;
+    if (!ent) continue;                          // ยังไม่รู้นิติบุคคล — ด่านจริงอยู่ที่ kitSaveCheck ตอนกดบันทึก
+    const st = kitLineState(entries, { entity: ent, po: l.po, code: l.code, tag: l.tag, fileQty: fq });
+    l.docDone = st.done; l.docLeft = st.left; l.docOthers = st.others;
+    l.locked = st.left <= 0; l.legacy = st.legacy;
+    l.qty = l.locked || st.legacy ? null : st.left;
+    if (l.locked) out.locked++;
+    else if (st.done > 0) out.partial++;
+    if (st.legacy) out.legacy++;
+    for (const x of st.others) others.add(x);
+  }
+  out.others = [...others].sort();
+  return out;
+}
+
+/**
+ * ด่านตอนกดบันทึกรับเข้าจากไฟล์ — คิดใหม่จากสมุดล่าสุด (อีกเครื่องอาจบันทึกไฟล์เดียวกันแล้วเพิ่งซิงค์มา)
+ *   - บรรทัดที่ไม่มีป้ายเอกสาร หรือไม่มียอดจากไฟล์ = ไม่ผ่าน (ปิดทางคีย์เองที่ซ่อนอยู่ ในชั้นนี้)
+ *   - ยอดรวมของ PO + รหัส + ป้าย เกินที่เอกสารนี้ยังเหลือให้รับ = ไม่ผ่าน — นับที่รับไปแล้ว**ทุกนิติบุคคล**
+ *     (เปลี่ยนนิติบุคคลของบรรทัดแล้วต้องไม่ได้ยอดกลับมา · เจ้าของสั่ง 9 ธ.ค. 2026)
+ *   - ยอดในไฟล์และยอดแต่ละบรรทัดปัดห้าตำแหน่งก่อนเทียบ แบบเดียวกับที่ makeEntry เก็บ (A2)
+ *     บรรทัดที่ยอดปัดแล้วเป็นศูนย์ = ไม่มีอะไรจะบันทึก ข้ามไป ไม่ทำให้ทั้งชุดตก (readyLines / inReady ก็ไม่นับ)
+ *     ไฟล์บอกยอดที่ปัดเป็นศูนย์แต่คนคีย์ยอดใส่ = เกินที่เอกสารเหลือ (ไม่ใช่ "ไม่ได้กางจากไฟล์")
+ * คืน { ok, error } · error บอกทางออก (G3) · ไม่มีกล่องให้กดผ่าน
+ */
+export function kitSaveCheck(lines = [], entries = [], { entity = '' } = {}) {
+  const noTag = [], over = [], groups = new Map();
+  for (const l of lines || []) {
+    if (!l || !(cap5(l.qty) > 0)) continue;
+    if (!l.tag || !(Number(l.fileQty) > 0)) { noTag.push(l); continue; }
+    const ent = l.entity || entity;
+    if (!ent) throw new Error('ต้องระบุนิติบุคคล — INVARIANTS A3');
+    const k = [String(l.po || '').trim(), keyOf(l.code), l.tag].join('|');
+    const g = groups.get(k) || { ent, l, qty: 0 };
+    g.qty = round5(g.qty + cap5(l.qty));
+    groups.set(k, g);
+  }
+  for (const { ent, l, qty } of groups.values()) {
+    const { done, where } = scanDocLine(entries, { entity: ent, po: l.po, code: l.code, tag: l.tag });
+    const left = round5(Math.max(0, cap5(l.fileQty) - done));
+    if (qty > left) over.push({ po: l.po, code: l.code, done, left, file: cap5(l.fileQty), where });
+  }
+  if (noTag.length) {
+    return { ok: false, error: 'มี ' + noTag.length + ' บรรทัดที่ไม่ได้กางจากไฟล์ Kit List — รับเข้าได้เฉพาะยอดตามไฟล์'
+      + ' · กด ✕ เอาบรรทัดนั้นออก หรือกด "ล้าง" แล้วเลือกไฟล์ที่มากับของ' };
+  }
+  if (over.length) {
+    const show = over.slice(0, 3).map(x => 'PO ' + x.po + ' รหัส ' + x.code + ' (ไฟล์บอก ' + x.file
+      + ' · รับจากไฟล์นี้ไปแล้ว ' + x.done + (x.where.length ? ' ใน ' + x.where.join(', ') : '') + ')').join(' · ');
+    return { ok: false, error: over.length + ' บรรทัดรับจากไฟล์นี้ไปแล้ว ไม่บันทึกซ้ำ — ' + show
+      + (over.length > 3 ? ' และอีก ' + (over.length - 3) + ' บรรทัด' : '')
+      + ' · อาจมีเครื่องอื่นเพิ่งบันทึกไฟล์เดียวกัน: กด "ล้าง" แล้วเลือกไฟล์นี้ใหม่ จะเหลือเฉพาะบรรทัดที่ยังไม่ได้รับ' };
+  }
+  return { ok: true, error: '' };
 }
 
 /**

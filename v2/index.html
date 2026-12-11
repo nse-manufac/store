@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-10.1">
+<meta name="app-version" content="2026-12-11.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1352,7 +1352,7 @@ textarea{font:inherit}
           </div>
           <p class="hint" style="margin:6px 0 8px">
             กดที่เลข PO เพื่อสลับ — <b>ยังไม่มา</b> = ล้างยอดที่เติมจากไฟล์ ไม่ถูกบันทึก ·
-            <b>มาแล้ว</b> = เติมยอดตามไฟล์ทั้งใบ (ทับยอดที่แก้ไว้ในใบนั้น) ·
+            <b>มาแล้ว</b> = เติมยอดตามไฟล์ทั้งใบ ยกเว้นบรรทัดที่รับจากไฟล์นี้ไปแล้ว และบรรทัด "เคยรับแล้ว" (กดทีละบรรทัด) ·
             บรรทัดที่ไฟล์ไม่บอกยอด ปุ่มไม่แตะ และรับเข้าไม่ได้
           </p>
           <div class="row" style="gap:6px;flex-wrap:wrap">
@@ -1404,10 +1404,15 @@ textarea{font:inherit}
                     <span v-if="l.recv" class="tag ok">{{ l.recv }}</span><span v-else>—</span>
                   </td>
                   <td class="mono">{{ l.issued === null || l.issued === undefined ? '' : l.issued }}</td>
-                  <td><button v-if="Number(l.issued) > 0" class="btn mono" style="padding:2px 8px;min-width:78px"
+                  <!-- ล็อก = รับจากไฟล์นี้ครบแล้ว ไม่มีปุ่ม (เจ้าของสั่ง 8 ธ.ค. 2026 · po-kit.js kitApplyDoc) -->
+                  <td><span v-if="l.locked" class="tag ok" :title="'รับจากไฟล์นี้ไปแล้ว ' + l.docDone
+                        + ((l.docOthers || []).length ? ' ใน ' + l.docOthers.join(', ') : '')">รับครบตามไฟล์นี้แล้ว</span>
+                      <button v-else-if="Number(l.issued) > 0" class="btn mono" style="padding:2px 8px;min-width:78px"
                               :class="Number(l.qty) > 0 ? 'primary' : ''" @click="toggleLineArrived(l)">
                         {{ Number(l.qty) > 0 ? l.qty : 'ยังไม่มา' }}</button>
-                      <span v-else class="hint">ไฟล์ไม่บอกยอด</span></td>
+                      <span v-else class="hint">ไฟล์ไม่บอกยอด</span>
+                      <div v-if="l.legacy && !(Number(l.qty) > 0)"><span class="tag warn"
+                        title="PO กับรหัสนี้เคยรับเข้าก่อนโปรแกรมเริ่มจดชื่อไฟล์ — ดูว่าของรอบนี้มาจริงก่อนกด">เคยรับแล้ว</span></div></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:98px" :placeholder="inH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
                   <td><input v-if="l.needExp" v-model="l.expiry" type="date" style="width:122px">
@@ -1422,7 +1427,7 @@ textarea{font:inherit}
               v-if="inPos.length > 1"> · {{ inPos.length }} PO</span></span>
             <div class="grow"></div>
             <button class="btn" @click="clearIn">ล้าง</button>
-            <button class="btn primary" @click="saveIn" :disabled="!inReady.length">บันทึกรับเข้า</button>
+            <button class="btn primary" @click="saveIn" :disabled="!inReady.length || inSaving">บันทึกรับเข้า</button>
           </div>
           <div class="msg warn" v-if="inNoExp.length" style="margin:10px 0 0">
             {{ inNoExp.length }} บรรทัดยังไม่มีวันหมดอายุ —
@@ -2308,7 +2313,12 @@ textarea{font:inherit}
                   <td class="mono hint">{{ wkBomOf(l) === null ? '' : wkBomOf(l) }}</td>
                   <td class="mono" :style="Math.abs(wkPctOf(l)) > 20 ? 'color:var(--bad)' : ''">
                     {{ wkPctOf(l) === null ? '' : wkPctOf(l) + '%' }}</td>
-                  <td class="mono"><b>{{ l.qty }}</b></td>
+                  <td class="mono"><span v-if="l.locked" class="tag ok">รับครบตามไฟล์นี้แล้ว</span>
+                    <!-- เคยรับก่อนมีป้าย = กดทีละบรรทัด ไม่มีทางรับทั้งชุดในทีเดียว (เจ้าของสั่ง 9 ธ.ค. 2026) -->
+                    <button v-else-if="l.legacy" class="btn mono" style="padding:2px 8px" :class="Number(l.qty) > 0 ? 'primary' : ''"
+                            title="PO กับรหัสนี้เคยรับเข้าก่อนโปรแกรมเริ่มจดชื่อไฟล์ — ดูว่าของรอบนี้มาจริงก่อนกด"
+                            @click="toggleLineArrived(l)">{{ Number(l.qty) > 0 ? l.qty : 'เคยรับแล้ว · ยังไม่มา' }}</button>
+                    <b v-else>{{ l.qty }}</b></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:90px" :placeholder="wkH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
                   <td><input v-if="l.needExp" v-model="l.expiry" type="date" style="width:118px">
@@ -2323,7 +2333,7 @@ textarea{font:inherit}
             <span class="hint">พร้อมบันทึก {{ wkCheck.ready.length }} บรรทัด</span>
             <div class="grow"></div>
             <button class="btn" @click="wkLines=[];wkTotals={};wkOver=[];wkMsg=''">ล้าง</button>
-            <button class="btn primary" @click="saveWeekly" :disabled="!wkCheck.ready.length">
+            <button class="btn primary" @click="saveWeekly" :disabled="!wkCheck.ready.length || wkSaving">
               บันทึกรับเข้ารวม</button>
           </div>
         </div>
@@ -2405,8 +2415,11 @@ textarea{font:inherit}
             <span class="hint">บันทึกไปก่อนได้ แล้วกลับมาเติมทีหลัง
               ไฟล์ของ Delta ไม่มีช่องนี้มาให้</span>
           </div>
+          <div class="msg ok" v-if="wkDone.length">
+            {{ wkDone.length }} บรรทัดรับจากเอกสารนี้ไปแล้ว — <span class="hint">ไม่บันทึกซ้ำ</span>
+          </div>
           <div class="msg warn" v-if="wkSeen.length">
-            {{ wkSeen.length }} บรรทัดที่ PO กับรหัสเดิมเคยคีย์รับเข้าไปแล้ว —
+            {{ wkSeen.length }} บรรทัดที่ PO กับรหัสเดิมเคยรับเข้าไปแล้วก่อนโปรแกรมเริ่มจดชื่อไฟล์ —
             <span class="hint">ถ้านี่คือการนำไฟล์เดิมเข้าซ้ำ ยอดจะเข้าคลังสองรอบ</span>
           </div>
           <p class="hint" v-if="!wkCheck.otherEntities.length && !wkCheck.mismatch.length

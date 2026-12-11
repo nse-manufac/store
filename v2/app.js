@@ -27,7 +27,7 @@ import { TABLES, dirtyRows, mergeIncoming, settlePushed, chunk, toWire,
          normalizeScriptUrl, syncBadge, syncTick, dirtyTables, sinceBySheet, askPlan,
          ASK_MS, PUSH_DELAY_MS, API_TIMEOUT_MS } from './core/sync.js';
 import { versionFromHtml, isStale, filesToBust, NOTICE_ID, noticeDue, noticeCanClose, atScrollEnd } from './core/version.js';
-import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, toggleLineArrived, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
+import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, toggleLineArrived, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, kitDocTag, fileNote, kitApplyDoc, kitSaveCheck, kitLineOpen, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos, importPlan as importPlanKit } from './master/po-kit.js';
 import { readIncomeBook, pickLatest, conflictsWithinPn, peerOutliers, flaggedKeys,
          makeIncomeRows, summarizeIncome, incomePlan, parseDataSheet } from './master/income-bom.js';
@@ -1373,7 +1373,7 @@ createApp({
         inLines.value = plan.lines.map(x => {
           const l = blankLine(x.code);
           l.po = x.po; l.pn = x.pn;
-          l.issued = x.issued; l.qty = x.qty;
+          l.issued = x.issued; l.qty = x.qty; l.fileQty = x.fileQty;   // ยอดไฟล์ดิบ — ปัดครั้งเดียวใน kitApplyDoc
           fillLine(l);
           if (!l.known) { l.desc = x.desc; l.unit = x.unit; }
           // ยอดตามสูตรคิดจาก P/N กับจำนวนสั่งของ PO บรรทัดนั้น ไม่ใช่ของหัวจอ
@@ -1387,29 +1387,40 @@ createApp({
           l.recvInfo = hit ? recvInfoOf(hit) : '';
           return l;
         });
+        // กันนำไฟล์เดิมเข้าซ้ำ (เจ้าของสั่ง 8 ธ.ค. 2026) — ป้ายใช้วันที่ในเอกสาร ไม่มีค่อยใช้วันที่จากชื่อไฟล์
+        // ⚠️ ห้ามใช้ inH.date (คนเปลี่ยนได้) · กฎอยู่ใน po-kit.js (kitApplyDoc · kitSaveCheck)
+        const doc = kitApplyDoc(inLines.value, entries.value,
+          { tag: kitDocTag('mat', kit.docDate || chk.date), entity: entity.value });
         inFile.value = file.name;
         inKitRows = kit.rows;
         inShownPo = '';
         bomHint.value = '';
-        const dup = inLines.value.filter(l => l.recv).length;
         const odd = kitEntityMismatch(inLines.value, chk.entity);
         inFileMsg.value = file.name + ' · ' + plan.lines.length + ' บรรทัด · '
           + plan.groups.length + ' PO'
-          + (kit.docDate ? ' · เอกสารวันที่ ' + kit.docDate : ' · ไฟล์ไม่ได้บอกวันที่')
+          + (kit.docDate ? ' · เอกสารวันที่ ' + kit.docDate : ' · ไฟล์ไม่ได้บอกวันที่ ใช้วันที่จากชื่อไฟล์ ' + chk.date)
           + (plan.noPo.length ? ' · ' + plan.noPo.length + ' PO ยังไม่มีในรายการ PO' : '')
-          + (dup ? ' · ⚠️ ' + dup + ' บรรทัดเคยคีย์รับเข้ากับ PO เดิมไปแล้ว' : '')
+          + (doc.locked ? ' · ' + doc.locked + ' บรรทัดรับจากไฟล์นี้ไปแล้ว (ล็อกไว้ ไม่รับซ้ำ)' : '')
+          + (doc.others.length ? ' · ⚠️ ไฟล์นี้เคยรับเข้าใน ' + doc.others.join(' · ') + ' ไปแล้ว — นับรวมกันไม่ให้รับซ้ำ' : '')
+          + (doc.partial ? ' · ' + doc.partial + ' บรรทัดไฟล์บอกยอดมากกว่าที่รับไปแล้ว — เติมเฉพาะส่วนที่เพิ่ม' : '')
+          + (doc.zero ? ' · ' + doc.zero + ' บรรทัดไฟล์บอกยอดน้อยกว่า 0.00001 — ไม่มีอะไรให้รับ' : '')
+          + (doc.legacy ? ' · ⚠️ ' + doc.legacy + ' บรรทัด PO กับรหัสเดิมเคยรับเข้าไปแล้วก่อนโปรแกรมเริ่มจดชื่อไฟล์'
+              + ' — ตั้งเป็น "ยังไม่มา" ไว้ ถ้าของรอบนี้มาจริง กดปุ่มที่บรรทัดนั้นทีละบรรทัด (ชิป PO ไม่แตะ)' : '')
           + (kit.skipped ? ' · ⚠️ ข้าม ' + kit.skipped + ' บรรทัดที่อ่านรหัสวัตถุดิบไม่ได้ — เทียบกับไฟล์ก่อนบันทึก' : '')
           + (odd.length ? ' · ⚠️ ชื่อไฟล์บอก ' + chk.entity + ' แต่มี ' + odd.length + ' บรรทัดเป็นของ '
               + [...new Set(odd.map(l => l.entity))].join(' · ') + ' (แต่ละบรรทัดลงนิติบุคคลตามเลข PO)' : '');
-        if (dup || plan.noPo.length || kit.skipped || odd.length) inFileTone.value = 'warn';
-        flash('กางจากไฟล์ ' + plan.lines.length + ' บรรทัด — ตรวจยอดแล้วกดบันทึกได้เลย');
+        if (doc.legacy || doc.others.length || plan.noPo.length || kit.skipped || odd.length) inFileTone.value = 'warn';
+        flash(doc.locked === plan.lines.length
+          ? 'ไฟล์นี้รับครบไปแล้วทุกบรรทัด — ไม่มีอะไรให้บันทึก'
+          : 'กางจากไฟล์ ' + plan.lines.length + ' บรรทัด — ตรวจยอดแล้วกดบันทึกได้เลย');
       } catch (err) {
         inFileMsg.value = err.message; inFileTone.value = 'bad';
         flash(err.message, true);
       } finally { inBusy.value = false; }
     }
 
-    const inReady = computed(() => inLines.value.filter(l => l.code && Number(l.qty) > 0));
+    // ยอดที่ปัดห้าตำแหน่งแล้วเป็นศูนย์ไม่นับ — makeEntry จะเก็บเป็น 0 (A2 · codex ใบ 2 รอบ 2 ข้อ 1)
+    const inReady = computed(() => inLines.value.filter(l => l.code && round5(Number(l.qty) || 0) > 0));
     /** PO ที่จะถูกบันทึกในรอบนี้ — ใบเดียวมีได้หลาย PO เมื่อกางจากไฟล์ */
     const inPos = computed(() => [...new Set(inReady.value.map(l => l.po || inH.po).filter(Boolean))]);
 
@@ -1427,8 +1438,11 @@ createApp({
     }
     // วันหมดอายุไม่บังคับแล้ว — เตือนไว้ให้มาเติมทีหลัง เหมือนรับเข้ารวม (เจ้าของเคาะ 24 ก.ย. 2026)
     const inNoExp = computed(() => inReady.value.filter(l => l.needExp && !l.expiry));
+    // กำลังบันทึก — กดซ้อนระหว่างรอเขียนลงเครื่อง ด่านจะยังไม่เห็นใบชุดแรก แล้วรับซ้ำ (ผู้ตรวจ codex ใบ 2 ข้อ 1)
+    const inSaving = ref(false);
 
     async function saveIn() {
+      if (inSaving.value) return;
       if (!inH.person) { flash('ยังไม่ได้ใส่ชื่อผู้รับ', true); return; }
       if (futureBlocked(inH.date)) return;
       // ⚠️ PO อยู่รายบรรทัดเมื่อกางจากไฟล์ · ทางคีย์เองใช้ของหัวจอเหมือนเดิม
@@ -1448,7 +1462,13 @@ createApp({
          'แต่ละบรรทัดจะถูกบันทึกเข้านิติบุคคลของตัวเอง ยอดไม่ปนกัน',
          'ผลคือบรรทัดพวกนั้นจะไม่โผล่ในหน้ายอดคงคลังของ ' + entity.value,
          '', 'บันทึกต่อไหม'].join('\n'))) return;
+      // ด่านรับเข้าตามไฟล์ (เจ้าของสั่ง 8 ธ.ค. 2026) — บรรทัดไม่มีป้ายเอกสาร (ทางคีย์เองที่ซ่อนอยู่) ไม่ผ่าน
+      // และห้ามเกินที่เอกสารนี้ยังเหลือ คิดจากสมุดล่าสุดตอนกด (อีกเครื่องอาจเพิ่งบันทึกไฟล์เดียวกัน)
+      // ⚠️ ตั้งธงก่อนด่าน ปลดใน finally หลังใบเข้า entries.value แล้ว — คำสั่งถัดไปจึงเห็นใบชุดนี้เสมอ
+      inSaving.value = true;
       try {
+        const gate = kitSaveCheck(inReady.value, entries.value, { entity: entity.value });
+        if (!gate.ok) { flash(gate.error, true); return; }
         const posted = inReady.value.map(l => makeEntry({
           // ⚠️ ใช้นิติบุคคลกับ PO ของบรรทัดนั้นก่อนเสมอ ค่อยตกมาที่หัวจอ
           // ไฟล์ใบเดียวมีหลาย PO และมีสองโรงงานปนกันได้ ถ้าเขียนเป็นตัวเดียวกันหมด
@@ -1458,7 +1478,8 @@ createApp({
           lot: receiveLot(l.lot, inH.date || todayLocal()) || '(ไม่ระบุ)', doc_kind: 'po', doc_ref: l.po || inH.po, part_no: l.pn || inH.pn,
           at: atFrom(inH.date),
           person: inH.person, device: device.value,
-          expiry_date: l.expiry || '', reqmt_qty: l.reqmt, issued_qty: l.issued
+          expiry_date: l.expiry || '', reqmt_qty: l.reqmt, issued_qty: l.issued,
+          note: fileNote(inFile.value, l.tag)      // ชื่อไฟล์ + ป้ายเอกสาร — ตามรอย + กันรับซ้ำ (ห้ามลบท่อนป้าย)
         }));
         await db.put('entries', posted);
         entries.value.push(...posted);
@@ -1476,13 +1497,15 @@ createApp({
           // บรรทัดที่ยังไม่ได้รับต้องคาไว้บนจอ ไม่ใช่ล้างทั้งใบแล้วให้ไปอัปโหลดไฟล์ใหม่
           const done = new Set(inReady.value.map(l => l.k));
           inLines.value = inLines.value.filter(l => !done.has(l.k));
-          if (!inLines.value.length) { inFile.value = ''; inFileMsg.value = ''; }
-          else inFileMsg.value = 'เหลือบรรทัดที่ยังไม่ได้รับ ' + inLines.value.length + ' บรรทัด';
+          // เหลือแต่บรรทัดที่ล็อก (รับจากไฟล์นี้ครบแล้ว) หรือยอดไฟล์ปัดเป็นศูนย์ = จบไฟล์ (kitLineOpen)
+          if (!inLines.value.some(kitLineOpen)) { inLines.value = []; inFile.value = ''; inFileMsg.value = ''; }
+          else inFileMsg.value = 'เหลือบรรทัดที่ยังไม่ได้รับ ' + inLines.value.filter(kitLineOpen).length + ' บรรทัด';
         } else {
           inLines.value = []; bomHint.value = ''; inH.po = ''; inH.pn = ''; inH.order = null;
           inShownPo = '';   // บันทึกแล้วจอว่าง ไม่มีบรรทัดของใบไหนเหลือ — ลืมใบเดิม ไม่งั้นบรรทัดที่คีย์ต่อจะถูกล้างตอนใส่ PO ใหม่
         }
       } catch (err) { flash(err.message, true); }
+      finally { inSaving.value = false; }
     }
 
     function addFromLine(l) {
@@ -2525,7 +2548,17 @@ createApp({
     }
 
     // บังคับทั้งใบแล้วต้องมีผลกับทุกบรรทัดทันที ไม่ใช่รอให้ไปแก้ช่อง PO ทีละบรรทัด
-    watch(() => wkH.entity, () => wkLines.value.forEach(wkPo));
+    // นิติบุคคลเปลี่ยน = ยอดที่เคยรับจากเอกสารนี้คิดใหม่ด้วย (ล็อกตามนิติบุคคล — A3)
+    // ข้อความสรุปบนจอ (ล็อก · นิติบุคคลอื่น · legacy) ต้องคิดใหม่ด้วย ไม่งั้นค้างของนิติบุคคลเดิม (codex ใบ 2 รอบ 2 ข้อ 4)
+    watch(() => wkH.entity, () => {
+      wkLines.value.forEach(wkPo);
+      const fresh = wkDocNote(kitApplyDoc(wkLines.value, entries.value, { entity: entity.value }));
+      const was = wkDocAt.head + wkDocAt.note;
+      if (wkDocAt.head && wkMsg.value.startsWith(was)) {
+        wkMsg.value = wkDocAt.head + fresh + wkMsg.value.slice(was.length);
+        wkDocAt.note = fresh;
+      }
+    });
     // ล็อต = วันที่รับเข้า — แก้วันที่หลังกางไฟล์ ล็อตที่ระบบเติมให้ต้องตามไปด้วย (เหมือนหน้ารับเข้าปกติ)
     watch(() => wkH.date, (now, before) => relot(wkLines.value, before, now));
 
@@ -2547,9 +2580,18 @@ createApp({
      */
     const wkBusy = ref(false);
     const wkMsg = ref('');
+    // ท่อนสรุปเอกสารใน wkMsg — แยกไว้ให้ watch นิติบุคคลเปลี่ยนเฉพาะท่อนนี้ได้ · head = ข้อความก่อนหน้าท่อนนี้
+    const wkDocAt = { head: '', note: '' };
+    const wkDocNote = doc =>
+      (doc.locked ? ' · ' + doc.locked + ' บรรทัดรับจากเอกสารนี้ไปแล้ว ไม่บันทึกซ้ำ' : '')
+      + (doc.others.length ? ' · ⚠️ เอกสารนี้เคยรับเข้าใน ' + doc.others.join(' · ') + ' ไปแล้ว — นับรวมกันไม่ให้รับซ้ำ' : '')
+      + (doc.legacy ? ' · ⚠️ ' + doc.legacy + ' บรรทัด PO กับรหัสเดิมเคยรับก่อนโปรแกรมเริ่มจดชื่อไฟล์'
+          + ' — ตั้งเป็น "ยังไม่มา" ถ้าของรอบนี้มาจริง กดที่บรรทัดนั้นทีละบรรทัด' : '')
+      + (doc.zero ? ' · ' + doc.zero + ' บรรทัดไฟล์บอกยอดน้อยกว่า 0.00001 — ไม่มีอะไรให้รับ' : '');
     const wkTone = ref('ok');
     const wkOver = ref([]);
     const wkMixed = ref([]);           // รหัสที่บล็อกมีแถว Return ปน — มี Total แต่ตั้งใจไม่เทียบ (chemPlan)
+    const wkFile = ref('');           // ชื่อไฟล์ที่กางอยู่ — ลงหมายเหตุใบรับเข้า (fileNote)
 
     async function onWkFile(e) {
       const file = e.target.files[0];
@@ -2568,17 +2610,22 @@ createApp({
         if (!chk.ok) throw new Error(chk.error);
         // วันที่ในชื่อไฟล์ใช้แทนเมื่อเอกสารไม่มีวันที่ (ไฟล์ Chem ช่องวันที่ว่างมาตลอด)
         // ⚠️ ใช้กับวันที่ของเอกสารเท่านั้น — เลขล็อตกับวันที่ของรายการยังเป็น wkH.date (วันที่รับเข้า)
-        const parsed = parseKitChem({ sheets }, { fallbackDate: chk.date || wkH.date,
+        // ⚠️ ไม่ตกไปใช้ wkH.date — วันที่ของแถวเป็นวันที่ในป้ายเอกสาร (กันนำไฟล์เดิมเข้าซ้ำ · 8 ธ.ค. 2026)
+        //    kitFileCheck ผ่าน = ชื่อไฟล์มีวันที่เสมอ
+        const parsed = parseKitChem({ sheets }, { fallbackDate: chk.date,
                                                   packing: chk.kind === 'packing' });
         if (!parsed.rows.length) throw new Error('ไม่เจอบรรทัด Kit List ในไฟล์นี้ — ใช่ไฟล์กลุ่มจ่ายรวมไหม');
 
-        const plan = chemPlan(parsed, { date: wkH.date });
+        const plan = chemPlan(parsed, { date: wkH.date, kind: chk.kind, fileDate: chk.date });
         wkLines.value = plan.receive.map(r => {
           const l = Object.assign(wkBlank(null), r);
           wkFill(l); wkPo(l);
           if (!l.known && r.desc) l.desc = r.desc;   // ยังไม่มีในทะเบียน ใช้ชื่อจากเอกสารไปก่อน
           return l;
         });
+        // รับจากเอกสารนี้ไปแล้ว = ล็อก ตัดออกจากที่จะบันทึก (กฎอยู่ใน po-kit.js · weekly.js readyLines)
+        const doc = kitApplyDoc(wkLines.value, entries.value, { entity: entity.value });
+        wkFile.value = file.name;
         wkTotals.value = { ...plan.totals };
         wkMixed.value = plan.mixed;
         wkOver.value = plan.fromOver;
@@ -2604,8 +2651,10 @@ createApp({
         }
         // ⚠️ ไม่เติมเลขที่เอกสารให้จากช่อง Location ในไฟล์ — ทุกไฟล์เป็นเลขเดียวกันหมด
         // เป็นรหัสที่เก็บฝั่ง Delta ไม่ใช่เลขของรอบนั้น (เจ้าของทัก 22 ก.ย. 2026)
-        wkMsg.value = file.name + ' · ' + (chk.kind === 'packing' ? 'Packing' : 'Chem')
-          + ' · รับเข้า ' + plan.receive.length + ' บรรทัด'
+        wkDocAt.head = file.name + ' · ' + (chk.kind === 'packing' ? 'Packing' : 'Chem')
+          + ' · รับเข้า ' + plan.receive.length + ' บรรทัด';
+        wkDocAt.note = wkDocNote(doc);
+        wkMsg.value = wkDocAt.head + wkDocAt.note
           + (parsed.packing.length ? ' · ยอดรับจริงเติมจาก Req Qty ตามไฟล์ (ไฟล์ Packing ไม่มียอด 541)' : '')
           + (plan.fromOver.length ? ' · ตัดจากยอด over ' + plan.fromOver.length
                                     + ' บรรทัด (ไม่ได้รับเข้าในใบนี้ · เก็บไว้ในเครื่อง '
@@ -2657,20 +2706,35 @@ createApp({
     // ใบที่กางจากไฟล์มีร้อยกว่าบรรทัด ไม่มีใครเห็นว่าหายไปกี่บรรทัดถ้าไม่บอก
     const wkSkip = computed(() => {
       const ready = new Set(wkCheck.value.ready);
-      return wkLines.value.filter(l => !ready.has(l));
+      // ยอดไฟล์ปัดเป็นศูนย์ = ไม่มีอะไรให้รับ ไม่ใช่ไฟล์บอกไม่ครบ (kitLineOpen · codex ใบ 2 รอบ 3)
+      return wkLines.value.filter(l => !ready.has(l) && kitLineOpen(l) && !l.legacy);   // legacy = ตั้งใจให้ "ยังไม่มา" ไม่ใช่ไฟล์บอกไม่ครบ
     });
+    // บรรทัดที่รับจากเอกสารนี้ไปแล้ว — ไม่บันทึกซ้ำ ไม่มีกล่องให้กดผ่าน (เจ้าของสั่ง 8 ธ.ค. 2026)
+    const wkDone = computed(() => wkLines.value.filter(l => l.locked));
 
     function wkUseIssued() {
       for (const l of wkLines.value) {
+        if (!kitLineOpen(l) || l.legacy) continue;   // รับครบแล้ว / ยอดไฟล์ปัดเป็นศูนย์ / เคยรับก่อนมีป้าย (กดทีละบรรทัดเท่านั้น) — ห้ามเติมทั้งชุด
         if (l.qty === null || l.qty === '') l.qty = l.s41;
       }
     }
 
+    const wkSaving = ref(false);      // กันกดบันทึกซ้อน — ดู inSaving
     async function saveWeekly() {
+      if (wkSaving.value) return;
       const c = wkCheck.value;
       if (!wkH.person) { flash('ยังไม่ได้ใส่ชื่อผู้รับ', true); return; }
       if (futureBlocked(wkH.date)) return;
-      if (!c.ready.length) { flash('ไม่มีบรรทัดที่ไฟล์บอกครบทั้งรหัส · PO · ยอด — นำเข้าไฟล์ของรอบนี้ก่อน', true); return; }
+      if (!c.ready.length) {
+        flash(wkDone.value.length && !wkSkip.value.length
+          ? 'ไฟล์นี้รับครบไปแล้วทุกบรรทัด — ไม่มีอะไรให้บันทึก'
+          : 'ไม่มีบรรทัดที่ไฟล์บอกครบทั้งรหัส · PO · ยอด — นำเข้าไฟล์ของรอบนี้ก่อน', true);
+        return;
+      }
+      // ด่านรับเข้าตามไฟล์ — คิดจากสมุดล่าสุดตอนกด ไม่มีกล่องให้กดผ่าน (po-kit.js kitSaveCheck)
+      // ตรวจรอบแรกก่อนกล่องยืนยัน (ไม่ให้คนกดผ่านกล่องแล้วค่อยโดนบล็อก) · ตรวจซ้ำหลังตั้งธงข้างล่าง
+      const gate = kitSaveCheck(c.ready, entries.value, { entity: entity.value });
+      if (!gate.ok) { flash(gate.error, true); return; }
       if (wkSkip.value.length && !confirm(
         [`มี ${wkSkip.value.length} บรรทัดที่ไฟล์บอกไม่ครบ (รหัส · PO · ยอด) จะไม่ถูกบันทึก`,   // แก้มือไม่ได้แล้ว (7 ธ.ค. 2026)
          'บันทึกแล้วตารางจะถูกล้าง บรรทัดพวกนี้หายไปด้วย',
@@ -2691,12 +2755,18 @@ createApp({
       // ไฟล์ของ Delta ไม่มีช่องวันหมดอายุมาให้เลย ถ้ายังห้ามอยู่ ทั้งใบจะบันทึกไม่ได้สักบรรทัด
       // แล้วพนักงานจะกลับไปจดใส่กระดาษ ซึ่งแย่กว่าของที่ต้องตามมาเติมทีหลัง (A4)
       // 24 ก.ย. 2026 เลิกถามยืนยันด้วย เหลือกล่องเตือนบนจอ — ให้เหมือนหน้ารับเข้าปกติ (เจ้าของเคาะ)
+      // ⚠️ เหลือเฉพาะใบที่รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ (ไม่มีป้ายเอกสาร) — แยกไม่ออกว่าไฟล์เดิมหรือรอบใหม่
+      //    คงกล่องนี้ไว้ชั่วคราวโดยตั้งใจ (weekly.js seenBefore) · รับจากเอกสารเดียวกันถูกตัดออกไปแล้ว
       if (wkSeen.value.length && !confirm(
-        [`มี ${wkSeen.value.length} บรรทัดที่ PO กับรหัสเดิมเคยคีย์รับเข้าไปแล้ว`,
+        [`มี ${wkSeen.value.length} บรรทัดที่ PO กับรหัสเดิมเคยรับเข้าไปแล้วก่อนโปรแกรมเริ่มจดชื่อไฟล์`,
          'ถ้านี่คือการนำไฟล์เดิมเข้าซ้ำ ยอดจะเข้าคลังสองรอบ',
          '', 'บันทึกต่อไหม'].join('\n'))) return;
 
+      // ⚠️ กล่องยืนยันข้างบนหยุดทั้งหน้าไว้ (ไม่มีอะไรวิ่งแทรก) · ตั้งธงก่อนด่านรอบสอง ปลดใน finally หลังใบเข้า entries.value
+      wkSaving.value = true;
       try {
+        const gate2 = kitSaveCheck(c.ready, entries.value, { entity: entity.value });
+        if (!gate2.ok) { flash(gate2.error, true); return; }
         const posted = c.ready.map(l => makeEntry({
           // ⚠️ ใช้นิติบุคคลของบรรทัดนั้น ไม่ใช่ตัวที่เลือกอยู่บนหน้าจอ
           // เอกสารใบเดียวมีของสองโรงงานปนกันได้ ถ้าเขียนเป็นตัวเดียวกันหมด
@@ -2710,14 +2780,16 @@ createApp({
           expiry_date: l.expiry || '',
           reqmt_qty: l.req === null || l.req === '' ? null : Number(l.req),
           issued_qty: l.s41 === null || l.s41 === '' ? null : Number(l.s41),
-          note: ['รับรวมรายรอบ', l.remark].filter(Boolean).join(' · ')
+          // ชื่อไฟล์ + ป้ายเอกสาร ต่อท้าย — ตามรอย + กันรับซ้ำ (ห้ามลบท่อนป้าย)
+          note: ['รับรวมรายรอบ', l.remark, fileNote(wkFile.value, l.tag)].filter(Boolean).join(' · ')
         }));
         await db.put('entries', posted);
         entries.value.push(...posted);
         db.announce('entries');
         flash(`บันทึกรับเข้ารวม ${posted.length} รายการ · วันที่ ${wkH.date}`);
-        wkLines.value = []; wkTotals.value = {}; wkMixed.value = []; wkOver.value = []; wkMsg.value = '';
+        wkLines.value = []; wkTotals.value = {}; wkMixed.value = []; wkOver.value = []; wkMsg.value = ''; wkFile.value = '';
       } catch (err) { flash(err.message, true); }
+      finally { wkSaving.value = false; }
     }
 
     // ── นำเข้า PO / Kit List ───────────────────────────────────────
@@ -4856,7 +4928,7 @@ createApp({
              switchEntity, startEnt, saveEnt, addMissingEnt,
              entMoves, entMoveOpen, entMove, entMoveFroms, entMovePv, entClosed, MOVE_LABEL, doMove,
              wkH, wkLines, wkTotals, wkMixed, wkAdd, wkFill, wkPo, wkUseIssued,
-             onWkFile, wkBusy, wkMsg, wkTone, wkOver, wkNoExp, wkSeen, wkSkip,
+             onWkFile, wkBusy, wkMsg, wkTone, wkOver, wkNoExp, wkSeen, wkSkip, wkDone, wkSaving, inSaving,
              wkBomOf, wkPctOf, wkCheck, saveWeekly,
              pos, kits, shorts, imp, impBusy, impDrag, impChem, KIND_LABEL, onDropImp, onPickImp,
              applyImp, openShorts, poToday, poQ, poRows, poDraw, kitCountByPo,
