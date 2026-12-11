@@ -2771,7 +2771,8 @@ textarea{font:inherit}
                     <td class="mono r hint">{{ stopEvidence(x.s).recv == null ? '—' : mrpNum(stopEvidence(x.s).recv) }}</td>
                     <td class="mono r fol-key">{{ mrpNum(stopEvidence(x.s).short) }} <span class="hint">{{ x.s.unit }}</span></td>
                     <td class="fol-act"><span class="fol-got mono hint">{{ localDate(x.s.void_at) }}<div v-if="x.s.void_by">{{ x.s.void_by }}</div></span>
-                      <button class="btn" :disabled="starting.has('fsrestart|' + x.s.id)" @click="fsRestart(x.s)">กลับมาติดตาม</button></td>
+                      <!-- ปิดด้วยการลดยอดตอนขาดจริง 0 = ไม่มีอะไรให้กลับมาตาม · ขาดใหม่ขึ้นที่ "ต้องตั้งเรื่อง" เอง (restartShort ก็ปฏิเสธ) -->
+                      <button v-if="dropToOf(x.s) !== 0" class="btn" :disabled="starting.has('fsrestart|' + x.s.id)" @click="fsRestart(x.s)">กลับมาติดตาม</button></td>
                   </tr>
                 </template>
               </template>

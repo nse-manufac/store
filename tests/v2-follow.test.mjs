@@ -3833,6 +3833,110 @@ console.log('\n=== DROPSPLIT. ช่องยอดที่เกินจร�
      && !htmlS.includes('ขาด {{ mrpNum(-foRealOf(r.s)) }}'));
 }
 
+console.log('\n=== SHORTDROP-A. เพดาน "ไม่ขึ้นอีก" / กลับมาติดตาม อ่านยอดที่ลดของ short (ยอดขาดลดลงจาก X เหลือ N) ===');
+{
+  const { DROP_WHY, DROP_WHY_SHORT, dropToOf, stopRemainOf, shortPending, shortSettledBy } = await import('../v2/master/follow.js');
+  // เลขสมมติทั้งหมด (F3)
+  const E = 'E1', PO = 'TM0000X001', C = '9990000001';
+  const t = n => `2026-12-09T0${n}:00:00.000Z`;
+  const story = (id, more = {}) => ({ id, kind: 'short', type: 'ขาด', entity: E, po: PO, code: C, part_no: 'PN-X', unit: 'PC', qty: 500, done_qty: 0,
+                                      done: false, source: 'delta', eta: '', bom_qty: 1000, order_qty: 10, recv_qty: 500, note: '', receive_entry_id: '',
+                                      created_at: t(1), created_by: 'TP', voided: false, void_at: '', void_by: '', void_reason: '', ...more });
+  const drop = (row, x, n, at) => ({ ...cancelShort(row, { by: 'มาลัย', why: `${DROP_WHY_SHORT} ${x} เหลือ ${n} · รับเข้าตามไฟล์ Kit List แล้ว` }),
+                                     ...(at ? { void_at: at, updated_at: at } : {}) });
+  const pend = (short, follows) => shortPending([{ po: PO, code: C, short }], follows).length;
+
+  // 19 · 33 — เขียนด้วย cancelShort แล้วอ่านกลับ (ไปกลับ) · over เดิมไม่เปลี่ยน
+  const d420 = drop(story('S1'), 500, 420, t(2));
+  ok('19/33 ไปกลับ: เหตุผล "ยอดขาดลดลงจาก 500 เหลือ 420" → dropToOf = 420 · stopRemainOf = 420 (ไม่ใช่ยอดค้าง 500)',
+     stopMarkOf(d420) === 'cancel' && stopWhy(d420).startsWith('ยอดขาดลดลงจาก 500 เหลือ 420') && dropToOf(d420) === 420
+     && stopRemainOf(d420) === 420 && remainOf(d420) === 500, stopWhy(d420));
+  ok('19/33 คำนำหน้า short ต่างจาก over · over ยังอ่านได้เหมือนเดิม · ยกเลิกธรรมดา / ไม่ติดตาม = null ใช้ยอดค้าง',
+     DROP_WHY_SHORT === 'ยอดขาดลดลงจาก' && DROP_WHY === 'ยอดเกินลดลงจาก'
+     && dropToOf({ ...story('O1', { kind: 'over' }), voided: true, void_reason: `${CANCEL_MARK} — ${DROP_WHY} 120 เหลือ 70` }) === 70
+     && dropToOf(cancelShort(story('S9'), { by: 'TP', why: 'ของเสียหายแล้ว' })) === null
+     && dropToOf({ ...story('S8'), voided: true, void_reason: `${SKIP_MARK} — ${DROP_WHY_SHORT} 500 เหลือ 0` }) === null
+     && stopRemainOf(cancelShort(story('S9'), { by: 'TP', why: 'ของเสียหายแล้ว' })) === 500);
+
+  // 20 · 22 — ลดเหลือ 0 แล้วขาดขึ้นมาใหม่ ต้องกลับมาขึ้น (บั๊กเพดาน X ของเจ้าของ)
+  const d0 = drop(story('S2'), 500, 0, t(2));
+  ok('20 ลดเหลือ 0 แล้วขาดใหม่ 30 → ขึ้นที่ "ต้องตั้งเรื่อง" (shortPending) ทันที ไม่ติดเพดาน 500',
+     pend(30, [d0]) === 1 && pend(0.0004, [d0]) === 0, JSON.stringify(shortPending([{ po: PO, code: C, short: 30 }], [d0])));
+  ok('20 เทียบ: ยกเลิกเรื่องธรรมดายังใช้ยอดค้าง 500 เป็นเพดานเหมือนเดิม',
+     pend(30, [cancelShort(story('S3'), { by: 'TP', why: 'ของเสียหายแล้ว' })]) === 0);
+  const by0 = shortSettledBy([d0]);
+  ok('22 ลดเหลือ 0 · ขาดตอนนี้ 0 → จบเพราะยกเลิกเรื่อง (how cancel · id เรื่องเดิม) · ขาด 30 → ไม่จบ',
+     JSON.stringify(by0(PO, C, 0)) === JSON.stringify({ how: 'cancel', id: 'S2' }) && by0(PO, C, 30) === null);
+
+  // 21 — ลดเหลือ N > 0 + เรื่องใหม่ (ตั้งหลังเวลายกเลิก) → เพดานเรื่องเดิมหมดอายุ · ยกเลิกเรื่องใหม่ = เพดานของเรื่องใหม่
+  const fresh = story('S4', { qty: 420, created_at: '2026-12-09T02:00:00.001Z', note: 'ตั้งใหม่ตามยอดจริง' });
+  ok('21 เรื่องใหม่เปิดอยู่ → stopGate ของเรื่องเดิมไม่กัน (shortSettledBy = null ทุกยอด) · การ์ดไม่ขึ้นซ้ำเพราะมีเรื่องเปิด',
+     shortSettledBy([d420, fresh])(PO, C, 420) === null && shortSettledBy([d420, fresh])(PO, C, 10) === null && pend(420, [d420, fresh]) === 0);
+  const freshOff = { ...cancelShort(fresh, { by: 'TP', why: 'ไม่ตามแล้วของพอ' }), void_at: t(5), updated_at: t(5) };
+  ok('21 ยกเลิกเรื่องใหม่ภายหลัง → เพดาน = ยอดค้างของเรื่องใหม่ 420 (ขาด 400 ไม่ขึ้น · 430 ขึ้น)',
+     pend(400, [d420, freshOff]) === 0 && pend(430, [d420, freshOff]) === 1);
+  ok('21 เทียบ: ลดเหลือ 420 ไม่มีเรื่องใหม่ (บันทึกเรื่องใหม่ไม่สำเร็จ) → เพดาน 420 ไม่ใช่ 500',
+     pend(430, [d420]) === 1 && pend(420, [d420]) === 0);
+
+  // 23 — กลับมาติดตาม
+  let e0 = '';
+  try { restartShort(d0, { by: 'TP', follows: [d0] }); } catch (e) { e0 = e.message; }
+  ok('23 กลับมาติดตามเรื่องที่ลดยอด = ได้ยอด N (420) ไม่ใช่ยอดค้างเดิม 500',
+     restartShort(d420, { by: 'TP', follows: [d420] }).qty === 420);
+  ok('23 มาแล้วบางส่วน: ตั้ง 500 มาแล้ว 100 ลดจาก 400 เหลือ 320 → กลับมาติดตามได้ 320',
+     restartShort(drop(story('S5', { done_qty: 100, receive_entry_id: 'R-X' }), 400, 320, t(2)), { by: 'TP' }).qty === 320);
+  ok('23 ลดเหลือ 0 → กลับมาติดตามไม่ได้ · บอกทางด้วยปุ่มที่มีบนจอ "ต้องตั้งเรื่อง"', /ต้องตั้งเรื่อง/.test(e0) && /ขาดจริงเหลือ 0/.test(e0), e0);
+  ok('23 ยกเลิกเรื่องธรรมดายังได้ยอดค้างเหมือนเดิม',
+     restartShort(cancelShort(story('S6', { done_qty: 100 }), { by: 'TP', why: 'ของเสียหายแล้ว' }), { by: 'TP' }).qty === 400);
+
+  // 24 · 25 — จอต่อสาย
+  const appA = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
+  const htmlA = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
+  const fsR = appA.slice(appA.indexOf('async function fsRestart('), appA.indexOf('const rec = restartShort(', appA.indexOf('async function fsRestart(')));
+  ok('24 กล่องยืนยันกลับมาติดตาม short บอกยอดเดียวกับที่ตั้งจริง (stopRemainOf) + "ยอดที่ขาดจริงตอนลดยอด"',
+     fsR.includes('ยอด ${stopRemainOf(row)}') && !fsR.includes('ยอด ${remainOf(row)}') && fsR.includes("'ยอดที่ขาดจริงตอนลดยอด'"));
+  ok('25 ปุ่ม "กลับมาติดตาม" ของ short ซ่อนเมื่อลดเหลือ 0',
+     /<button v-if="dropToOf\(x\.s\) !== 0" class="btn" :disabled="starting\.has\('fsrestart\|' \+ x\.s\.id\)" @click="fsRestart\(x\.s\)">กลับมาติดตาม<\/button>/.test(htmlA));
+
+  // ผลตรวจ codex ข้อ 1 — คำนำหน้าต้องตรงชนิดเรื่อง (คนพิมพ์มือ "ยอดขาดลดลงจาก…" บน over ไม่ใช่การลดยอด)
+  const ostory = (id, more = {}) => story(id, { kind: 'over', type: '', ...more });
+  ok('codex1 "ยอดขาดลดลงจาก" บนเรื่อง over = ยกเลิกธรรมดา (null · เพดาน = ยอดค้าง) · "ยอดเกินลดลงจาก" บน short = null เหมือนกัน',
+     dropToOf(cancelOver(ostory('O2'), { by: 'TP', why: `${DROP_WHY_SHORT} 500 เหลือ 0 พิมพ์เอง` })) === null
+     && stopRemainOf(cancelOver(ostory('O2'), { by: 'TP', why: `${DROP_WHY_SHORT} 500 เหลือ 0 พิมพ์เอง` })) === 500
+     && dropToOf(cancelShort(story('S10'), { by: 'TP', why: `${DROP_WHY} 500 เหลือ 0 พิมพ์เอง` })) === null
+     && stopRemainOf(cancelShort(story('S10'), { by: 'TP', why: `${DROP_WHY} 500 เหลือ 0 พิมพ์เอง` })) === 500
+     && dropToOf(cancelOver(ostory('O3'), { by: 'TP', why: `${DROP_WHY} 500 เหลือ 70 พิมพ์เอง` })) === 70);
+  ok('codex1 คำนำหน้าผิดชนิดไม่ถือเป็นการลดยอด: ลดเหลือ 0 ผิดชนิด → ขาด 30 ไม่ขึ้น (เพดาน 500 ของยกเลิกธรรมดา) · กลับมาติดตามได้ยอดค้าง',
+     pend(30, [cancelShort(story('S11'), { by: 'TP', why: `${DROP_WHY} 500 เหลือ 0 พิมพ์เอง` })]) === 0
+     && restartShort(cancelShort(story('S12'), { by: 'TP', why: `${DROP_WHY} 500 เหลือ 0 พิมพ์เอง` }), { by: 'TP' }).qty === 500);
+
+  // ผลตรวจ codex ข้อ 4 — เลขมีจุลภาค (คนพิมพ์มือ) ต้องไม่อ่านได้ 1 · ตัวเขียนของระบบไม่ใส่จุลภาค
+  const big = story('S13', { qty: 1500 });
+  ok('codex4 "ยอดขาดลดลงจาก 1,500 เหลือ 1,200" → 1200 ไม่ใช่ 1 · เลขไม่มีจุลภาค / ทศนิยมอ่านเหมือนเดิม',
+     dropToOf(drop(big, '1,500', '1,200')) === 1200 && stopRemainOf(drop(big, '1,500', '1,200')) === 1200
+     && dropToOf(drop(big, 1500, 1200)) === 1200 && dropToOf(drop(big, 1500, 12.5)) === 12.5
+     && dropToOf(cancelOver(ostory('O4', { qty: 1500 }), { by: 'TP', why: `${DROP_WHY} 1,500 เหลือ 1,200 พิมพ์เอง` })) === 1200);
+  {
+    const { overDropFix } = await import('../v2/master/follow.js');
+    const oc = { po: PO, code: C, pn: 'PN-X', order: 10, recv: 2200, sentBack: 0, bom_qty: 1000, over: 1200, why: '' };
+    const og = ostory('O5', { qty: 1500, source: 'auto', recv_qty: 2500, return_entry_id: '' });
+    const fx = overDropFix(og, oc, [], { by: 'มาลัย', date: '2026-12-09', follows: [og] });
+    ok('codex4 ตัวเขียนเหตุผลลดยอด (overDropFix) ไม่ใส่จุลภาค: ยอด 1200 → "เหลือ 1200" · อ่านกลับได้ 1200',
+       stopWhy(fx.old).startsWith('ยอดเกินลดลงจาก 1500 เหลือ 1200') && !/\d,\d/.test(stopWhy(fx.old)) && dropToOf(fx.old) === 1200,
+       stopWhy(fx.old));
+  }
+
+  // ผลตรวจ codex ข้อ 5 — ตาราง "ยกเลิกแล้ว" ขึ้นยอดขาดเดียวกับกล่องยืนยันกลับมาติดตาม (stopRemainOf)
+  const part = drop(story('S14', { done_qty: 100, receive_entry_id: 'R-X' }), 400, 320, t(2));
+  ok('codex5 ตั้ง 500 มาแล้ว 100 ลดจาก 400 เหลือ 320 → หลักฐาน ขาด 320 = ยอดกลับมาติดตาม · รับเข้า = BOM − ขาด = 680 (บวกลบลง)',
+     JSON.stringify(stopEvidence(part)) === JSON.stringify({ bom: 1000, recv: 680, short: 320 })
+     && stopEvidence(part).short === restartShort(part, { by: 'TP' }).qty, JSON.stringify(stopEvidence(part)));
+  ok('codex5 ยกเลิกธรรมดา / ไม่ติดตาม (แม้เหตุผลหน้าตาเหมือนลดยอด) ยังใช้ยอดค้างเหมือนเดิม (มาแล้ว 100 → ขาด 400 · รับเข้า 600) · ลดเหลือ 0 → ขาด 0 รับเข้า 1000',
+     JSON.stringify(stopEvidence(cancelShort(story('S15', { done_qty: 100 }), { by: 'TP', why: 'ของเสียหายแล้ว' }))) === JSON.stringify({ bom: 1000, recv: 600, short: 400 })
+     && JSON.stringify(stopEvidence({ ...story('S16', { done_qty: 100 }), voided: true, void_reason: `${SKIP_MARK} — ${DROP_WHY_SHORT} 400 เหลือ 0` })) === JSON.stringify({ bom: 1000, recv: 600, short: 400 })
+     && JSON.stringify(stopEvidence(d0)) === JSON.stringify({ bom: 1000, recv: 1000, short: 0 }));
+}
+
 console.log('\n=== H3. เพดาน BOM ของปุ่ม "มาแล้ว" (เจ้าของเคาะ 9 ธ.ค. 2026 "ทุกอย่างต้องเป็นไปตามไฟล์") ===');
 {
   /* เลขทั้งหมดสมมติ — PO-T1 สั่ง 10 ชิ้น · สูตร PN-T1: A1 ชิ้นละ 1 (ต้องใช้ 10) · B1 ชิ้นละ 0.5 (5) · D1 ชิ้นละ 0.06 (0.6)
