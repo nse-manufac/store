@@ -632,11 +632,15 @@ const fillOf = l => (l.docLeft !== undefined && l.docLeft !== null) ? l.docLeft 
 const canFill = l => !!l && !l.locked && Number(fillOf(l)) > 0;
 // ชิป PO · "มาครบทุก PO" — ข้ามบรรทัด legacy ด้วย กดครั้งเดียวต้องไม่รับซ้ำทั้งชุด (เจ้าของสั่ง 9 ธ.ค. 2026)
 const fromFile = l => canFill(l) && !l.legacy;
+// บรรทัด legacy ที่พนักงานกดรับทีละบรรทัดไว้แล้ว — ชิปต้องนับ และ "ยังไม่มา" ต้องล้างด้วย
+// ไม่งั้นชิปขึ้น 0 ทั้งที่ยังมีบรรทัดติดยอด และล้างทั้งใบแล้วยอดนั้นค้างอยู่ (ผู้ตรวจ #247 ข้อ 1 · เจ้าของสั่งแก้ 12 ธ.ค. 2026)
+// ล้างอยู่ฝั่งปลอดภัย (ยอดลด) · ฝั่งเติมยังข้าม legacy เหมือนเดิม
+const legacyFilled = l => canFill(l) && !!l.legacy && Number(l.qty) > 0;
 
 export function kitPoSummary(lines = [], { headerPo = '' } = {}) {
   const byPo = new Map();
   for (const l of lines || []) {
-    if (!fromFile(l)) continue;
+    if (!fromFile(l) && !legacyFilled(l)) continue;
     const po = String(l.po || headerPo || '').trim();
     if (!po) continue;
     const g = byPo.get(po) || { po, lines: 0, filled: 0 };
@@ -662,7 +666,8 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
   const want = String(po || '').trim();
   let n = 0;
   for (const l of lines || []) {
-    if (!fromFile(l) || String(l.po || headerPo || '').trim() !== want) continue;
+    if (String(l.po || headerPo || '').trim() !== want) continue;
+    if (!(fromFile(l) || (!arrived && legacyFilled(l)))) continue;
     const next = arrived ? fillOf(l) : null;
     if (l.qty !== next) { l.qty = next; n++; }
   }

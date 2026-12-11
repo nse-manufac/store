@@ -1182,11 +1182,21 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
   // ชิป PO / "มาครบทุก PO" ต้องข้ามบรรทัด legacy — กดทีละบรรทัดเท่านั้น (เจ้าของสั่ง 9 ธ.ค. 2026 · codex ใบ 2 ข้อ 4)
   const g2 = open(old, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }, { po: 'PO-T1', code: 'C-002', issue: 4 }] });
   const [lg, ok2] = g2.lines;
-  ok('legacy: ชิปไม่นับ · "มาครบทุก PO" (setPoArrived ทั้งใบ) ไม่เติม · "ยังไม่มา" ไม่ล้างที่กดไว้ · กดรายบรรทัดได้',
+  ok('legacy: ชิปไม่นับตอนยังไม่กด · "มาครบทุก PO" (setPoArrived ทั้งใบ) ไม่เติม · กดรายบรรทัดได้',
      lg.legacy && !ok2.legacy && kitPoSummary(g2.lines).length === 1 && kitPoSummary(g2.lines)[0].lines === 1
      && (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4)
-     && toggleLineArrived(lg) === true && lg.qty === 10
-     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === 10 && ok2.qty === null), JSON.stringify(g2.lines.map(l => l.qty)));
+     && toggleLineArrived(lg) === true && lg.qty === 10, JSON.stringify(g2.lines.map(l => l.qty)));
+  // ผู้ตรวจ #247 ข้อ 1 (เจ้าของสั่งแก้ 12 ธ.ค. 2026): legacy ที่กดไว้แล้ว ชิปต้องนับ และ "ยังไม่มา" ต้องล้างด้วย
+  ok('legacy ที่กดไว้: ชิปนับเป็นบรรทัดที่มียอด (2/2 = all) · "ยังไม่มา" ล้างทั้งสองบรรทัด',
+     kitPoSummary(g2.lines)[0].lines === 2 && kitPoSummary(g2.lines)[0].state === 'all'
+     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null)
+     && kitPoSummary(g2.lines)[0].lines === 1 && kitPoSummary(g2.lines)[0].state === 'none', JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('legacy กดไว้บรรทัดเดียว (บรรทัดอื่นว่าง) → ชิปขึ้นบางส่วน ไม่ใช่ 0 · กดชิปแล้วล้าง (nextArrived = false)',
+     (toggleLineArrived(lg), lg.qty === 10 && ok2.qty === null)
+     && kitPoSummary(g2.lines)[0].state === 'some' && nextArrived(kitPoSummary(g2.lines)[0]) === false
+     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null), JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ล้างแล้วกด "มาแล้ว" อีกรอบ → ยังไม่เติม legacy (ฝั่งเติมข้ามเหมือนเดิม)',
+     (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4));
   const g3 = open([...old, R({ qty: 4 })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
   ok('เคยรับจากเอกสารนี้แล้วบางส่วน = ไม่ใช่ legacy แม้มีใบไม่มีป้ายด้วย', !g3.lines[0].legacy && g3.lines[0].qty === 6);
 
@@ -1352,7 +1362,7 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
     && src.indexOf('entries.value.push(...posted)') < src.indexOf('finally { ' + flag + '.value = false; }')
     && !/await/.test(src.slice(0, src.indexOf(flag + '.value = true')));
   ok('saveIn: กดซ้อนไม่ได้ — ตั้ง inSaving ก่อนด่าน kitSaveCheck · ไม่มี await ก่อนตั้งธง · ปลดใน finally หลัง entries.value.push',
-     flagOk(si, 'inSaving', 'kitSaveCheck('));
+     flagOk(si, 'inSaving', 'const gate = kitSaveCheck('));   // gate0 ก่อนกล่องยืนยัน (ผู้ตรวจ #247 ข้อ 6) อยู่ก่อนธงได้ ตัวที่กันกดซ้อนคือ gate หลังธง
   ok('saveWeekly: กดซ้อนไม่ได้ — ตั้ง wkSaving แล้วตรวจด่านซ้ำ (gate2) ก่อน makeEntry · ปลดใน finally',
      flagOk(sw2, 'wkSaving', 'const gate2 = kitSaveCheck('));
   ok('ปุ่มบันทึกปิดระหว่างบันทึก ทั้งสองหน้า',
@@ -1367,3 +1377,17 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
+
+// ผู้ตรวจ #247 ข้อ 6 · 7 (เจ้าของสั่งแก้ 12 ธ.ค. 2026) — ลำดับด่านของ saveIn และปุ่ม "ล้าง" ของรับเข้ารวม
+{
+  const a = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const h = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const i = a.indexOf('async function saveIn');
+  const body = i > 0 ? a.slice(i, a.indexOf('finally { inSaving.value = false; }', i)) : '';
+  const g0 = body.indexOf('kitSaveCheck('), cf = body.indexOf('confirm(');
+  ok('saveIn: ตรวจด่านรับเข้าตามไฟล์ก่อนกล่องยืนยันข้ามนิติบุคคล · และตรวจซ้ำหลังตั้งธง',
+     g0 > 0 && cf > 0 && g0 < cf && body.indexOf('kitSaveCheck(', body.indexOf('inSaving.value = true')) > cf);
+  ok('ปุ่ม "ล้าง" ของรับเข้ารวมใช้ wkClear ตัวเดียวกับหลังบันทึก และ wkClear ล้างชื่อไฟล์',
+     /@click="wkClear">ล้าง</.test(h) && /function wkClear\(\) \{[^}]*wkFile\.value = ''/.test(a)
+     && /wkClear\(\);\s*\} catch/.test(a));
+}

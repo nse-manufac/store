@@ -151,22 +151,24 @@ export function chemPlan(parsed, { date = '', kind = '', fileDate = '' } = {}) {
  *   - รับจากเอกสารเดียวกันแล้ว = ล็อกและตัดออกตั้งแต่กางไฟล์ (kitApplyDoc · readyLines) ไม่มีกล่องให้กดผ่าน
  *   - รับจากเอกสารอื่น = ของรอบใหม่ตามปกติ ไม่ต้องถาม
  *   - ไม่มีป้าย = รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ แยกไม่ออกว่าเป็นไฟล์เดิมหรือรอบใหม่ และหน้านี้ไม่มีปุ่มสลับรายบรรทัด
- *     จึงคงกล่องยืนยันเดิมไว้**ชั่วคราว** — หายไปเองเมื่อไม่มีใครเปิดไฟล์ที่รับก่อนมีป้ายอีก
+ *     จึงคงกล่องยืนยันเดิมไว้
+ *     ⚠️ ไม่หายไปเอง — ปุ่ม "มาแล้ว" ของเรื่อง short กับคู่ทดแทนจาก over ยังสร้างใบรับเข้าแบบไม่มีป้ายอยู่ (doc_ref = เลข PO)
+ *        PO + รหัสที่เคยผ่านสองทางนั้นจะขึ้นกล่องนี้ทุกครั้งที่กางไฟล์ จนกว่าจะรับจากเอกสารนั้นสำเร็จหนึ่งครั้ง (ผู้ตรวจ #247 ข้อ 2)
  * บรรทัดที่ไม่มีป้าย (ทางเก่า) ยังนับทุกใบรับเข้าเหมือนเดิม
  */
 export function seenBefore(lines, entries = []) {
   const key = (e, p, c) => String(e || '') + '|' + String(p || '') + '|' + String(c || '');
   // เดินสมุดรอบเดียว (computed นี้วิ่งใหม่ทุกครั้งที่แถวบนจอเปลี่ยน — ห้ามวนสมุดซ้อนในทุกบรรทัด)
-  const seen = new Set(), bare = new Set(), tagged = new Set();
+  // tagged เก็บหมายเหตุของใบที่มีป้ายแยกตามคู่ — เทียบป้ายเฉพาะใบของคู่นั้น ไม่วนสมุดทั้งเล่มต่อบรรทัด (ผู้ตรวจ #247 ข้อ 3)
+  const seen = new Set(), bare = new Set(), tagged = new Map();
   for (const e of entries) {
     if (e.voided || e.kind !== 'receive') continue;
     const k = key(e.entity, e.doc_ref, e.material_code);
     seen.add(k);
     if (!isDocTagged(e.note)) bare.add(k);
-    else tagged.add(k);
+    else { if (!tagged.has(k)) tagged.set(k, []); tagged.get(k).push(e.note); }
   }
-  const sameDoc = l => tagged.has(key(l.entity, l.po, l.code)) && entries.some(e => !e.voided && e.kind === 'receive'
-    && key(e.entity, e.doc_ref, e.material_code) === key(l.entity, l.po, l.code) && hasDocTag(e.note, l.tag));
+  const sameDoc = l => (tagged.get(key(l.entity, l.po, l.code)) || []).some(n => hasDocTag(n, l.tag));
   return lines.filter(l => l.tag
     ? bare.has(key(l.entity, l.po, l.code)) && !sameDoc(l)
     : seen.has(key(l.entity, l.po, l.code)));

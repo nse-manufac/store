@@ -1455,6 +1455,10 @@ createApp({
                             : ' — ไฟล์ไม่บอกเลข PO ของบรรทัดนั้น กด ✕ เอาออกก่อนบันทึก'), true);   // ปุ่มคีย์เองซ่อนแล้ว (7 ธ.ค. 2026)
         return;
       }
+      // ด่านรับเข้าตามไฟล์รอบแรกก่อนกล่องยืนยัน — ไม่ให้คนกดยืนยันแล้วค่อยโดนบล็อก
+      // แบบเดียวกับ saveWeekly · ตรวจซ้ำหลังตั้งธงข้างล่าง (ผู้ตรวจ #247 ข้อ 6 · เจ้าของสั่งแก้ 12 ธ.ค. 2026)
+      const gate0 = kitSaveCheck(inReady.value, entries.value, { entity: entity.value });
+      if (!gate0.ok) { flash(gate0.error, true); return; }
       // นิติบุคคลรายบรรทัด — ไฟล์ใบเดียวมีของสองโรงงานปนกันได้ (A3 เหมือนหน้ารับเข้ารวมรายรอบ)
       const others = [...new Set(inReady.value.map(l => l.entity).filter(e => e && e !== entity.value))];
       if (others.length && !confirm(
@@ -2592,6 +2596,10 @@ createApp({
     const wkOver = ref([]);
     const wkMixed = ref([]);           // รหัสที่บล็อกมีแถว Return ปน — มี Total แต่ตั้งใจไม่เทียบ (chemPlan)
     const wkFile = ref('');           // ชื่อไฟล์ที่กางอยู่ — ลงหมายเหตุใบรับเข้า (fileNote)
+    // ล้างตาราง — ปุ่ม "ล้าง" กับหลังบันทึกใช้ตัวเดียวกัน ไม่ให้ค้างชื่อไฟล์/แถว Return ของไฟล์ก่อน (ผู้ตรวจ #247 ข้อ 7)
+    function wkClear() {
+      wkLines.value = []; wkTotals.value = {}; wkMixed.value = []; wkOver.value = []; wkMsg.value = ''; wkFile.value = '';
+    }
 
     async function onWkFile(e) {
       const file = e.target.files[0];
@@ -2787,7 +2795,7 @@ createApp({
         entries.value.push(...posted);
         db.announce('entries');
         flash(`บันทึกรับเข้ารวม ${posted.length} รายการ · วันที่ ${wkH.date}`);
-        wkLines.value = []; wkTotals.value = {}; wkMixed.value = []; wkOver.value = []; wkMsg.value = ''; wkFile.value = '';
+        wkClear();
       } catch (err) { flash(err.message, true); }
       finally { wkSaving.value = false; }
     }
@@ -4927,7 +4935,7 @@ createApp({
              entities, entEdit, entCodes, entInfo, entMissing, entCounts,
              switchEntity, startEnt, saveEnt, addMissingEnt,
              entMoves, entMoveOpen, entMove, entMoveFroms, entMovePv, entClosed, MOVE_LABEL, doMove,
-             wkH, wkLines, wkTotals, wkMixed, wkAdd, wkFill, wkPo, wkUseIssued,
+             wkH, wkLines, wkTotals, wkMixed, wkAdd, wkFill, wkPo, wkUseIssued, wkClear,
              onWkFile, wkBusy, wkMsg, wkTone, wkOver, wkNoExp, wkSeen, wkSkip, wkDone, wkSaving, inSaving,
              wkBomOf, wkPctOf, wkCheck, saveWeekly,
              pos, kits, shorts, imp, impBusy, impDrag, impChem, KIND_LABEL, onDropImp, onPickImp,
