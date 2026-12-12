@@ -159,16 +159,20 @@ export function chemPlan(parsed, { date = '', kind = '', fileDate = '' } = {}) {
 export function seenBefore(lines, entries = []) {
   const key = (e, p, c) => String(e || '') + '|' + String(p || '') + '|' + String(c || '');
   // เดินสมุดรอบเดียว (computed นี้วิ่งใหม่ทุกครั้งที่แถวบนจอเปลี่ยน — ห้ามวนสมุดซ้อนในทุกบรรทัด)
-  // tagged เก็บหมายเหตุของใบที่มีป้ายแยกตามคู่ — เทียบป้ายเฉพาะใบของคู่นั้น ไม่วนสมุดทั้งเล่มต่อบรรทัด (ผู้ตรวจ #247 ข้อ 3)
-  const seen = new Set(), bare = new Set(), tagged = new Map();
+  // notes เก็บหมายเหตุของ**ทุกใบ**แยกตามคู่ — เทียบป้ายเฉพาะใบของคู่นั้น ไม่วนสมุดทั้งเล่มต่อบรรทัด (ผู้ตรวจ #247 ข้อ 3)
+  // ⚠️ เก็บทุกใบ ไม่ใช่เฉพาะใบที่มีป้าย — ผลต้องเหมือนตัวเดิมที่ไล่ทุกใบของคู่นั้น (codex ตรวจการแก้ #247)
+  const seen = new Set(), bare = new Set(), tagged = new Set(), notes = new Map();
   for (const e of entries) {
     if (e.voided || e.kind !== 'receive') continue;
     const k = key(e.entity, e.doc_ref, e.material_code);
     seen.add(k);
     if (!isDocTagged(e.note)) bare.add(k);
-    else { if (!tagged.has(k)) tagged.set(k, []); tagged.get(k).push(e.note); }
+    else tagged.add(k);
+    if (!notes.has(k)) notes.set(k, []);
+    notes.get(k).push(e.note);
   }
-  const sameDoc = l => (tagged.get(key(l.entity, l.po, l.code)) || []).some(n => hasDocTag(n, l.tag));
+  const sameDoc = l => { const k = key(l.entity, l.po, l.code);
+    return tagged.has(k) && notes.get(k).some(n => hasDocTag(n, l.tag)); };
   return lines.filter(l => l.tag
     ? bare.has(key(l.entity, l.po, l.code)) && !sameDoc(l)
     : seen.has(key(l.entity, l.po, l.code)));

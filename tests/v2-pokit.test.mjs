@@ -1375,8 +1375,6 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
      save(book6, s1.lines).ok && !save(book6, s2.lines).ok && book6.length === 1);
 }
 
-console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
-process.exit(fail === 0 ? 0 : 1);
 
 // ผู้ตรวจ #247 ข้อ 6 · 7 (เจ้าของสั่งแก้ 12 ธ.ค. 2026) — ลำดับด่านของ saveIn และปุ่ม "ล้าง" ของรับเข้ารวม
 {
@@ -1388,6 +1386,17 @@ process.exit(fail === 0 ? 0 : 1);
   ok('saveIn: ตรวจด่านรับเข้าตามไฟล์ก่อนกล่องยืนยันข้ามนิติบุคคล · และตรวจซ้ำหลังตั้งธง',
      g0 > 0 && cf > 0 && g0 < cf && body.indexOf('kitSaveCheck(', body.indexOf('inSaving.value = true')) > cf);
   ok('ปุ่ม "ล้าง" ของรับเข้ารวมใช้ wkClear ตัวเดียวกับหลังบันทึก และ wkClear ล้างชื่อไฟล์',
-     /@click="wkClear">ล้าง</.test(h) && /function wkClear\(\) \{[^}]*wkFile\.value = ''/.test(a)
+     /@click="wkClear">ล้าง</.test(h) && /function wkClear\(\) \{\s*\n[^\n]*wkFile\.value = ''/.test(a)
      && /wkClear\(\);\s*\} catch/.test(a));
 }
+
+// codex ตรวจการแก้ #247 — ช่องว่างในรายการต้องข้ามได้เหมือนก่อนแก้ข้อ 1
+{
+  let threw = false;
+  try { kitPoSummary([null, undefined]); setPoArrived([null, undefined], 'PO-T1', false); setPoArrived([null], 'PO-T1', true); }
+  catch { threw = true; }
+  ok('kitPoSummary / setPoArrived: รายการมี null ปน → ข้าม ไม่ error', !threw);
+}
+
+console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
+process.exit(fail === 0 ? 0 : 1);

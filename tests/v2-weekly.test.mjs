@@ -292,5 +292,38 @@ console.log('\n=== DUP. รับเข้ารวม: ไฟล์เดิม
      lkl[0].locked && !lkl[0].legacy && lks.locked === 1 && lks.legacy === 0, JSON.stringify(lks));
 }
 
+
+// codex ตรวจการแก้ #247 ข้อ 3 — seenBefore ตัวใหม่ (ไม่วนสมุดซ้อน) ต้องให้ผลเหมือนตัวเดิมทุกกรณี
+// รวมป้ายนอกรูปแบบที่บังเอิญตรงกับหมายเหตุของใบไม่มีป้าย · ข้อมูลสมมติทั้งหมด
+{
+  const { isDocTagged, hasDocTag } = await import('../v2/master/po-kit.js');
+  const oldSeen = (lines, entries = []) => {
+    const key = (e, p, c) => String(e || '') + '|' + String(p || '') + '|' + String(c || '');
+    const seen = new Set(), bare = new Set(), tagged = new Set();
+    for (const e of entries) {
+      if (e.voided || e.kind !== 'receive') continue;
+      const k = key(e.entity, e.doc_ref, e.material_code);
+      seen.add(k);
+      if (!isDocTagged(e.note)) bare.add(k); else tagged.add(k);
+    }
+    const sameDoc = l => tagged.has(key(l.entity, l.po, l.code)) && entries.some(e => !e.voided && e.kind === 'receive'
+      && key(e.entity, e.doc_ref, e.material_code) === key(l.entity, l.po, l.code) && hasDocTag(e.note, l.tag));
+    return lines.filter(l => l.tag ? bare.has(key(l.entity, l.po, l.code)) && !sameDoc(l) : seen.has(key(l.entity, l.po, l.code)));
+  };
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const TAGS = ['เอกสาร Mat 2026-01-02', 'เอกสาร Chem 2026-01-03', 'ป้ายนอกรูปแบบ', ''];
+  const NOTES = ['', 'ไฟล์ A.xlsx · เอกสาร Mat 2026-01-02', 'ไฟล์ B.xlsx · เอกสาร Chem 2026-01-03', 'ป้ายนอกรูปแบบ', 'x · ป้ายนอกรูปแบบ', 'อื่น ๆ'];
+  let diff = 0;
+  for (let i = 0; i < 3000; i++) {
+    const book = Array.from({ length: Math.floor(Math.random() * 8) }, () => ({
+      entity: pick(['E-H', 'E-U']), doc_ref: pick(['PO-T1', 'PO-T2']), material_code: pick(['C-001', 'C-002']),
+      kind: pick(['receive', 'receive', 'issue']), voided: Math.random() < 0.1, note: pick(NOTES) }));
+    const lines = Array.from({ length: 4 }, () => ({
+      entity: pick(['E-H', 'E-U']), po: pick(['PO-T1', 'PO-T2']), code: pick(['C-001', 'C-002']), tag: pick(TAGS) }));
+    if (JSON.stringify(seenBefore(lines, book)) !== JSON.stringify(oldSeen(lines, book))) diff++;
+  }
+  ok('seenBefore: สุ่ม 3,000 ชุด ผลเหมือนตัวเดิมทุกชุด (รวมป้ายนอกรูปแบบ)', diff === 0, 'ต่าง ' + diff);
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);

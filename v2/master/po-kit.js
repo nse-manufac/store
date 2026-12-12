@@ -666,8 +666,9 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
   const want = String(po || '').trim();
   let n = 0;
   for (const l of lines || []) {
-    if (String(l.po || headerPo || '').trim() !== want) continue;
+    // เช็คว่าเติม/ล้างได้ก่อนแตะ l.po — ช่องว่าง (null) ในรายการต้องข้ามได้เหมือนเดิม (codex ตรวจการแก้ #247)
     if (!(fromFile(l) || (!arrived && legacyFilled(l)))) continue;
+    if (String(l.po || headerPo || '').trim() !== want) continue;
     const next = arrived ? fillOf(l) : null;
     if (l.qty !== next) { l.qty = next; n++; }
   }
