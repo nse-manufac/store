@@ -231,10 +231,12 @@ console.log('\n=== DUP. รับเข้ารวม: ไฟล์เดิม
   // legacy ต้องกดทีละบรรทัด — ไม่มีทางรับทั้งชุดในทีเดียว (เจ้าของสั่ง 9 ธ.ค. 2026 · codex ใบ 2 ข้อ 4)
   ok('legacy (รับก่อนมีป้าย) ตั้งเป็นยังไม่มา ไม่อยู่ในชุดที่บันทึก', lines[3].legacy && lines[3].qty === null
      && seenBefore(chk.ready, book).length === 0);
-  ok('กดที่บรรทัด legacy แล้วเข้าชุดบันทึก และยังขึ้นในกล่องเตือน · เอกสารอื่นไม่เตือน · sameDoc ไม่อยู่',
-     toggleLineArrived(lines[3]) === true && lines[3].qty === 4
-     && (() => { const r = checkWeekly(lines, { entity: 'E-H' }).ready, sn = seenBefore(r, book);
-                 return r.includes(lines[3]) && sn.length === 1 && sn[0].po === 'PO-T4'; })());
+  // เจ้าของเปลี่ยนกฎ 12 ธ.ค. 2026: legacy บล็อก รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short
+  ok('บรรทัด legacy กดไม่ได้ · ยัดยอดเองแล้วด่านบันทึกไม่ผ่าน · กล่องเตือนเดิมยังจับได้ (ชั้นสำรอง) · เอกสารอื่นไม่เตือน',
+     toggleLineArrived(lines[3]) === false && lines[3].qty === null
+     && (() => { lines[3].qty = 4; const r = checkWeekly(lines, { entity: 'E-H' }).ready, sn = seenBefore(r, book);
+                 const g = kitSaveCheck(r, book, { entity: 'E-H' }); lines[3].qty = null;
+                 return r.includes(lines[3]) && !g.ok && /short รอส่ง/.test(g.error) && sn.length === 1 && sn[0].po === 'PO-T4'; })());
   ok('seenBefore: บรรทัดมีป้าย ที่มีทั้งใบไม่มีป้ายและใบป้ายเดียวกัน = ไม่เตือน (รับจากเอกสารนี้แล้ว)',
      seenBefore([{ ...lines[0], locked: false }], [...book, R({ note: '' })]).length === 0
      && seenBefore([{ ...lines[0] }], [R({ note: '' })]).length === 1);

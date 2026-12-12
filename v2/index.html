@@ -1351,15 +1351,15 @@ textarea{font:inherit}
             <button class="btn" @click="inAllPo(false)">ยังไม่มาสักใบ</button>
           </div>
           <p class="hint" style="margin:6px 0 8px">
-            กดที่เลข PO เพื่อสลับ — <b>ยังไม่มา</b> = ล้างยอดทุกบรรทัดของใบนั้น รวมบรรทัด "เคยรับแล้ว" ที่กดไว้ ไม่ถูกบันทึก ·
-            <b>มาแล้ว</b> = เติมยอดตามไฟล์ทั้งใบ ยกเว้นบรรทัดที่รับจากไฟล์นี้ไปแล้ว และบรรทัด "เคยรับแล้ว" (กดทีละบรรทัด) ·
-            บรรทัดที่ไฟล์ไม่บอกยอด ปุ่มไม่แตะ และรับเข้าไม่ได้
+            กดที่เลข PO เพื่อสลับ — <b>ยังไม่มา</b> = ล้างยอดทุกบรรทัดของใบนั้น ไม่ถูกบันทึก ·
+            <b>มาแล้ว</b> = เติมยอดตามไฟล์ทั้งใบ ยกเว้นบรรทัดที่รับจากไฟล์นี้ไปแล้ว ·
+            บรรทัด "เคยรับแล้ว" และบรรทัดที่ไฟล์ไม่บอกยอด ปุ่มไม่แตะ และรับเข้าไม่ได้
           </p>
           <div class="row" style="gap:6px;flex-wrap:wrap">
             <button v-for="g in inPoSum" :key="g.po" class="btn mono"
                     :class="g.state === 'all' ? 'primary' : ''"
                     :style="g.state === 'some' ? 'border-color:var(--warn)' : g.state === 'none' ? 'opacity:.55' : ''"
-                    :title="g.fill ? 'ยังไม่มา — กดเพื่อเติมยอดตามไฟล์' : 'กดเพื่อล้างยอดทั้งใบ (ยังไม่มา)'"
+                    :title="g.state === 'none' ? 'ยังไม่มา — กดเพื่อเติมยอดตามไฟล์' : 'กดเพื่อล้างยอดทั้งใบ (ยังไม่มา)'"
                     @click="inTogglePo(g)">
               {{ g.po }} <span class="hint" :style="g.state === 'all' ? 'color:inherit' : ''">{{ g.filled }}/{{ g.lines }}</span></button>
           </div>
@@ -1407,12 +1407,14 @@ textarea{font:inherit}
                   <!-- ล็อก = รับจากไฟล์นี้ครบแล้ว ไม่มีปุ่ม (เจ้าของสั่ง 8 ธ.ค. 2026 · po-kit.js kitApplyDoc) -->
                   <td><span v-if="l.locked" class="tag ok" :title="'รับจากไฟล์นี้ไปแล้ว ' + l.docDone
                         + ((l.docOthers || []).length ? ' ใน ' + l.docOthers.join(', ') : '')">รับครบตามไฟล์นี้แล้ว</span>
+                      <!-- เคยรับ PO + รหัสนี้โดยไม่มีชื่อไฟล์ = รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short (เจ้าของสั่ง 12 ธ.ค. 2026) -->
+                      <div v-else-if="l.legacy"><span class="tag warn"
+                        title="PO กับรหัสนี้เคยรับเข้าโดยไม่มีชื่อไฟล์ (รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ หรือรับทางเรื่อง short)">เคยรับแล้ว</span>
+                        <div class="hint">รับจากไฟล์ไม่ได้ — ถ้าของยังขาด ไปที่ short รอส่ง</div></div>
                       <button v-else-if="Number(l.issued) > 0" class="btn mono" style="padding:2px 8px;min-width:78px"
                               :class="Number(l.qty) > 0 ? 'primary' : ''" @click="toggleLineArrived(l)">
                         {{ Number(l.qty) > 0 ? l.qty : 'ยังไม่มา' }}</button>
-                      <span v-else class="hint">ไฟล์ไม่บอกยอด</span>
-                      <div v-if="l.legacy && !(Number(l.qty) > 0)"><span class="tag warn"
-                        title="PO กับรหัสนี้เคยรับเข้าก่อนโปรแกรมเริ่มจดชื่อไฟล์ — ดูว่าของรอบนี้มาจริงก่อนกด">เคยรับแล้ว</span></div></td>
+                      <span v-else class="hint">ไฟล์ไม่บอกยอด</span></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:98px" :placeholder="inH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
                   <td><input v-if="l.needExp" v-model="l.expiry" type="date" style="width:122px">
@@ -2314,10 +2316,10 @@ textarea{font:inherit}
                   <td class="mono" :style="Math.abs(wkPctOf(l)) > 20 ? 'color:var(--bad)' : ''">
                     {{ wkPctOf(l) === null ? '' : wkPctOf(l) + '%' }}</td>
                   <td class="mono"><span v-if="l.locked" class="tag ok">รับครบตามไฟล์นี้แล้ว</span>
-                    <!-- เคยรับก่อนมีป้าย = กดทีละบรรทัด ไม่มีทางรับทั้งชุดในทีเดียว (เจ้าของสั่ง 9 ธ.ค. 2026) -->
-                    <button v-else-if="l.legacy" class="btn mono" style="padding:2px 8px" :class="Number(l.qty) > 0 ? 'primary' : ''"
-                            title="PO กับรหัสนี้เคยรับเข้าก่อนโปรแกรมเริ่มจดชื่อไฟล์ — ดูว่าของรอบนี้มาจริงก่อนกด"
-                            @click="toggleLineArrived(l)">{{ Number(l.qty) > 0 ? l.qty : 'เคยรับแล้ว · ยังไม่มา' }}</button>
+                    <!-- เคยรับ PO + รหัสนี้โดยไม่มีชื่อไฟล์ = รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short (เจ้าของสั่ง 12 ธ.ค. 2026) -->
+                    <div v-else-if="l.legacy"><span class="tag warn"
+                      title="PO กับรหัสนี้เคยรับเข้าโดยไม่มีชื่อไฟล์ (รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ หรือรับทางเรื่อง short)">เคยรับแล้ว</span>
+                      <div class="hint">รับจากไฟล์ไม่ได้ — ถ้าของยังขาด ไปที่ short รอส่ง</div></div>
                     <b v-else>{{ l.qty }}</b></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:90px" :placeholder="wkH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>

@@ -628,32 +628,26 @@ export function kitReceiveByPo(groups = [], entries = [], { current = '', known 
 // ยอดที่ปุ่มเติมให้ — บรรทัดที่ผ่าน kitApplyDoc แล้วใช้ "ที่เหลือรับได้จากเอกสารนี้" (docLeft) ไม่ใช่ยอดเต็มไฟล์
 // บรรทัดที่ล็อก (รับจากเอกสารนี้ครบแล้ว) ไม่นับ ไม่สลับ ไม่เติม (เจ้าของสั่ง 8 ธ.ค. 2026)
 const fillOf = l => (l.docLeft !== undefined && l.docLeft !== null) ? l.docLeft : l.issued;
-// ปุ่มรายบรรทัดกดได้ไหม — บรรทัด legacy (เคยรับก่อนมีป้าย) กดได้ทีละบรรทัดเท่านั้น
-const canFill = l => !!l && !l.locked && Number(fillOf(l)) > 0;
-// ชิป PO · "มาครบทุก PO" — ข้ามบรรทัด legacy ด้วย กดครั้งเดียวต้องไม่รับซ้ำทั้งชุด (เจ้าของสั่ง 9 ธ.ค. 2026)
-const fromFile = l => canFill(l) && !l.legacy;
-// บรรทัด legacy ที่พนักงานกดรับทีละบรรทัดไว้แล้ว — ชิปต้องนับ และ "ยังไม่มา" ต้องล้างด้วย
-// ไม่งั้นชิปขึ้น 0 ทั้งที่ยังมีบรรทัดติดยอด และล้างทั้งใบแล้วยอดนั้นค้างอยู่ (ผู้ตรวจ #247 ข้อ 1 · เจ้าของสั่งแก้ 12 ธ.ค. 2026)
-// ล้างอยู่ฝั่งปลอดภัย (ยอดลด) · ฝั่งเติมยังข้าม legacy เหมือนเดิม
-const legacyFilled = l => canFill(l) && !!l.legacy && Number(l.qty) > 0;
+// ปุ่มรายบรรทัดกดได้ไหม — บรรทัด legacy (เคยรับ PO + รหัสนี้โดยไม่มีป้าย) กดไม่ได้เลย
+// เจ้าของเปลี่ยนกฎ 12 ธ.ค. 2026: บล็อก ไม่ให้รับเข้าทางไฟล์ ไปเคลียร์ที่เรื่อง short แทน
+// (เดิม 9 ธ.ค. ให้กดทีละบรรทัด — แต่ซ้ำกับเรื่อง short ที่ตั้งไปแล้วได้) · ด่านจริงอยู่ที่ kitSaveCheck
+const canFill = l => !!l && !l.locked && !l.legacy && Number(fillOf(l)) > 0;
+// ชิป PO · "มาครบทุก PO" — นับและสลับเฉพาะบรรทัดที่ปุ่มรายบรรทัดกดได้
+const fromFile = canFill;
 
 export function kitPoSummary(lines = [], { headerPo = '' } = {}) {
   const byPo = new Map();
   for (const l of lines || []) {
-    if (!fromFile(l) && !legacyFilled(l)) continue;
+    if (!fromFile(l)) continue;
     const po = String(l.po || headerPo || '').trim();
     if (!po) continue;
-    const g = byPo.get(po) || { po, lines: 0, filled: 0, fileLines: 0, fileFilled: 0 };
+    const g = byPo.get(po) || { po, lines: 0, filled: 0 };
     g.lines++;
     if (Number(l.qty) > 0) g.filled++;
-    if (fromFile(l)) { g.fileLines++; if (Number(l.qty) > 0) g.fileFilled++; }
     byPo.set(po, g);
   }
-  // state = สีบนชิป นับรวม legacy ที่กดไว้ · fill = กดชิปแล้วจะเติมไหม ตัดสินจากบรรทัดที่มาจากไฟล์อย่างเดียว
-  // ไม่งั้น legacy ที่กดไว้บรรทัดเดียวทำให้ชิปกลับทิศ กดเพื่อเติมกลายเป็นล้างทิ้ง (ผู้ตรวจ #247 รอบ 3 ข้อ 1 · เจ้าของสั่งแก้ 12 ธ.ค. 2026)
-  return [...byPo.values()].sort((a, b) => a.po.localeCompare(b.po)).map(({ fileLines, fileFilled, ...g }) => ({
-    ...g, state: g.filled === 0 ? 'none' : g.filled === g.lines ? 'all' : 'some',
-    fill: fileLines > 0 && fileFilled === 0
+  return [...byPo.values()].sort((a, b) => a.po.localeCompare(b.po)).map(g => ({
+    ...g, state: g.filled === 0 ? 'none' : g.filled === g.lines ? 'all' : 'some'
   }));
 }
 
@@ -671,7 +665,7 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
   let n = 0;
   for (const l of lines || []) {
     // เช็คว่าเติม/ล้างได้ก่อนแตะ l.po — ช่องว่าง (null) ในรายการต้องข้ามได้เหมือนเดิม (codex ตรวจการแก้ #247)
-    if (!(fromFile(l) || (!arrived && legacyFilled(l)))) continue;
+    if (!fromFile(l)) continue;
     if (String(l.po || headerPo || '').trim() !== want) continue;
     const next = arrived ? fillOf(l) : null;
     if (l.qty !== next) { l.qty = next; n++; }
@@ -680,11 +674,10 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
 }
 
 /**
- * กดชิปของใบนี้แล้วจะเป็น "มาแล้ว" ไหม — บรรทัดจากไฟล์ว่างทั้งใบ → เติม · มียอดอยู่ (ครบหรือบางส่วน) → ล้าง
+ * กดชิปของใบนี้แล้วจะเป็น "มาแล้ว" ไหม — ว่างทั้งใบ → เติม · มียอดอยู่ (ครบหรือบางส่วน) → ล้าง
  * บางส่วนเลือกล้าง เพราะพลาดแล้วไม่มีอะไรถูกบันทึกเกิน แค่ต้องกดเติมกลับ
- * บรรทัด legacy ที่กดไว้ไม่มีผลกับทิศ (ดู fill ใน kitPoSummary) · g ที่ไม่มี fill ใช้ state แทน
  */
-export const nextArrived = g => !!g && (g.fill !== undefined ? !!g.fill : g.state === 'none');
+export const nextArrived = g => !!g && g.state === 'none';
 
 /**
  * สลับรายบรรทัด — มาแล้ว = ยอดตามไฟล์ · ยังไม่มา = ว่าง (ไม่ถูกบันทึก · คาไว้ให้กดรับทีหลัง)
@@ -807,8 +800,7 @@ export function kitLineState(entries, { entity, po, code, tag, fileQty } = {}) {
  * ตั้งสถานะบรรทัดที่กางจากไฟล์ตามสมุด — แก้บรรทัดในที่ (หน้าจอผูกกับอ็อบเจกต์ตัวนั้นอยู่)
  *   tag        ป้ายของทั้งไฟล์ (Mat) · ไม่ส่ง = ใช้ l.tag ของแต่ละบรรทัด (Chem รายแถว)
  *   entity     ตัวสำรองเมื่อบรรทัดไม่มีนิติบุคคล (saveIn / saveWeekly ก็ตกมาที่ตัวนี้)
- * บรรทัด legacy ตั้งเป็น "ยังไม่มา" เสมอ ให้คนกดทีละบรรทัด (แบบอย่าง kitPrefill 22 พ.ย.) — ทั้งสองหน้า
- *   ชิป PO / "มาครบทุก PO" ไม่แตะบรรทัดพวกนี้ (fromFile) · เดิมหน้ารับเข้ารวมเติมไว้แล้วถามยืนยันทีเดียวทั้งชุด
+ * บรรทัด legacy ตั้งเป็นค่าว่างและกดไม่ได้ — รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short (เจ้าของสั่ง 12 ธ.ค. 2026) · ทั้งสองหน้า
  * ยอดไฟล์เก็บไว้ที่ l.fileQty ครั้งแรก (Mat = issued) — เรียกซ้ำได้ ไม่เพี้ยน
  * คืน { locked, partial, legacy, zero, others } = จำนวนบรรทัดแต่ละแบบ + นิติบุคคลอื่นที่รับเอกสารนี้ไปแล้ว ให้หน้าจอบอก
  *   zero = ไฟล์บอกยอดที่ปัดห้าตำแหน่งแล้วเป็นศูนย์ (l.zeroQty) — ไม่มีอะไรให้รับ ไม่ใช่ค้างรับ (kitLineOpen)
@@ -867,14 +859,24 @@ export function kitSaveCheck(lines = [], entries = [], { entity = '' } = {}) {
     g.qty = round5(g.qty + cap5(l.qty));
     groups.set(k, g);
   }
+  const legacy = [];
   for (const { ent, l, qty } of groups.values()) {
-    const { done, where } = scanDocLine(entries, { entity: ent, po: l.po, code: l.code, tag: l.tag });
+    const { done, own, untagged, where } = scanDocLine(entries, { entity: ent, po: l.po, code: l.code, tag: l.tag });
     const left = round5(Math.max(0, cap5(l.fileQty) - done));
     if (qty > left) over.push({ po: l.po, code: l.code, done, left, file: cap5(l.fileQty), where });
+    // เคยรับ PO + รหัสนี้โดยไม่มีป้าย และยังไม่เคยรับจากเอกสารนี้ = legacy · บล็อก (เจ้าของสั่ง 12 ธ.ค. 2026)
+    // คิดจากสมุดล่าสุด ไม่เชื่อ l.legacy บนจอ — อีกเครื่องอาจเพิ่งกด "มาแล้ว" ของเรื่อง short ไป
+    else if (own === 0 && untagged) legacy.push({ po: l.po, code: l.code });
   }
   if (noTag.length) {
     return { ok: false, error: 'มี ' + noTag.length + ' บรรทัดที่ไม่ได้กางจากไฟล์ Kit List — รับเข้าได้เฉพาะยอดตามไฟล์'
       + ' · กด ✕ เอาบรรทัดนั้นออก หรือกด "ล้าง" แล้วเลือกไฟล์ที่มากับของ' };
+  }
+  if (legacy.length) {
+    const show = legacy.slice(0, 3).map(x => 'PO ' + x.po + ' รหัส ' + x.code).join(' · ');
+    return { ok: false, error: legacy.length + ' บรรทัดเคยรับ PO กับรหัสนี้ไปแล้วโดยไม่มีชื่อไฟล์ — รับจากไฟล์ไม่ได้ · ' + show
+      + (legacy.length > 3 ? ' และอีก ' + (legacy.length - 3) + ' บรรทัด' : '')
+      + ' · ถ้าของยังขาด ไปเคลียร์ที่หน้า "short รอส่ง" · กด "ล้าง" แล้วเลือกไฟล์นี้ใหม่ บรรทัดนั้นจะกดไม่ได้' };
   }
   if (over.length) {
     const show = over.slice(0, 3).map(x => 'PO ' + x.po + ' รหัส ' + x.code + ' (ไฟล์บอก ' + x.file

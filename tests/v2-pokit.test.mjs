@@ -1177,37 +1177,29 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
   const g = open(old, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
   ok('มีรับเข้า PO+รหัสนี้ที่ไม่มีป้าย → ตั้งเป็น "ยังไม่มา" + ป้ายเตือน · ไม่ล็อก',
      g.lines[0].qty === null && g.lines[0].legacy && !g.lines[0].locked && g.st.legacy === 1);
-  ok('ของเก่าไม่มีป้าย — กดสลับเป็นรับได้ และบันทึกผ่าน',
-     toggleLineArrived(g.lines[0]) === true && g.lines[0].qty === 10 && kitSaveCheck(g.lines, old, { entity: 'E-H' }).ok);
-  // ชิป PO / "มาครบทุก PO" ต้องข้ามบรรทัด legacy — กดทีละบรรทัดเท่านั้น (เจ้าของสั่ง 9 ธ.ค. 2026 · codex ใบ 2 ข้อ 4)
+  // เจ้าของเปลี่ยนกฎ 12 ธ.ค. 2026: บรรทัด legacy บล็อก รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short (เดิม 9 ธ.ค. ให้กดทีละบรรทัด)
+  ok('ของเก่าไม่มีป้าย — กดสลับไม่ได้ (toggleLineArrived คืน false · ยอดยังว่าง)',
+     toggleLineArrived(g.lines[0]) === false && g.lines[0].qty === null);
+  ok('ของเก่าไม่มีป้าย — ยัดยอดเองแล้วกดบันทึก ด่านไม่ผ่าน และบอกทางไปเรื่อง short',
+     (() => { g.lines[0].qty = 10; const r = kitSaveCheck(g.lines, old, { entity: 'E-H' }); g.lines[0].qty = null;
+       return !r.ok && /ไม่มีชื่อไฟล์/.test(r.error) && /short รอส่ง/.test(r.error); })());
+  ok('ด่านคิดจากสมุดล่าสุด ไม่เชื่อธงบนจอ: บรรทัดที่กางตอนยังไม่มีใบไม่มีป้าย แต่อีกเครื่องเพิ่งกด "มาแล้ว" ของเรื่อง short → ไม่ผ่าน',
+     (() => { const fresh = open([], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+       return fresh.lines[0].qty === 10 && !fresh.lines[0].legacy && kitSaveCheck(fresh.lines, [R({ qty: 3, note: 'ของ short มาแล้ว' })], { entity: 'E-H' }).ok === false; })());
+  // ชิป PO / "มาครบทุก PO" ไม่นับ ไม่เติม ไม่ล้างบรรทัด legacy
   const g2 = open(old, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }, { po: 'PO-T1', code: 'C-002', issue: 4 }] });
   const [lg, ok2] = g2.lines;
-  ok('legacy: ชิปไม่นับตอนยังไม่กด · "มาครบทุก PO" (setPoArrived ทั้งใบ) ไม่เติม · กดรายบรรทัดได้',
+  ok('legacy: ชิปไม่นับ · "มาครบทุก PO" (setPoArrived ทั้งใบ) ไม่เติม · ปุ่มรายบรรทัดกดไม่ได้',
      lg.legacy && !ok2.legacy && kitPoSummary(g2.lines).length === 1 && kitPoSummary(g2.lines)[0].lines === 1
      && (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4)
-     && toggleLineArrived(lg) === true && lg.qty === 10, JSON.stringify(g2.lines.map(l => l.qty)));
-  // ผู้ตรวจ #247 ข้อ 1 (เจ้าของสั่งแก้ 12 ธ.ค. 2026): legacy ที่กดไว้แล้ว ชิปต้องนับ และ "ยังไม่มา" ต้องล้างด้วย
-  ok('legacy ที่กดไว้: ชิปนับเป็นบรรทัดที่มียอด (2/2 = all) · "ยังไม่มา" ล้างทั้งสองบรรทัด',
-     kitPoSummary(g2.lines)[0].lines === 2 && kitPoSummary(g2.lines)[0].state === 'all'
+     && toggleLineArrived(lg) === false && lg.qty === null, JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ชิปสลับไปมาไม่แตะ legacy · ทิศของชิปดูจากบรรทัดที่กดได้เท่านั้น',
+     kitPoSummary(g2.lines)[0].state === 'all' && nextArrived(kitPoSummary(g2.lines)[0]) === false
      && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null)
-     && kitPoSummary(g2.lines)[0].lines === 1 && kitPoSummary(g2.lines)[0].state === 'none', JSON.stringify(g2.lines.map(l => l.qty)));
-  // ผู้ตรวจ #247 รอบ 3 ข้อ 1 (เจ้าของสั่งแก้ 12 ธ.ค. 2026): ทิศของชิปตัดสินจากบรรทัดที่มาจากไฟล์อย่างเดียว
-  ok('legacy กดไว้บรรทัดเดียว (บรรทัดจากไฟล์ว่าง) → ชิปขึ้นบางส่วน แต่กดชิปแล้ว "เติม" ไม่ใช่ล้าง · legacy ที่กดไว้คงอยู่',
-     (toggleLineArrived(lg), lg.qty === 10 && ok2.qty === null)
-     && kitPoSummary(g2.lines)[0].state === 'some' && nextArrived(kitPoSummary(g2.lines)[0]) === true
-     && (setPoArrived(g2.lines, 'PO-T1', nextArrived(kitPoSummary(g2.lines)[0])), lg.qty === 10 && ok2.qty === 4)
-     && kitPoSummary(g2.lines)[0].state === 'all', JSON.stringify(g2.lines.map(l => l.qty)));
-  ok('ครบแล้วกดชิปอีกครั้ง → ล้างทั้งใบ รวม legacy',
-     nextArrived(kitPoSummary(g2.lines)[0]) === false
-     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null), JSON.stringify(g2.lines.map(l => l.qty)));
-  ok('บรรทัดจากไฟล์กดไว้บางส่วน → กดชิปยังล้างเหมือนเดิม',
-     (() => { const x = [{ po: 'P', issued: 2, qty: 2 }, { po: 'P', issued: 3, qty: null }]; return nextArrived(kitPoSummary(x)[0]) === false; })());
-  ok('ใบที่มีแต่ legacy กดไว้ → มีชิป (1/1) กดแล้วล้าง · ไม่ค้างยอด',
-     (() => { const x = [{ po: 'P', issued: 5, qty: 5, legacy: true }, { po: 'P', issued: 3, qty: null, legacy: true }];
-       const s = kitPoSummary(x); return s.length === 1 && s[0].lines === 1 && s[0].state === 'all' && nextArrived(s[0]) === false
-         && setPoArrived(x, 'P', false) === 1 && x[0].qty === null && kitPoSummary(x).length === 0; })());
-  ok('ล้างแล้วกด "มาแล้ว" อีกรอบ → ยังไม่เติม legacy (ฝั่งเติมข้ามเหมือนเดิม)',
-     (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4));
+     && kitPoSummary(g2.lines)[0].state === 'none' && nextArrived(kitPoSummary(g2.lines)[0]) === true
+     && (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4), JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ใบที่มีแต่บรรทัด legacy → ไม่มีชิป',
+     kitPoSummary([{ po: 'P', issued: 5, qty: null, legacy: true }]).length === 0);
   const g3 = open([...old, R({ qty: 4 })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
   ok('เคยรับจากเอกสารนี้แล้วบางส่วน = ไม่ใช่ legacy แม้มีใบไม่มีป้ายด้วย', !g3.lines[0].legacy && g3.lines[0].qty === 6);
 
@@ -1235,8 +1227,9 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
      hm.lines[0].legacy && hm.lines[0].qty === null && hm.st.legacy === 1 && hm.lines[0].docLeft === 6
      && hm.lines[0].docOthers.join() === 'E-U' && ms.legacy && ms.done === 4 && kitPoSummary(hm.lines).length === 0,
      JSON.stringify(ms));
-  ok('legacy ข้ามนิติบุคคล: กดทีละบรรทัดได้ยอดที่เหลือจากทุกนิติบุคคล (6) ไม่ใช่ยอดเต็มไฟล์',
-     toggleLineArrived(hm.lines[0]) === true && hm.lines[0].qty === 6 && save(mix, hm.lines).ok);
+  ok('legacy ข้ามนิติบุคคล: กดไม่ได้ และยัดยอดเองแล้วด่านไม่ผ่าน',
+     toggleLineArrived(hm.lines[0]) === false
+     && (() => { hm.lines[0].qty = 6; const r = save(mix, hm.lines); hm.lines[0].qty = null; return !r.ok; })());
   ok('E-U ฝั่งที่มีป้ายเอง ไม่เป็น legacy เพราะใบไม่มีป้ายของ E-H',
      !kitLineState(mix, { entity: 'E-U', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 10 }).legacy);
   const st = kitLineState([R({ qty: 4 })], { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 3 });
@@ -1358,10 +1351,13 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
      && /fallbackDate: chk\.date,/.test(ow) && !/fallbackDate: chk\.date \|\| wkH\.date/.test(ow) && /kitApplyDoc\(wkLines\.value/.test(ow));
   const inT2 = htmlSrc.slice(htmlSrc.indexOf('<tr v-for="(l,i) in inLines"'), htmlSrc.indexOf('</tr>', htmlSrc.indexOf('<tr v-for="(l,i) in inLines"')));
   const wkT2 = htmlSrc.slice(htmlSrc.indexOf('<tr v-for="(l,i) in wkLines"'), htmlSrc.indexOf('</tr>', htmlSrc.indexOf('<tr v-for="(l,i) in wkLines"')));
-  ok('จอ: บรรทัดล็อกขึ้นป้าย "รับครบตามไฟล์นี้แล้ว" แทนปุ่ม (ทั้งสองหน้า) · บรรทัด legacy มีป้ายเตือน · รับเข้ารวม legacy กดทีละบรรทัด',
-     /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>\s*<button v-else-if=/.test(inT2) && /l\.legacy/.test(inT2)
-     && /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>/.test(wkT2)
-     && /<button v-else-if="l\.legacy"((?!<\/button>)[\s\S])*@click="toggleLineArrived\(l\)"/.test(wkT2));
+  // เจ้าของสั่ง 12 ธ.ค. 2026: บรรทัด legacy ไม่มีปุ่ม ขึ้นป้าย + บอกทางไปเรื่อง short ทั้งสองหน้า
+  const legacyCell = /<div v-else-if="l\.legacy">((?!<button)[\s\S])*เคยรับแล้ว((?!<button)[\s\S])*short รอส่ง<\/div><\/div>/;
+  ok('จอ: บรรทัดล็อกขึ้นป้าย "รับครบตามไฟล์นี้แล้ว" แทนปุ่ม (ทั้งสองหน้า) · บรรทัด legacy ไม่มีปุ่ม มีป้าย + ทางไป short รอส่ง (ทั้งสองหน้า)',
+     /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>/.test(inT2) && legacyCell.test(inT2)
+     && inT2.indexOf('v-else-if="l.legacy"') < inT2.indexOf('@click="toggleLineArrived(l)"')
+     && /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>/.test(wkT2) && legacyCell.test(wkT2)
+     && !/toggleLineArrived/.test(wkT2));
   ok('รับเข้ารวม: "เติมรับจริง = ยอดที่ส่งมา" ข้ามบรรทัดล็อก ยอดปัดศูนย์ และ legacy · wkSkip ไม่นับ legacy / ยอดปัดศูนย์',
      /if \(!kitLineOpen\(l\) \|\| l\.legacy\) continue;/.test(bodyOf('wkUseIssued'))
      && /kitLineOpen\(l\) && !l\.legacy/.test(appSrc.slice(appSrc.indexOf('const wkSkip'), appSrc.indexOf('const wkSkip') + 300)));
