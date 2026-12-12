@@ -1191,10 +1191,21 @@ console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ�
      kitPoSummary(g2.lines)[0].lines === 2 && kitPoSummary(g2.lines)[0].state === 'all'
      && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null)
      && kitPoSummary(g2.lines)[0].lines === 1 && kitPoSummary(g2.lines)[0].state === 'none', JSON.stringify(g2.lines.map(l => l.qty)));
-  ok('legacy กดไว้บรรทัดเดียว (บรรทัดอื่นว่าง) → ชิปขึ้นบางส่วน ไม่ใช่ 0 · กดชิปแล้วล้าง (nextArrived = false)',
+  // ผู้ตรวจ #247 รอบ 3 ข้อ 1 (เจ้าของสั่งแก้ 12 ธ.ค. 2026): ทิศของชิปตัดสินจากบรรทัดที่มาจากไฟล์อย่างเดียว
+  ok('legacy กดไว้บรรทัดเดียว (บรรทัดจากไฟล์ว่าง) → ชิปขึ้นบางส่วน แต่กดชิปแล้ว "เติม" ไม่ใช่ล้าง · legacy ที่กดไว้คงอยู่',
      (toggleLineArrived(lg), lg.qty === 10 && ok2.qty === null)
-     && kitPoSummary(g2.lines)[0].state === 'some' && nextArrived(kitPoSummary(g2.lines)[0]) === false
-     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null), JSON.stringify(g2.lines.map(l => l.qty)));
+     && kitPoSummary(g2.lines)[0].state === 'some' && nextArrived(kitPoSummary(g2.lines)[0]) === true
+     && (setPoArrived(g2.lines, 'PO-T1', nextArrived(kitPoSummary(g2.lines)[0])), lg.qty === 10 && ok2.qty === 4)
+     && kitPoSummary(g2.lines)[0].state === 'all', JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ครบแล้วกดชิปอีกครั้ง → ล้างทั้งใบ รวม legacy',
+     nextArrived(kitPoSummary(g2.lines)[0]) === false
+     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null), JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('บรรทัดจากไฟล์กดไว้บางส่วน → กดชิปยังล้างเหมือนเดิม',
+     (() => { const x = [{ po: 'P', issued: 2, qty: 2 }, { po: 'P', issued: 3, qty: null }]; return nextArrived(kitPoSummary(x)[0]) === false; })());
+  ok('ใบที่มีแต่ legacy กดไว้ → มีชิป (1/1) กดแล้วล้าง · ไม่ค้างยอด',
+     (() => { const x = [{ po: 'P', issued: 5, qty: 5, legacy: true }, { po: 'P', issued: 3, qty: null, legacy: true }];
+       const s = kitPoSummary(x); return s.length === 1 && s[0].lines === 1 && s[0].state === 'all' && nextArrived(s[0]) === false
+         && setPoArrived(x, 'P', false) === 1 && x[0].qty === null && kitPoSummary(x).length === 0; })());
   ok('ล้างแล้วกด "มาแล้ว" อีกรอบ → ยังไม่เติม legacy (ฝั่งเติมข้ามเหมือนเดิม)',
      (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4));
   const g3 = open([...old, R({ qty: 4 })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });

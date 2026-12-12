@@ -643,13 +643,17 @@ export function kitPoSummary(lines = [], { headerPo = '' } = {}) {
     if (!fromFile(l) && !legacyFilled(l)) continue;
     const po = String(l.po || headerPo || '').trim();
     if (!po) continue;
-    const g = byPo.get(po) || { po, lines: 0, filled: 0 };
+    const g = byPo.get(po) || { po, lines: 0, filled: 0, fileLines: 0, fileFilled: 0 };
     g.lines++;
     if (Number(l.qty) > 0) g.filled++;
+    if (fromFile(l)) { g.fileLines++; if (Number(l.qty) > 0) g.fileFilled++; }
     byPo.set(po, g);
   }
-  return [...byPo.values()].sort((a, b) => a.po.localeCompare(b.po)).map(g => ({
-    ...g, state: g.filled === 0 ? 'none' : g.filled === g.lines ? 'all' : 'some'
+  // state = สีบนชิป นับรวม legacy ที่กดไว้ · fill = กดชิปแล้วจะเติมไหม ตัดสินจากบรรทัดที่มาจากไฟล์อย่างเดียว
+  // ไม่งั้น legacy ที่กดไว้บรรทัดเดียวทำให้ชิปกลับทิศ กดเพื่อเติมกลายเป็นล้างทิ้ง (ผู้ตรวจ #247 รอบ 3 ข้อ 1 · เจ้าของสั่งแก้ 12 ธ.ค. 2026)
+  return [...byPo.values()].sort((a, b) => a.po.localeCompare(b.po)).map(({ fileLines, fileFilled, ...g }) => ({
+    ...g, state: g.filled === 0 ? 'none' : g.filled === g.lines ? 'all' : 'some',
+    fill: fileLines > 0 && fileFilled === 0
   }));
 }
 
@@ -676,10 +680,11 @@ export function setPoArrived(lines = [], po, arrived, { headerPo = '' } = {}) {
 }
 
 /**
- * กดชิปของใบนี้แล้วจะเป็น "มาแล้ว" ไหม — ว่างทั้งใบ → เติม · มียอดอยู่ (ครบหรือบางส่วน) → ล้าง
+ * กดชิปของใบนี้แล้วจะเป็น "มาแล้ว" ไหม — บรรทัดจากไฟล์ว่างทั้งใบ → เติม · มียอดอยู่ (ครบหรือบางส่วน) → ล้าง
  * บางส่วนเลือกล้าง เพราะพลาดแล้วไม่มีอะไรถูกบันทึกเกิน แค่ต้องกดเติมกลับ
+ * บรรทัด legacy ที่กดไว้ไม่มีผลกับทิศ (ดู fill ใน kitPoSummary) · g ที่ไม่มี fill ใช้ state แทน
  */
-export const nextArrived = g => !!g && g.state === 'none';
+export const nextArrived = g => !!g && (g.fill !== undefined ? !!g.fill : g.state === 'none');
 
 /**
  * สลับรายบรรทัด — มาแล้ว = ยอดตามไฟล์ · ยังไม่มา = ว่าง (ไม่ถูกบันทึก · คาไว้ให้กดรับทีหลัง)
