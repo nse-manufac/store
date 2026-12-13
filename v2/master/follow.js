@@ -2329,8 +2329,14 @@ export function userVoidBlock(e, follows = []) {
   const id = txt(e.id);
   const head = 'ใบรับเข้ายกเลิกไม่ได้ — ';
   if (id.endsWith(PAIR_SUFFIX)) return head + 'ใบนี้คู่กับการคืนของ ยกเลิกที่แถว "ส่งคืน Delta" ที่คู่กัน ใบรับเข้าจะถูกยกเลิกตามให้เอง';
-  const story = (follows || []).some(f => f && f.kind === 'short' && !f.voided && idsOf(f.receive_entry_id).includes(id));
-  if (story) return head + 'ใบนี้มาจากเรื่อง short ย้อนได้ด้วยปุ่ม "เอากลับ" ที่เรื่องนั้น (หน้า short รอส่ง ปุ่ม "ปิดแล้ว")';
+  /* ข้อความตามสถานะของเรื่อง (codex ใบ 3 ข้อ 2–3 · เจ้าของเลือก 13 ธ.ค. 2026) — "เอากลับ" มีเฉพาะเรื่องที่ปิดแล้ว
+   * และย้อนทุกรอบที่รับผ่านเรื่องนั้น (reopenShort) · เรื่องที่ยกเลิกไปแล้วยังเก็บเลขใบไว้ — นับเป็นที่มาด้วย ไม่งั้นขึ้นว่าเป็นใบจากไฟล์ */
+  const linked = (follows || []).filter(f => f && f.kind === 'short' && idsOf(f.receive_entry_id).includes(id));
+  const story = linked.find(f => !f.voided) || linked[0];
+  const via = 'ใบนี้มาจากปุ่ม "มาแล้ว" ของเรื่อง short';
+  if (story && story.voided) return head + via + ' ที่ยกเลิกไปแล้ว — ยกเลิกใบนี้ไม่ได้';
+  if (story && statusOf(story) === 'done') return head + via + ' ย้อนได้ด้วยปุ่ม "เอากลับ" ที่เรื่องนั้น (หน้า short รอส่ง ปุ่ม "ปิดแล้ว") — ย้อนทุกรอบที่รับของเรื่องนั้น';
+  if (story) return head + via + ' — ย้อนได้เมื่อเรื่องปิดแล้ว ด้วยปุ่ม "เอากลับ" (ย้อนทุกรอบที่รับของเรื่องนั้น)';
   return head + 'ยอดรับเข้าเป็นไปตามไฟล์';
 }
 

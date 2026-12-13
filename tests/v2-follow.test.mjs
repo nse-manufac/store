@@ -4254,20 +4254,30 @@ console.log('\n=== H3c. codex รอบ 2 ข้อ 3 · 4 · 6 · 7 · 8 (เ�
 console.log('\n=== ใบ 3: คนกดยกเลิกใบรับเข้าไม่ได้ (เจ้าของสั่ง 8 ธ.ค. 2026 · 9 ธ.ค. นำเข้าผิดไม่ต้องมีทางแก้) ===');
 {
   const sh = [
-    { id: 'S1', kind: 'short', entity: 'E1', receive_entry_id: 'r-arrive r-other' },
-    { id: 'S2', kind: 'short', entity: 'E1', receive_entry_id: 'r-dead', voided: true },
+    { id: 'S1', kind: 'short', entity: 'E1', qty: 10, done_qty: 3, receive_entry_id: 'r-arrive r-other' },
+    { id: 'S2', kind: 'short', entity: 'E1', qty: 10, done_qty: 3, receive_entry_id: 'r-dead', voided: true },
+    { id: 'S3', kind: 'short', entity: 'E1', qty: 5, done_qty: 5, done: true, receive_entry_id: 'r-closed' },
     { id: 'O1', kind: 'over', entity: 'E1', receive_entry_id: 'r-over', return_entry_id: 'b-1' }
   ];
   const pair = pairIdOf('b-1');
   const fileMsg = userVoidBlock({ id: 'r-file', kind: 'receive' }, sh);
   ok('ใบรับเข้าจากไฟล์: บล็อก · บอกว่ายอดเป็นไปตามไฟล์', /^ใบรับเข้ายกเลิกไม่ได้ — /.test(fileMsg) && /เป็นไปตามไฟล์/.test(fileMsg), fileMsg);
-  const arr = userVoidBlock({ id: 'r-arrive', kind: 'receive' }, sh);
-  ok('ใบจาก "มาแล้ว" (อยู่ใน receive_entry_id ของเรื่อง short): บอกทาง "เอากลับ" ที่หน้า short รอส่ง ปุ่ม "ปิดแล้ว"',
-     /เอากลับ/.test(arr) && /short รอส่ง/.test(arr) && /"ปิดแล้ว"/.test(arr), arr);
+  // ข้อความตามสถานะของเรื่อง (codex ใบ 3 ข้อ 2–3 · เจ้าของเลือก 13 ธ.ค. 2026)
+  const closed = userVoidBlock({ id: 'r-closed', kind: 'receive' }, sh);
+  ok('ใบจาก "มาแล้ว" ของเรื่องที่ปิดแล้ว: บอกทาง "เอากลับ" ที่หน้า short รอส่ง ปุ่ม "ปิดแล้ว" · บอกว่าย้อนทุกรอบ',
+     /มาแล้ว/.test(closed) && /เอากลับ/.test(closed) && /short รอส่ง/.test(closed) && /"ปิดแล้ว"/.test(closed) && /ย้อนทุกรอบ/.test(closed), closed);
+  const open = userVoidBlock({ id: 'r-arrive', kind: 'receive' }, sh);
+  ok('ใบจาก "มาแล้ว" ของเรื่องที่ยังรอของ (รับบางส่วน): ไม่ชี้ไปปุ่ม "ปิดแล้ว" ที่ยังไม่มี · บอกว่าย้อนได้เมื่อเรื่องปิด',
+     /ย้อนได้เมื่อเรื่องปิดแล้ว/.test(open) && /ย้อนทุกรอบ/.test(open) && !/"ปิดแล้ว"/.test(open), open);
+  const dead = userVoidBlock({ id: 'r-dead', kind: 'receive' }, sh);
+  ok('ใบจาก "มาแล้ว" ของเรื่องที่ยกเลิกไปแล้ว: บอกที่มาถูก (ไม่ขึ้นว่าเป็นใบจากไฟล์) · ยกเลิกไม่ได้',
+     /มาแล้ว/.test(dead) && /ยกเลิกไปแล้ว — ยกเลิกใบนี้ไม่ได้/.test(dead) && dead !== fileMsg, dead);
+  ok('เลขใบเดียวกันอยู่ทั้งเรื่องที่ยกเลิกและเรื่องที่ยังอยู่ → ใช้เรื่องที่ยังอยู่',
+     /ย้อนได้เมื่อเรื่องปิดแล้ว/.test(userVoidBlock({ id: 'r-x', kind: 'receive' },
+       [{ id: 'A', kind: 'short', voided: true, receive_entry_id: 'r-x' }, { id: 'B', kind: 'short', qty: 5, done_qty: 1, receive_entry_id: 'r-x' }])));
   ok('คู่ทดแทน (เลขที่ลงท้าย PAIR_SUFFIX): บอกให้ยกเลิกที่แถวส่งคืน Delta · เช็กก่อนเรื่อง short แม้จะอยู่ใน receive_entry_id ด้วย',
      /ส่งคืน Delta/.test(userVoidBlock({ id: pair, kind: 'receive' }, [{ id: 'S9', kind: 'short', receive_entry_id: pair }])));
-  ok('เรื่อง short ที่ยกเลิกแล้ว / เรื่อง over ไม่นับเป็นที่มา → ข้อความแบบใบจากไฟล์',
-     userVoidBlock({ id: 'r-dead', kind: 'receive' }, sh) === fileMsg && userVoidBlock({ id: 'r-over', kind: 'receive' }, sh) === fileMsg);
+  ok('เรื่อง over ไม่นับเป็นที่มา → ข้อความแบบใบจากไฟล์', userVoidBlock({ id: 'r-over', kind: 'receive' }, sh) === fileMsg);
   ok('ชนิดอื่นยกเลิกได้ตามเดิม (คืน "") · ไม่มีรายการ / ไม่ส่งเรื่องมา ไม่ error',
      ['issue', 'sendback', 'scrap', 'return', 'adjust', 'open'].every(k => userVoidBlock({ id: 'x', kind: k }, sh) === '')
      && userVoidBlock(null, sh) === '' && /เป็นไปตามไฟล์/.test(userVoidBlock({ id: 'r', kind: 'receive' })));
