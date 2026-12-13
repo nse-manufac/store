@@ -790,9 +790,11 @@ console.log('\n=== H. รับเข้าต้องเป็นไปตา�
   /* สแกนโค้ดจริงของ v2 ทุกไฟล์ .js (ยกเว้น lib/ ของคนอื่น) เทียบกับรายชื่อใน INVARIANTS H1
    * ทางใหม่ที่สร้างใบรับเข้าได้ = แดงทันที ต้องให้เจ้าของอนุมัติแล้วเพิ่มทั้งใน INVARIANTS และรายชื่อข้างล่าง
    * รายชื่อมีแต่โค้ดหาไม่เจอ = แดงด้วย (รายชื่อเก่า = เอกสารโกหก) */
-  const ALLOWED_RECEIVE = ['app.js:saveIn', 'app.js:saveWeekly', 'master/follow.js:arriveShort', 'master/follow.js:offsetShorts'];
-  // makeEntry ที่ช่อง kind ไม่ใช่ตัวอักษรตายตัว — ต้องมีเหตุผลว่าทำไมไม่มีทางเป็น 'receive'
-  const ALLOWED_VAR_KIND = { 'app.js:saveMisc': 'kind มาจาก MISC (ของเสีย · คืนของ · ปรับยอด) — เทสข้างล่างยืนยันว่า MISC ไม่มี receive' };
+  /* นับจำนวนจุดต่อฟังก์ชันด้วย ไม่ใช่แค่ชื่อ (codex ใบ 4 ข้อ 2 · เจ้าของเลือก 13 ธ.ค. 2026)
+   * โค้ดใหม่ที่วางถัดจากทางเดิม (เช่น arrow function ใต้ saveIn) ถูกนับเป็นของชื่อเดิม — ถ้าเทียบแค่ชื่อจะผ่านเงียบ ๆ */
+  const ALLOWED_RECEIVE = { 'app.js:saveIn': 1, 'app.js:saveWeekly': 1, 'master/follow.js:arriveShort': 1, 'master/follow.js:offsetShorts': 1 };
+  // makeEntry ที่ช่อง kind ไม่ใช่ตัวอักษรตายตัว (หรือมี ...spread หลัง kind ที่อาจทับ) — ต้องมีเหตุผลว่าทำไมไม่มีทางเป็น 'receive'
+  const ALLOWED_VAR_KIND = { 'app.js:saveMisc': [2, 'kind มาจาก MISC (ของเสีย · คืนของ · ปรับยอด) — เทสข้างล่างยืนยันว่า MISC ไม่มี receive'] };
 
   const root = new URL('../v2/', import.meta.url);
   const files = [];
@@ -822,26 +824,36 @@ console.log('\n=== H. รับเข้าต้องเป็นไปตา�
     return src.slice(open + 1);
   };
   const code = new Map(files.map(f => [f, strip(fs.readFileSync(new URL(f, root), 'utf8'))]));
-  const found = new Set(), varKind = new Set();
+  const found = new Map(), varKind = new Map(), aliases = [];
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
   for (const [f, src] of code) {
-    for (const m of src.matchAll(/\bkind\s*[:=]\s*['"]receive['"]/g)) found.add(f + ':' + fnAt(src, m.index));
+    // kind: 'receive' · kind = 'receive' · 'kind': 'receive' · e['kind'] = 'receive'
+    for (const m of src.matchAll(/\bkind['"]?\s*\]?\s*[:=]\s*['"`]receive['"`]/g)) bump(found, f + ':' + fnAt(src, m.index));
     for (const m of src.matchAll(/\bmakeEntry\s*\(/g)) {
       if (/function\s+$/.test(src.slice(Math.max(0, m.index - 20), m.index))) continue;   // ตัวประกาศเอง
       const arg = argOf(src, m.index + m[0].length - 1);
-      if (!/\bkind\s*:\s*['"][a-z]+['"]/.test(arg)) varKind.add(f + ':' + fnAt(src, m.index));
+      // ...spread ที่อยู่หลัง kind ตายตัวทับ kind ได้ → นับเป็นแปรค่า · spread ก่อน kind ทับไม่ได้ (เช่น postCount)
+      const lit = [...arg.matchAll(/\bkind\s*:\s*['"][a-z]+['"]/g)].pop();
+      if (!lit || arg.indexOf('...', lit.index) >= 0) bump(varKind, f + ':' + fnAt(src, m.index));
     }
+    // makeEntry ต้องถูกเรียกตรง ๆ เท่านั้น — ตั้งชื่อเล่น (const mk = makeEntry · import as) แล้วเรียกทางอื่น สแกนข้างบนจะมองไม่เห็น
+    const noImport = src.replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]+['"]/g, m => /makeEntry\s+as\b/.test(m) ? m : blank(m));
+    for (const m of noImport.matchAll(/\bmakeEntry\b(?!\s*\()/g)) aliases.push(f + ':' + fnAt(src, m.index));
   }
-  const extra = [...found].filter(x => !ALLOWED_RECEIVE.includes(x));
-  const gone = ALLOWED_RECEIVE.filter(x => !found.has(x));
+  const cnt = m => [...m].map(([k, n]) => k + ' ×' + n).join(' · ');
+  const extra = [...found].filter(([k, n]) => n > (ALLOWED_RECEIVE[k] || 0))
+    .map(([k, n]) => `${k} ${ALLOWED_RECEIVE[k] ? `มี ${n} จุด (รายชื่อบอก ${ALLOWED_RECEIVE[k]})` : ''}`.trim());
+  const gone = Object.entries(ALLOWED_RECEIVE).filter(([k, n]) => (found.get(k) || 0) < n).map(([k, n]) => `${k} (หาเจอ ${found.get(k) || 0} จาก ${n})`);
   ok('H1 — สแกนไฟล์ v2 ได้จริง (มีทั้ง app.js และ master/follow.js · ไม่รวม lib/)',
      files.includes('app.js') && files.includes('master/follow.js') && !files.some(f => f.startsWith('lib/')), files.join(' '));
-  ok('H1 — ไม่มีทางสร้างใบรับเข้าใหม่นอกสี่ทาง (saveIn · saveWeekly · arriveShort · offsetShorts)', extra.length === 0,
+  ok('H1 — ไม่มีทางสร้างใบรับเข้าใหม่นอกสี่ทาง (saveIn · saveWeekly · arriveShort · offsetShorts) · ทางละหนึ่งจุด', extra.length === 0,
      extra.map(x => `พบทางสร้างใบรับเข้าใหม่ที่ ${x} — ดู INVARIANTS H1 ต้องให้เจ้าของอนุมัติก่อน`).join(' | '));
-  ok('H1 — ทุกทางในรายชื่อยังมีอยู่จริง (รายชื่อเก่า = แก้ INVARIANTS H1 กับรายชื่อนี้ให้ตรง)', gone.length === 0, gone.join(' · '));
-  const varExtra = [...varKind].filter(x => !(x in ALLOWED_VAR_KIND));
+  ok('H1 — ทุกทางในรายชื่อยังมีอยู่จริง (รายชื่อเก่า = แก้ INVARIANTS H1 กับรายชื่อนี้ให้ตรง)', gone.length === 0, gone.join(' · ') + ' | เจอ: ' + cnt(found));
+  const varExtra = [...varKind].filter(([k, n]) => n > (ALLOWED_VAR_KIND[k] ? ALLOWED_VAR_KIND[k][0] : 0)).map(([k, n]) => `${k} ×${n}`);
   ok('H1 — makeEntry ที่ kind ไม่ใช่ตัวอักษรตายตัว มีเฉพาะที่อยู่ในรายชื่อพร้อมเหตุผล', varExtra.length === 0,
      varExtra.map(x => `${x} ส่ง kind แบบแปรค่าเข้า makeEntry — ต้องพิสูจน์ว่าเป็น receive ไม่ได้ แล้วเพิ่มในรายชื่อ (INVARIANTS H1)`).join(' | '));
-  ok('H1 — รายชื่อ kind แปรค่ายังมีอยู่จริง', Object.keys(ALLOWED_VAR_KIND).every(x => varKind.has(x)), [...varKind].join(' · '));
+  ok('H1 — รายชื่อ kind แปรค่ายังมีอยู่จริง', Object.entries(ALLOWED_VAR_KIND).every(([k, [n]]) => varKind.get(k) === n), cnt(varKind));
+  ok('H1 — makeEntry ไม่ถูกตั้งชื่อเล่นหรือส่งต่อเป็นค่า (ต้องเรียก makeEntry( ตรง ๆ ให้สแกนเห็น)', aliases.length === 0, aliases.join(' · '));
   const appS = code.get('app.js');
   const misc = appS.slice(appS.indexOf('const MISC = ['), appS.indexOf('];', appS.indexOf('const MISC = [')));
   ok('H1 — MISC (ของเสีย · คืนของ · ปรับยอด) ไม่มี receive', misc.length > 20 && /k:\s*'scrap'/.test(misc) && !/receive/.test(misc));
