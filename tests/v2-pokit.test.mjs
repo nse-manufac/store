@@ -14,6 +14,11 @@ import { toggleLineArrived, parsePoFile, pcReturnOfNote, pcReturnIndex, poNoteUp
          poHistory, searchPos } from '../v2/master/po-kit.js';
 import { atFrom } from '../v2/core/localtime.js';
 import { makeSession, postCount } from '../v2/core/count.js';
+import { kitDocTag, fileNote, hasDocTag, isDocTagged, docLineReceived, kitLineState, kitApplyDoc, kitSaveCheck, cardNote, kitLineOpen }
+  from '../v2/master/po-kit.js';
+import { makeEntry, setExpiry, round5 } from '../v2/core/ledger.js';
+import { cardRows } from '../v2/core/balance.js';
+import { toCardLines, textWidth, FIT_MAX } from '../v2/export/bincard.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -1054,6 +1059,350 @@ console.log('\n=== เก็บ Kit List จากการรับเข้า
   ok('ทะเบียนเปลี่ยน → แถวรับเข้า (fillLine) และรับเข้ารวมรายรอบ (wkFill) อัปเดตชื่อ/หน่วย/วันหมดอายุ',
      /inLines\.value\)\s*if \(matOf\(l\.code\)\)\s*fillLine\(l\)/.test(body)
      && /wkLines\.value\)\s*if \(matOf\(l\.code\)\)\s*wkFill\(l\)/.test(body));
+}
+
+// ── ใบ 2: กันนำไฟล์ Kit List เดิมเข้าซ้ำ + ชื่อไฟล์ลงหมายเหตุ (เจ้าของสั่ง 8 ธ.ค. 2026 "รับเข้าทุกอย่างต้องเป็นไปตามไฟล์") ──
+// ข้อมูลสมมติทั้งหมด — PO-T* · รหัส C-00* · นิติบุคคล E-H / E-U · ชื่อไฟล์ Mat Jan-02 H.xlsx
+console.log('\n=== DUP. กันนำไฟล์เดิมเข้าซ้ำ (ป้ายเอกสารในหมายเหตุ) ===');
+{
+  const F = 'Mat Jan-02 H.xlsx', TAG = kitDocTag('mat', '2026-01-02'), TAG2 = kitDocTag('mat', '2026-01-03');
+  ok('ป้ายคงที่: kitDocTag ได้ข้อความเดิมทุกครั้ง · แยกชนิด Mat / Chem / Packing',
+     TAG === 'เอกสาร Mat 2026-01-02' && kitDocTag('mat', '2026-01-02') === TAG
+     && kitDocTag('chem', '2026-01-02') === 'เอกสาร Chem 2026-01-02' && kitDocTag('packing', '2026-01-02') === 'เอกสาร Packing 2026-01-02', TAG);
+  let t1 = false, t2 = false; try { kitDocTag('xx', '2026-01-02'); } catch { t1 = true; } try { kitDocTag('mat', ''); } catch { t2 = true; }
+  ok('ป้ายต้องมีชนิดที่รู้จักและวันที่เอกสาร — ไม่มีวันที่ = โยน (ป้ายว่างจะรวมทุกเอกสารเป็นอันเดียว)', t1 && t2);
+  ok('ลำดับไฟล์ (seq) เพิ่มทีหลังได้ที่ kitDocTag ตัวเดียว — ป้ายต่างจากฉบับแรก และยังนับว่ามีป้าย',
+     kitDocTag('mat', '2026-01-02', { seq: 2 }) === TAG + ' ฉบับ 2' && isDocTagged('x · ' + kitDocTag('mat', '2026-01-02', { seq: 2 }))
+     && !hasDocTag(kitDocTag('mat', '2026-01-02', { seq: 2 }), TAG));
+  ok('fileNote มีชื่อไฟล์เต็ม + ป้าย', fileNote(F, TAG) === 'ไฟล์ Mat Jan-02 H.xlsx · เอกสาร Mat 2026-01-02', fileNote(F, TAG));
+  let t3 = false; try { fileNote(F, ''); } catch { t3 = true; }
+  ok('fileNote ไม่มีป้าย = โยน (ใบรับเข้าจากไฟล์ต้องพกป้ายเสมอ)', t3);
+  ok('ชื่อไฟล์ที่มี " · " ไม่แตกเป็นท่อนปลอม', fileNote('a · ' + TAG + '.xlsx', TAG2).split(' · ').filter(x => x === TAG).length === 0
+     && hasDocTag(fileNote('a · b.xlsx', TAG), TAG));
+
+  // ── นับเฉพาะเอกสารเดียวกัน ──
+  const R = o => ({ kind: 'receive', entity: 'E-H', doc_ref: 'PO-T1', material_code: 'C-001', qty: 3, voided: false, note: fileNote(F, TAG), ...o });
+  const base = makeEntry({ entity: 'E-H', kind: 'receive', material_code: 'C-001', qty: 0.1, lot: 'L1', doc_kind: 'po',
+                           doc_ref: 'PO-T1', person: 'ทดสอบ', note: fileNote(F, TAG) });
+  const withExp = setExpiry(makeEntry({ entity: 'E-H', kind: 'receive', material_code: 'C-001', qty: 0.2, lot: 'L1', doc_kind: 'po',
+                                        doc_ref: 'PO-T1', person: 'ทดสอบ', note: fileNote(F, TAG) }),
+                            { date: '2027-01-01', by: 'ทดสอบ', today: '2026-01-05' });
+  const book = [R(), base, withExp,
+    R({ qty: 5, voided: true }),                                   // ยกเลิกแล้ว
+    R({ qty: 7, note: fileNote(F, TAG2) }),                        // เอกสารอื่น
+    R({ qty: 13, note: 'ไฟล์ x · ' + TAG + '1' }),                  // วันที่ยาวกว่า
+    R({ qty: 17, note: 'ดู ' + TAG + ' ด้วย' }),                    // ป้ายเป็นส่วนหนึ่งของข้อความอื่น
+    R({ qty: 19, note: 'ไฟล์ x · ' + kitDocTag('mat', '2026-01-02', { seq: 2 }) }),
+    R({ qty: 23, kind: 'issue' }), R({ qty: 29, doc_ref: 'PO-T2' })];
+  const got = docLineReceived(book, { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG });
+  ok('นับเฉพาะเอกสารเดียวกัน: ยกเลิก / ป้ายอื่น / วันที่ยาวกว่า / ป้ายปนในข้อความ / ฉบับอื่น / จ่ายออก / PO อื่น ไม่นับ · ต่อท้าย "เติมวันหมดอายุ" ยังนับ · ปัด round5 (A2)',
+     got === 3.3 && /เติมวันหมดอายุ/.test(withExp.note), String(got) + ' · ' + withExp.note);
+  let t4 = false; try { docLineReceived(book, { entity: '', po: 'PO-T1', code: 'C-001', tag: TAG }); } catch (e) { t4 = /A3/.test(e.message); }
+  ok('docLineReceived ลืมส่งนิติบุคคลไม่ได้ (A3)', t4);
+  ok('รหัสในสมุดเป็นตัวเลข เทียบกับข้อความบนจอได้',
+     docLineReceived([R({ material_code: 9001, qty: 2 })], { entity: 'E-H', po: 'PO-T1', code: '9001', tag: TAG }) === 2);
+
+  // ── จำลองหน้ารับเข้า: กางไฟล์ → kitApplyDoc → บันทึก (เหมือน saveIn) ──
+  const rows = [
+    { po: 'PO-T1', code: 'C-001', issue: 10 }, { po: 'PO-T1', code: 'C-002', issue: 4 },
+    { po: 'PO-T2', code: 'C-001', issue: 6 },  { po: 'PO-T3', code: 'C-003', issue: 2.5 }];
+  const open = (entries, o = {}) => {
+    const p = kitReceivePlan(o.rows || rows);
+    for (const l of p.lines) l.entity = 'E-H';
+    const st = kitApplyDoc(p.lines, entries, { tag: o.tag || TAG, entity: 'E-H' });
+    return { lines: p.lines, st };
+  };
+  const save = (entries, lines) => {
+    const ready = lines.filter(l => round5(Number(l.qty) || 0) > 0);      // เหมือน inReady
+    const gate = kitSaveCheck(ready, entries, { entity: 'E-H' });
+    if (!gate.ok) return gate;
+    entries.push(...ready.map(l => makeEntry({ entity: l.entity, kind: 'receive', material_code: l.code, qty: Number(l.qty),
+      lot: 'L1', doc_kind: 'po', doc_ref: l.po, person: 'ทดสอบ', issued_qty: l.issued, note: fileNote(F, l.tag) })));
+    return gate;
+  };
+
+  // ทยอยรับ (ข้อสำคัญของเจ้าของ: ของมาเป็นรอบ ไม่แน่นอน)
+  const book2 = [];
+  const a = open(book2);
+  ok('เปิดไฟล์ครั้งแรก: ไม่มีบรรทัดล็อก ทุกบรรทัดเติมยอดตามไฟล์ · พกป้ายเอกสาร',
+     a.st.locked === 0 && a.lines.every(l => !l.locked && l.qty === l.issued && l.tag === TAG));
+  setPoArrived(a.lines, 'PO-T2', false); setPoArrived(a.lines, 'PO-T3', false);
+  ok('รอบแรกมาแค่ PO-T1 — บันทึกผ่าน', save(book2, a.lines).ok && book2.length === 2);
+  const b = open(book2);
+  const bT1 = b.lines.filter(l => l.po === 'PO-T1'), bRest = b.lines.filter(l => l.po !== 'PO-T1');
+  ok('เปิดไฟล์เดิมใหม่: PO-T1 ล็อก (ไม่มียอด) · PO-T2 PO-T3 ยังรับได้ตามไฟล์',
+     b.st.locked === 2 && bT1.every(l => l.locked && l.qty === null) && bRest.every(l => !l.locked && l.qty === l.issued));
+  ok('ชิป PO ไม่มีใบที่ล็อก', kitPoSummary(b.lines).map(g => g.po).join(',') === 'PO-T2,PO-T3');
+  ok('สลับ / ชิป ไม่แตะบรรทัดล็อก — toggleLineArrived คืน false · setPoArrived ข้าม',
+     toggleLineArrived(bT1[0]) === false && bT1[0].qty === null && setPoArrived(b.lines, 'PO-T1', true) === 0
+     && bT1.every(l => l.qty === null));
+  setPoArrived(b.lines, 'PO-T3', false);
+  ok('สลับ PO-T3 กลับเป็นมาแล้วได้ · รอบสอง PO-T2 บันทึกผ่าน',
+     toggleLineArrived(bRest.find(l => l.po === 'PO-T3')) === true && bRest.find(l => l.po === 'PO-T3').qty === 2.5
+     && (setPoArrived(b.lines, 'PO-T3', false), save(book2, b.lines).ok) && book2.length === 3);
+  const c = open(book2);
+  ok('รอบสาม: เหลือ PO-T3 ใบเดียวที่รับได้', c.lines.filter(l => !l.locked).map(l => l.po).join(',') === 'PO-T3'
+     && save(book2, c.lines).ok && book2.length === 4);
+  const d = open(book2);
+  ok('ไฟล์เดิมซ้ำทั้งใบ: ทุกบรรทัดล็อก · ไม่มีชิป · พร้อมบันทึก 0',
+     d.st.locked === 4 && d.lines.every(l => l.locked) && kitPoSummary(d.lines).length === 0
+     && d.lines.filter(l => Number(l.qty) > 0).length === 0);
+  for (const l of d.lines) l.qty = l.issued;      // หลุดมาทางไหนก็ตาม ชั้นตรรกะต้องไม่ยอม
+  const dg = kitSaveCheck(d.lines, book2, { entity: 'E-H' });
+  ok('ยัดยอดกลับเข้าบรรทัดล็อก แล้วกดบันทึก = ด่านไม่ผ่าน · ข้อความบอกทางออก (G3)',
+     !dg.ok && /ไม่บันทึกซ้ำ/.test(dg.error) && /ล้าง/.test(dg.error), dg.error);
+
+  // เอกสารแก้ยอดขึ้น (วันเดียวกัน)
+  const book3 = [R({ qty: 6 })];
+  const e = open(book3, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('รับไป 6 จากเอกสารวันเดียวกัน ไฟล์ใหม่บอก 10 → เติม 4 ไม่ล็อก',
+     e.st.partial === 1 && e.lines[0].qty === 4 && e.lines[0].docLeft === 4 && !e.lines[0].locked && e.lines[0].issued === 10);
+  ok('ชิปเติมแค่ 4 ไม่ใช่ 10', (setPoArrived(e.lines, 'PO-T1', false), setPoArrived(e.lines, 'PO-T1', true), e.lines[0].qty === 4));
+  e.lines[0].qty = 5;
+  ok('ยอด 5 เกินที่เหลือ 4 → ด่านไม่ผ่าน · ยอด 4 ผ่าน',
+     !kitSaveCheck(e.lines, book3, { entity: 'E-H' }).ok && (e.lines[0].qty = 4, kitSaveCheck(e.lines, book3, { entity: 'E-H' }).ok));
+
+  // ทศนิยม (A2)
+  const fr = open([R({ qty: 0.1 }), R({ qty: 0.2 })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 0.6 }] });
+  ok('ทศนิยม: ไฟล์ 0.6 รับไป 0.1+0.2 → เหลือ 0.3 พอดี (ไม่ใช่ 0.30000000000000004)',
+     fr.lines[0].qty === 0.3 && kitSaveCheck(fr.lines, [R({ qty: 0.1 }), R({ qty: 0.2 })], { entity: 'E-H' }).ok, String(fr.lines[0].qty));
+
+  // เอกสารอื่น PO เดิม
+  const f = open([R({ qty: 10, note: fileNote('Mat Jan-03 H.xlsx', TAG2) })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('เคยรับ PO+รหัสนี้จากเอกสารอื่น → เติมเต็ม ไม่ล็อก ไม่ขึ้นป้ายเคยรับ',
+     f.lines[0].qty === 10 && !f.lines[0].locked && !f.lines[0].legacy && f.st.legacy === 0);
+
+  // ของเก่าไม่มีป้าย (รับก่อนใบนี้ · "มาแล้ว" · คู่ทดแทน)
+  const old = [R({ qty: 10, note: '' }), R({ qty: 1, doc_ref: 'PO-T9', note: 'ของ short มาแล้ว' })];
+  const g = open(old, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('มีรับเข้า PO+รหัสนี้ที่ไม่มีป้าย → ตั้งเป็น "ยังไม่มา" + ป้ายเตือน · ไม่ล็อก',
+     g.lines[0].qty === null && g.lines[0].legacy && !g.lines[0].locked && g.st.legacy === 1);
+  // เจ้าของเปลี่ยนกฎ 12 ธ.ค. 2026: บรรทัด legacy บล็อก รับจากไฟล์ไม่ได้ ไปเคลียร์ที่เรื่อง short (เดิม 9 ธ.ค. ให้กดทีละบรรทัด)
+  ok('ของเก่าไม่มีป้าย — กดสลับไม่ได้ (toggleLineArrived คืน false · ยอดยังว่าง)',
+     toggleLineArrived(g.lines[0]) === false && g.lines[0].qty === null);
+  ok('ของเก่าไม่มีป้าย — ยัดยอดเองแล้วกดบันทึก ด่านไม่ผ่าน และบอกทางไปเรื่อง short',
+     (() => { g.lines[0].qty = 10; const r = kitSaveCheck(g.lines, old, { entity: 'E-H' }); g.lines[0].qty = null;
+       return !r.ok && /ไม่มีชื่อไฟล์/.test(r.error) && /short รอส่ง/.test(r.error); })());
+  ok('ด่านคิดจากสมุดล่าสุด ไม่เชื่อธงบนจอ: บรรทัดที่กางตอนยังไม่มีใบไม่มีป้าย แต่อีกเครื่องเพิ่งกด "มาแล้ว" ของเรื่อง short → ไม่ผ่าน',
+     (() => { const fresh = open([], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+       return fresh.lines[0].qty === 10 && !fresh.lines[0].legacy && kitSaveCheck(fresh.lines, [R({ qty: 3, note: 'ของ short มาแล้ว' })], { entity: 'E-H' }).ok === false; })());
+  // ชิป PO / "มาครบทุก PO" ไม่นับ ไม่เติม ไม่ล้างบรรทัด legacy
+  const g2 = open(old, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }, { po: 'PO-T1', code: 'C-002', issue: 4 }] });
+  const [lg, ok2] = g2.lines;
+  ok('legacy: ชิปไม่นับ · "มาครบทุก PO" (setPoArrived ทั้งใบ) ไม่เติม · ปุ่มรายบรรทัดกดไม่ได้',
+     lg.legacy && !ok2.legacy && kitPoSummary(g2.lines).length === 1 && kitPoSummary(g2.lines)[0].lines === 1
+     && (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4)
+     && toggleLineArrived(lg) === false && lg.qty === null, JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ชิปสลับไปมาไม่แตะ legacy · ทิศของชิปดูจากบรรทัดที่กดได้เท่านั้น',
+     kitPoSummary(g2.lines)[0].state === 'all' && nextArrived(kitPoSummary(g2.lines)[0]) === false
+     && (setPoArrived(g2.lines, 'PO-T1', false), lg.qty === null && ok2.qty === null)
+     && kitPoSummary(g2.lines)[0].state === 'none' && nextArrived(kitPoSummary(g2.lines)[0]) === true
+     && (setPoArrived(g2.lines, 'PO-T1', true), lg.qty === null && ok2.qty === 4), JSON.stringify(g2.lines.map(l => l.qty)));
+  ok('ใบที่มีแต่บรรทัด legacy → ไม่มีชิป',
+     kitPoSummary([{ po: 'P', issued: 5, qty: null, legacy: true }]).length === 0);
+  const g3 = open([...old, R({ qty: 4 })], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('เคยรับจากเอกสารนี้แล้วบางส่วน = ไม่ใช่ legacy แม้มีใบไม่มีป้ายด้วย', !g3.lines[0].legacy && g3.lines[0].qty === 6);
+
+  // เอกสารเดียวกันนับรวมทุกนิติบุคคล (เจ้าของสั่ง 9 ธ.ค. 2026 · codex ใบ 2 ข้อ 3) — ใช้กันซ้ำเท่านั้น ไม่ปนยอดคงคลัง (A3)
+  const ue = [R({ qty: 6, entity: 'E-U' })];
+  const h = open(ue, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('รับจากเอกสารนี้ในนิติบุคคลอื่นแล้ว 6 → บรรทัดของ E-H เหลือรับได้ 4 · บอกว่ารับไปใน E-U',
+     h.lines[0].qty === 4 && h.lines[0].docDone === 6 && h.lines[0].docOthers.join() === 'E-U' && h.st.others.join() === 'E-U'
+     && docLineReceived(ue, { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG }) === 6, JSON.stringify(h.lines[0]));
+  const ue2 = [R({ qty: 10 })];
+  const hx = open(ue2, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  hx.lines[0].entity = 'E-U';                                     // เปลี่ยนนิติบุคคลของบรรทัด (บังคับทั้งใบ)
+  kitApplyDoc(hx.lines, ue2, { entity: 'E-U' });
+  hx.lines[0].qty = 10;
+  const hg = kitSaveCheck(hx.lines, ue2, { entity: 'E-U' });
+  ok('รับครบใน E-H แล้วเปลี่ยนบรรทัดเป็น E-U → ยังล็อก ไม่เติมยอดกลับ · ด่านบันทึกไม่ผ่าน และบอกว่ารับไปแล้วใน E-H',
+     hx.lines[0].locked && !hg.ok && /ใน E-H/.test(hg.error), hg.error);
+  ok('A3: ใบของ E-U ไม่ถูกนับเป็นใบไม่มีป้าย (legacy) ของ E-H และไม่แตะนิติบุคคลของบรรทัด',
+     !h.lines[0].legacy && h.lines[0].entity === 'E-H');
+  // codex ใบ 2 รอบ 2 ข้อ 2 — E-U รับจากเอกสารนี้แล้ว 4 · E-H มีใบไม่มีป้าย 6 → บรรทัด E-H ยังเป็น legacy ไม่เติมยอดให้
+  const mix = [R({ qty: 4, entity: 'E-U' }), R({ qty: 6, note: 'ของ short มาแล้ว' })];
+  const hm = open(mix, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  const ms = kitLineState(mix, { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 10 });
+  ok('legacy ดูเฉพาะนิติบุคคลตัวเอง: E-U มีป้าย · E-H มีใบไม่มีป้าย → E-H เป็น legacy · ไม่เติมยอด · ชิป PO ไม่นับ',
+     hm.lines[0].legacy && hm.lines[0].qty === null && hm.st.legacy === 1 && hm.lines[0].docLeft === 6
+     && hm.lines[0].docOthers.join() === 'E-U' && ms.legacy && ms.done === 4 && kitPoSummary(hm.lines).length === 0,
+     JSON.stringify(ms));
+  ok('legacy ข้ามนิติบุคคล: กดไม่ได้ และยัดยอดเองแล้วด่านไม่ผ่าน',
+     toggleLineArrived(hm.lines[0]) === false
+     && (() => { hm.lines[0].qty = 6; const r = save(mix, hm.lines); hm.lines[0].qty = null; return !r.ok; })());
+  ok('E-U ฝั่งที่มีป้ายเอง ไม่เป็น legacy เพราะใบไม่มีป้ายของ E-H',
+     !kitLineState(mix, { entity: 'E-U', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 10 }).legacy);
+  const st = kitLineState([R({ qty: 4 })], { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 3 });
+  ok('kitLineState: รับเกินยอดไฟล์ไปแล้ว left = 0 ไม่ติดลบ', st.left === 0 && st.done === 4 && !st.legacy, JSON.stringify(st));
+
+  // ด่านตอนบันทึก — คิดจากสมุดล่าสุด
+  const book4 = [];
+  const k = open(book4, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  book4.push(R({ qty: 10, device: 'อีกเครื่อง' }));     // อีกเครื่องบันทึกไฟล์เดียวกัน แล้วเพิ่งซิงค์มา
+  const kg = kitSaveCheck(k.lines, book4, { entity: 'E-H' });
+  ok('ระหว่างเปิดไฟล์กับกดบันทึก มีใบป้ายเดียวกันเข้าสมุด → ไม่ผ่าน (ไม่มีกล่องให้กดผ่าน)', !kg.ok && /PO-T1/.test(kg.error), kg.error);
+  const manual = { po: 'PO-T1', code: 'C-009', issued: 5, qty: 5, entity: 'E-H' };   // ทางคีย์เองที่ซ่อนอยู่
+  const mg = kitSaveCheck([manual], [], { entity: 'E-H' });
+  ok('บรรทัดไม่มีป้ายเอกสาร → ไม่ผ่าน · ข้อความบอกทางออก', !mg.ok && /Kit List/.test(mg.error) && /✕|ล้าง/.test(mg.error), mg.error);
+  const twin = open([], { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] }).lines[0];
+  ok('สองบรรทัดคีย์เดียวกันรวมกันเกินยอดไฟล์ → ไม่ผ่าน',
+     !kitSaveCheck([twin, { ...twin, qty: 1 }], [], { entity: 'E-H' }).ok);
+  let t5 = false; try { kitSaveCheck([{ ...twin, entity: '' }], [], { entity: '' }); } catch (err) { t5 = /A3/.test(err.message); }
+  ok('ด่านตอนบันทึกไม่รู้นิติบุคคล = โยน (A3)', t5);
+  ok('ไม่มีบรรทัดพร้อมบันทึก = ผ่าน (ไม่มีอะไรจะเขียน)', kitSaveCheck([], [], {}).ok && kitSaveCheck(null, null).ok);
+
+  // Bin Card — ชื่อไฟล์ขึ้นในช่อง Remark แบบย่อ ให้พอดีช่อง (codex ใบ 2 ข้อ 8 · writeCard ไม่ถูกแตะ)
+  const card = toCardLines(cardRows([base], 'E-H', 'C-001'));
+  ok('Bin Card: remark มีชื่อไฟล์ (ตัดคำว่า "ไฟล์" และนามสกุล) ไม่มีป้ายซ้ำซ้อน · ใน note ของสมุดยังมีป้ายครบ',
+     card.length === 1 && card[0].remark === 'ล็อต L1 · Mat Jan-02 H' && !card[0].remark.includes(TAG)
+     && !card[0].remark.includes('.xlsx') && hasDocTag(base.note, TAG), card[0] && card[0].remark);
+  const chemNote = ['รับรวมรายรอบ', fileNote('Chemical Jan-9.xlsx', kitDocTag('chem', '2026-01-09'))].join(' · ');
+  const chemCard = toCardLines([{ kind: 'receive', lot: '2026-01-09', at: '2026-01-09T08:00:00+07:00', note: chemNote, moved: 1, balance: 1 }]);
+  ok('Bin Card: remark ของใบรับเข้ารวมรายรอบพอดีช่อง (ไม่เกิน FIT_MAX) — ข้อความเต็มเกิน',
+     textWidth(chemCard[0].remark) <= FIT_MAX && textWidth('ล็อต 2026-01-09 · ' + chemNote) > FIT_MAX,
+     textWidth(chemCard[0].remark).toFixed(1) + ' · ' + chemCard[0].remark);
+  ok('cardNote: หมายเหตุที่ไม่มีป้าย คืนตัวเดิมทุกตัวอักษร', cardNote('ของ short มาแล้ว ·  x.xlsx') === 'ของ short มาแล้ว ·  x.xlsx'
+     && cardNote(null) === '' && cardNote('ไฟล์ a.xlsx · ' + TAG + ' · เติมวันหมดอายุ 2026-01-05 โดย ก') === 'a · เติมวันหมดอายุ 2026-01-05 โดย ก');
+  // codex ใบ 2 รอบ 2 ข้อ 3 — กรณียาวสุด: ล็อตวันที่ + รับรวมรายรอบ + ชื่อไฟล์ยาว (ชื่อตั้งต่อท้ายได้ไม่จำกัด)
+  const cardOf = (lot, note) => toCardLines([{ kind: 'receive', lot, at: '2026-09-30T08:00:00+07:00', note, moved: 1, balance: 1 }])[0].remark;
+  const worst = [
+    cardOf('2026-09-30', ['รับรวมรายรอบ', fileNote('Chemical- September-30 rev2 final copy (1).xlsx', kitDocTag('chem', '2026-09-30'))].join(' · ')),
+    cardOf('2026-09-30', ['รับรวมรายรอบ', fileNote('Packing_September-30 MMMMMMMMMMMMMMMMMMMM.xlsx', kitDocTag('packing', '2026-09-30'))].join(' · ')),
+    cardOf('2026-09-30', fileNote('Mat September-30 H WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW.xlsx', kitDocTag('mat', '2026-09-30')))];
+  ok('Bin Card กรณียาวสุด: remark ไม่เกิน FIT_MAX ทุกแบบไฟล์ · ตัดท้ายต่อ "…" · ล็อตกับ "รับรวมรายรอบ" อยู่ครบ',
+     worst.every(x => textWidth(x) <= FIT_MAX && x.endsWith('…')) && worst[0].startsWith('ล็อต 2026-09-30 · รับรวมรายรอบ · Chemical')
+     && worst[2].startsWith('ล็อต 2026-09-30 · Mat September-30 H'), worst.map(x => textWidth(x).toFixed(1) + ' ' + x).join(' | '));
+  const dec9 = cardOf('2026-12-09', ['รับรวมรายรอบ', fileNote('Chemical Dec-09.xlsx', kitDocTag('chem', '2026-12-09'))].join(' · '));
+  ok('Bin Card: ชื่อไฟล์ปกติ (Chemical Dec-09) ขึ้นเต็ม ไม่ถูกตัด · หมายเหตุที่ไม่มีป้ายไม่ถูกตัด',
+     dec9 === 'ล็อต 2026-12-09 · รับรวมรายรอบ · Chemical Dec-09' && textWidth(dec9) <= FIT_MAX
+     && cardOf('L1', 'x'.repeat(200)) === 'ล็อต L1 · ' + 'x'.repeat(200), dec9);
+
+  // ปัดเศษ (codex ใบ 2 ข้อ 7) — ยอดไฟล์ละเอียดเกินห้าตำแหน่ง ต้องปัดก่อนหักยอดสะสม
+  const tiny = [{ po: 'PO-T1', code: 'C-001', issue: 0.000565 }];
+  const book5 = [];
+  const t1o = open(book5, { rows: tiny });
+  const r1 = save(book5, t1o.lines);
+  const t2o = open(book5, { rows: tiny });
+  t2o.lines[0].qty = 0.00001;
+  ok('ยอดไฟล์ 0.000565: รอบแรกบันทึกยอดที่ปัดแล้ว · เปิดซ้ำล็อก ไม่เหลือเศษ 0.00001 · ด่านไม่ยอมเศษนั้น',
+     r1.ok && book5.length === 1 && book5[0].qty === t1o.lines[0].qty && t2o.lines[0].locked
+     && !kitSaveCheck(t2o.lines, book5, { entity: 'E-H' }).ok, JSON.stringify([book5[0].qty, t2o.lines[0].docLeft]));
+
+  // codex ใบ 2 รอบ 2 ข้อ 1 — ยอดไฟล์ที่ปัดแล้วเป็นศูนย์ ต้องไม่ทำให้ทั้งชุดบันทึกไม่ได้
+  const zr = [{ po: 'PO-T1', code: 'C-001', issue: 0.000004 }, { po: 'PO-T2', code: 'C-002', issue: 1 }];
+  const book7 = [];
+  const z = open(book7, { rows: zr });
+  const zs = save(book7, z.lines);
+  ok('ยอดไฟล์ 0.000004 (ปัดเป็นศูนย์) = ไม่มีอะไรให้รับ · บรรทัดยอด 1 บันทึกได้ ไม่ถูกบล็อกทั้งชุด',
+     z.lines[0].qty === null && !z.lines[0].locked && zs.ok && book7.length === 1 && book7[0].doc_ref === 'PO-T2'
+     && kitPoSummary(z.lines).map(g => g.po).join() === 'PO-T2', JSON.stringify(zs));
+  const z2 = open([], { rows: zr });
+  ok('ด่านบันทึก: บรรทัดยอดปัดเป็นศูนย์ข้ามไป ไม่นับเป็น "ไม่ได้กางจากไฟล์"',
+     kitSaveCheck([{ ...z2.lines[0], qty: 0.000004 }, z2.lines[1]], [], { entity: 'E-H' }).ok
+     && !kitSaveCheck([{ ...z2.lines[0], qty: 0.5 }], [], { entity: 'E-H' }).ok
+     && !/Kit List/.test(kitSaveCheck([{ ...z2.lines[0], qty: 0.5 }], [], { entity: 'E-H' }).error));
+  ok('inReady ไม่นับยอดที่ปัดแล้วเป็นศูนย์ (เหมือน readyLines)',
+     /const inReady = computed\(\(\) => inLines\.value\.filter\(l => l\.code && round5\(Number\(l\.qty\) \|\| 0\) > 0\)\)/.test(appSrc));
+
+  // codex ใบ 2 รอบ 3 ข้อ A — ปัดครั้งเดียวจากยอดไฟล์ดิบ: 0.0000049 ต้องเป็นศูนย์ (เดิม n6 → 0.000005 → round5 → 0.00001)
+  const dr = [{ po: 'PO-T1', code: 'C-001', issue: 0.0000049 }, { po: 'PO-T2', code: 'C-002', issue: 2.5 },
+              { po: 'PO-T3', code: 'C-003', issue: 0.0000051 }];
+  ok('kitReceivePlan เก็บยอดไฟล์ดิบไว้ที่ fileQty (ไม่ผ่าน n6)', kitReceivePlan(dr).lines[0].fileQty === 0.0000049);
+  const book8 = [];
+  const dz = open(book8, { rows: dr });
+  const ds = save(book8, dz.lines);
+  ok('ยอดไฟล์ 0.0000049 = ไม่มีอะไรให้รับ · 2.5 กับ 0.0000051 (ปัดได้ 0.00001) บันทึกตามยอดที่ปัดครั้งเดียว',
+     dz.lines[0].qty === null && dz.lines[0].zeroQty && dz.st.zero === 1 && ds.ok
+     && book8.map(e => e.doc_ref + ':' + e.qty).join() === 'PO-T2:2.5,PO-T3:0.00001', book8.map(e => e.doc_ref + ':' + e.qty).join());
+  ok('onInFile ส่งยอดไฟล์ดิบต่อให้ kitApplyDoc (l.fileQty = x.fileQty)', /l\.fileQty = x\.fileQty;/.test(bodyOf('onInFile')));
+  // codex ใบ 2 รอบ 3 ข้อ B — บรรทัดยอดปัดศูนย์ไม่ใช่ "ยังไม่ได้รับ" / "ไฟล์บอกไม่ครบ"
+  ok('kitLineOpen: ยอดปัดศูนย์และบรรทัดล็อก = ไม่มีของให้รับ · บรรทัดปกติ = ยังรับได้',
+     !kitLineOpen(dz.lines[0]) && kitLineOpen(dz.lines[1]) && !kitLineOpen({ locked: true }) && !kitLineOpen(null));
+  const si3 = bodyOf('saveIn');
+  ok('saveIn: หลังบันทึกนับบรรทัดค้างด้วย kitLineOpen — เหลือแต่ยอดปัดศูนย์ = จบไฟล์ ไม่ขึ้น "ยังไม่ได้รับ"',
+     /if \(!inLines\.value\.some\(kitLineOpen\)\)/.test(si3) && /inLines\.value\.filter\(kitLineOpen\)\.length/.test(si3)
+     && !dz.lines.filter(l => !book8.some(e => e.doc_ref === l.po)).some(kitLineOpen));
+  // codex ใบ 2 รอบ 3 ข้อ C — E-U รับครบแล้ว + E-H มีใบไม่มีป้าย → ล็อกชนะ ไม่นับ ไม่ประกาศเป็น legacy
+  const lk = [R({ qty: 10, entity: 'E-U' }), R({ qty: 3, note: 'ของ short มาแล้ว' })];
+  const hk = open(lk, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  ok('รับครบในนิติบุคคลอื่น + มีใบไม่มีป้ายของตัวเอง → ล็อกอย่างเดียว ไม่เป็น legacy · สรุปไม่นับ legacy',
+     hk.lines[0].locked && !hk.lines[0].legacy && hk.st.locked === 1 && hk.st.legacy === 0
+     && !kitLineState(lk, { entity: 'E-H', po: 'PO-T1', code: 'C-001', tag: TAG, fileQty: 10 }).legacy, JSON.stringify(hk.st));
+
+  // codex ใบ 2 รอบ 2 ข้อ 4 — เปลี่ยนนิติบุคคลแล้วข้อความสรุปต้องคิดใหม่ ไม่ค้างของนิติบุคคลเดิม
+  const wEnt = (appSrc.match(/watch\(\(\) => wkH\.entity, \(\) => \{[\s\S]*?\n    \}\);/) || [''])[0];
+  ok('รับเข้ารวม: watch นิติบุคคลเอาผลของ kitApplyDoc มาเขียนท่อนสรุปใน wkMsg ใหม่ · ตอนเปิดไฟล์ใช้ wkDocNote ตัวเดียวกัน',
+     /wkDocNote\(kitApplyDoc\(wkLines\.value, entries\.value/.test(wEnt) && /wkMsg\.value = wkDocAt\.head \+ fresh/.test(wEnt)
+     && /wkDocAt\.note = wkDocNote\(doc\)/.test(bodyOf('onWkFile')) && /wkMsg\.value = wkDocAt\.head \+ wkDocAt\.note/.test(bodyOf('onWkFile'))
+     && !/เอกสารนี้เคยรับเข้าใน/.test(bodyOf('onWkFile')), wEnt.slice(0, 120));
+
+  // ต่อสาย — app.js ต่อสายอย่างเดียว กฎอยู่ใน po-kit.js
+  const si = bodyOf('saveIn'), sw2 = bodyOf('saveWeekly'), oi = bodyOf('onInFile'), ow = bodyOf('onWkFile');
+  ok('saveIn: เรียก kitSaveCheck( ก่อน makeEntry( · note ลงด้วย fileNote(',
+     si.indexOf('kitSaveCheck(') > 0 && si.indexOf('kitSaveCheck(') < si.indexOf('makeEntry(') && /note: fileNote\(inFile\.value, l\.tag\)/.test(si));
+  ok('saveWeekly: เรียก kitSaveCheck( ก่อน makeEntry( · note ต่อท้ายด้วย fileNote(',
+     sw2.indexOf('kitSaveCheck(') > 0 && sw2.indexOf('kitSaveCheck(') < sw2.indexOf('makeEntry(')
+     && /note: \['รับรวมรายรอบ', l\.remark, fileNote\(wkFile\.value, l\.tag\)\]/.test(sw2));
+  ok('onInFile: ป้ายใช้วันที่ในเอกสาร ไม่มีค่อยใช้วันที่จากชื่อไฟล์ — ไม่ใช่วันที่บนหัวจอ',
+     /kitDocTag\('mat', kit\.docDate \|\| chk\.date\)/.test(oi) && /kitApplyDoc\(inLines\.value, entries\.value/.test(oi)
+     && !/kitDocTag\([^)]*inH\.date/.test(oi));
+  ok('onWkFile: chemPlan ได้ kind + วันที่จากชื่อไฟล์ · ตัวอ่านไม่ตกไปใช้ wkH.date',
+     /chemPlan\(parsed, \{ date: wkH\.date, kind: chk\.kind, fileDate: chk\.date \}\)/.test(ow)
+     && /fallbackDate: chk\.date,/.test(ow) && !/fallbackDate: chk\.date \|\| wkH\.date/.test(ow) && /kitApplyDoc\(wkLines\.value/.test(ow));
+  const inT2 = htmlSrc.slice(htmlSrc.indexOf('<tr v-for="(l,i) in inLines"'), htmlSrc.indexOf('</tr>', htmlSrc.indexOf('<tr v-for="(l,i) in inLines"')));
+  const wkT2 = htmlSrc.slice(htmlSrc.indexOf('<tr v-for="(l,i) in wkLines"'), htmlSrc.indexOf('</tr>', htmlSrc.indexOf('<tr v-for="(l,i) in wkLines"')));
+  // เจ้าของสั่ง 12 ธ.ค. 2026: บรรทัด legacy ไม่มีปุ่ม ขึ้นป้าย + บอกทางไปเรื่อง short ทั้งสองหน้า
+  const legacyCell = /<div v-else-if="l\.legacy">((?!<button)[\s\S])*เคยรับแล้ว((?!<button)[\s\S])*short รอส่ง<\/div><\/div>/;
+  ok('จอ: บรรทัดล็อกขึ้นป้าย "รับครบตามไฟล์นี้แล้ว" แทนปุ่ม (ทั้งสองหน้า) · บรรทัด legacy ไม่มีปุ่ม มีป้าย + ทางไป short รอส่ง (ทั้งสองหน้า)',
+     /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>/.test(inT2) && legacyCell.test(inT2)
+     && inT2.indexOf('v-else-if="l.legacy"') < inT2.indexOf('@click="toggleLineArrived(l)"')
+     && /<span v-if="l\.locked"[^>]*>รับครบตามไฟล์นี้แล้ว<\/span>/.test(wkT2) && legacyCell.test(wkT2)
+     && !/toggleLineArrived/.test(wkT2));
+  ok('รับเข้ารวม: "เติมรับจริง = ยอดที่ส่งมา" ข้ามบรรทัดล็อก ยอดปัดศูนย์ และ legacy · wkSkip ไม่นับ legacy / ยอดปัดศูนย์',
+     /if \(!kitLineOpen\(l\) \|\| l\.legacy\) continue;/.test(bodyOf('wkUseIssued'))
+     && /kitLineOpen\(l\) && !l\.legacy/.test(appSrc.slice(appSrc.indexOf('const wkSkip'), appSrc.indexOf('const wkSkip') + 300)));
+
+  // กดบันทึกซ้อนในเครื่องเดียว (codex ใบ 2 ข้อ 1) — ธงกำลังบันทึก · ปุ่มปิด · ด่านอยู่หลังตั้งธง · ปลดหลังใบเข้าสมุดบนจอ
+  const flagOk = (src, flag, gate) => src.indexOf('if (' + flag + '.value) return;') > 0
+    && src.indexOf('if (' + flag + '.value) return;') < src.indexOf(flag + '.value = true')
+    && src.indexOf(flag + '.value = true') < src.indexOf(gate) && src.indexOf(gate) < src.indexOf('makeEntry(')
+    && src.indexOf('entries.value.push(...posted)') < src.indexOf('finally { ' + flag + '.value = false; }')
+    && !/await/.test(src.slice(0, src.indexOf(flag + '.value = true')));
+  ok('saveIn: กดซ้อนไม่ได้ — ตั้ง inSaving ก่อนด่าน kitSaveCheck · ไม่มี await ก่อนตั้งธง · ปลดใน finally หลัง entries.value.push',
+     flagOk(si, 'inSaving', 'const gate = kitSaveCheck('));   // gate0 ก่อนกล่องยืนยัน (ผู้ตรวจ #247 ข้อ 6) อยู่ก่อนธงได้ ตัวที่กันกดซ้อนคือ gate หลังธง
+  ok('saveWeekly: กดซ้อนไม่ได้ — ตั้ง wkSaving แล้วตรวจด่านซ้ำ (gate2) ก่อน makeEntry · ปลดใน finally',
+     flagOk(sw2, 'wkSaving', 'const gate2 = kitSaveCheck('));
+  ok('ปุ่มบันทึกปิดระหว่างบันทึก ทั้งสองหน้า',
+     /@click="saveIn" :disabled="!inReady\.length \|\| inSaving"/.test(htmlSrc) && /@click="saveWeekly" :disabled="!wkCheck\.ready\.length \|\| wkSaving"/.test(htmlSrc));
+  // ใบชุดแรกเข้าสมุดบนจอแล้ว คำสั่งถัดไปต้องถูกบล็อก (ด่านเห็นใบที่เพิ่งบันทึก)
+  const book6 = [];
+  const s1 = open(book6, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });
+  const s2 = open(book6, { rows: [{ po: 'PO-T1', code: 'C-001', issue: 10 }] });   // จอเดิมที่ยังไม่รีเฟรช
+  ok('กดบันทึกสองครั้งจากจอเดียวกัน: ครั้งแรกผ่าน ครั้งที่สองด่านเห็นใบแรกแล้วไม่ผ่าน',
+     save(book6, s1.lines).ok && !save(book6, s2.lines).ok && book6.length === 1);
+}
+
+
+// ผู้ตรวจ #247 ข้อ 6 · 7 (เจ้าของสั่งแก้ 12 ธ.ค. 2026) — ลำดับด่านของ saveIn และปุ่ม "ล้าง" ของรับเข้ารวม
+{
+  const a = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const h = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const i = a.indexOf('async function saveIn');
+  const body = i > 0 ? a.slice(i, a.indexOf('finally { inSaving.value = false; }', i)) : '';
+  const g0 = body.indexOf('kitSaveCheck('), cf = body.indexOf('confirm(');
+  ok('saveIn: ตรวจด่านรับเข้าตามไฟล์ก่อนกล่องยืนยันข้ามนิติบุคคล · และตรวจซ้ำหลังตั้งธง',
+     g0 > 0 && cf > 0 && g0 < cf && body.indexOf('kitSaveCheck(', body.indexOf('inSaving.value = true')) > cf);
+  ok('ปุ่ม "ล้าง" ของรับเข้ารวมใช้ wkClear ตัวเดียวกับหลังบันทึก และ wkClear ล้างชื่อไฟล์',
+     /@click="wkClear">ล้าง</.test(h) && /function wkClear\(\) \{\s*\n[^\n]*wkFile\.value = ''/.test(a)
+     && /wkClear\(\);\s*\} catch/.test(a));
+}
+
+// codex ตรวจการแก้ #247 — ช่องว่างในรายการต้องข้ามได้เหมือนก่อนแก้ข้อ 1
+{
+  let threw = false;
+  try { kitPoSummary([null, undefined]); setPoArrived([null, undefined], 'PO-T1', false); setPoArrived([null], 'PO-T1', true); }
+  catch { threw = true; }
+  ok('kitPoSummary / setPoArrived: รายการมี null ปน → ข้าม ไม่ error', !threw);
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
