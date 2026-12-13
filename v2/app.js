@@ -37,11 +37,11 @@ import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
 import { addMove, applyMoves, movedTo, movePreview, normEnt } from './master/entity-move.js';
 import { parseMatFollow, planMatFollow } from './master/matfollow.js';
 import { mrpRows, mrpMatch, mrpKeep, mrpLineLabel, mrpNum, mrpNoPoIssues, fillPoDate, MRP_FILTERS, MRP_SEG, MRP_FRESH_DAYS,
-         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds, recvFixCheck } from './master/mrp.js';
+         planShipList, planMap, poWeekMap, setPoWeek, stockPnRows, stockPnFocus, pnLineShown, openPoKeep, bpDiffLabel, poIssueCheck, poFixCheck, poOverRows, codePoRows, codePnGroups, poLineOf, isPoolItem, moveTagOf, requesterOf, overIssueIds } from './master/mrp.js';
 import { migrateAll, statusOf, remainOf, closeFollow,
          listFollow, partNoOf, openFollow, orphanFollow, voidFollow, cancelBuy,
          FOLLOW_SEG, isStopSeg, stopCounts, returnBackProblem, followCounts, partialList, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence, overSetEvidence, storyLog, storyBom,
-         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, storiesOfRecvFix, shortOfPo, shortWhyOf,
+         overAll, overPending, overCutMatch, OVER_MIN, fromOverRow, sendbackEntry, returnOver, returnOverWarn, offsetShorts, pairTwins, splitPairs, storiesOfVoid, shortOfPo, shortWhyOf,
          shortAll, shortPending, shortChecker, shortDiffExplainer, fromShortRow, SHORT_MIN,
          cancelShort, cancelShortWarn, skipShort, stoppedShorts, sliceKeep, restartShort, stopWhyProblem,
          cancelOver, cancelOverWarn, skipOver, stoppedOvers, restartOver, cardShortOver, codeShortOver,
@@ -49,7 +49,7 @@ import { migrateAll, statusOf, remainOf, closeFollow,
          pendingScraps, fromScrapRow, buyRequest, fromManualBuy, buyFromBom, scrapPoSuggest, orphanBuys, arriveBuy, reopenBuy,
          startKey, startOnce, shortOverTotal, dupFollows, doubleReturns, pairMoves, doubleFixStep, overReturned, returnedOf, doubleFixOf, trimBlockOf, trimFirstOf, trimReturn, excessOf, overSplit, reopenOver, buyUnit,
          buyDocNo, buyDocNos, buyDocPick, buyDocGroups, buyDocRows, stampBuyDoc, buyPrice, buySum,
-         bomLeftOf, freshFollow, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft } from './master/follow.js';
+         bomLeftOf, freshFollow, arriveShort, reopenShort, negAfterVoids, pairedInQty, pcCapLeft, userVoidBlock } from './master/follow.js';
 
 const { createApp, ref, reactive, computed, watch, nextTick } = Vue;
 
@@ -1809,7 +1809,15 @@ createApp({
     // สมุดเขียนเพิ่มได้อย่างเดียว ห้ามลบ — INVARIANTS B
     // รายการที่ยกเลิกไม่นับเข้ายอด แต่ยังต้องเห็นได้ว่าเคยมีและใครสั่งยกเลิกเพราะอะไร
     const voidBox = reactive({ row: null, reason: '', by: '' });
-    function askVoid(r) { voidBox.row = r; voidBox.reason = ''; voidBox.by = ''; }
+    /* ใบรับเข้า: คนกดยกเลิกไม่ได้ (เจ้าของสั่ง 8 ธ.ค. 2026 · ใบ 3) — ปุ่มบนจอซ่อนแล้วทั้งสามที่ (Log · การ์ด · ราย P/N)
+     * ด่านอยู่ที่ทางเข้าสองชั้น: askVoid ก่อนเปิดกล่อง · doVoid อีกรอบก่อนเขียน (เครื่องที่จอค้างกล่องไว้จากรุ่นก่อน)
+     * ข้อความบอกทางออกตามที่มาของใบ — "—" บนจอใช้ข้อความเดียวกันเป็น title (voidBlockOf) */
+    const voidBlockOf = r => userVoidBlock(r, shorts.value);
+    function askVoid(r) {
+      const why = voidBlockOf(r);
+      if (why) { flash(why, true); return; }
+      voidBox.row = r; voidBox.reason = ''; voidBox.by = '';
+    }
 
     /**
      * ยกเลิกรายการที่อยู่ "ก่อน" การปรับยอด = ต้องเตือน
@@ -1859,6 +1867,8 @@ createApp({
     async function doVoid() {
       try {
         const src = entries.value.find(e => e.id === voidBox.row.id), by = voidBox.by.trim(), reason = voidBox.reason.trim();
+        const why = voidBlockOf(src);
+        if (why) { voidBox.row = null; throw new Error(why); }
         const { tw, pr, all } = voidBundle(src, by, reason);
         await db.put('entries', all);
         for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
@@ -2172,57 +2182,6 @@ createApp({
       try { await replaceIssue(src, c.qty, by, bpFix.reason.trim()); bpFix.open = false; }
       catch (err) { flash(err.message, true); }
       finally { bpFix.busy = false; }
-    }
-    /* แก้ยอดรายการรับเข้าที่คีย์ผิด (เจ้าของสั่ง 3 ธ.ค. 2026) — กดจากแถวรับเข้าในรายการเคลื่อนไหวราย PO
-     * ต่อไปรับเข้าด้วยมือจะปิด เหลือแต่ไฟล์ Delta คีย์ผิดจึงต้องแก้เลขได้ ไม่ใช่ยกเลิกแล้วคีย์ใหม่
-     * กฎอยู่ที่ recvFixCheck (master/mrp.js) · เรื่อง short ที่ผูกใบเดิมย้ายไปผูกใบแทน (storiesOfRecvFix · master/follow.js)
-     * ใบรับเข้าที่เป็นคู่ทดแทนของคืนของ (มีใบส่งคืนคู่กัน) แก้ที่นี่ไม่ได้ — แก้ยอดฝั่งเดียวแล้วคู่จะไม่เท่ากัน */
-    const rvFix = reactive({ open: false, pn: '', po: '', code: '', id: '', qty: null, reason: '', by: '', busy: false });
-    function rvFixOpen(pn, po, code, id) {
-      Object.assign(rvFix, { open: true, pn, po, code, id, qty: null, reason: '', busy: false });   // ชื่อผู้แก้จำไว้
-    }
-    const rvFixRow = computed(() => {
-      if (!rvFix.open) return null;
-      const r = bpAll.value.find(x => x.pn === rvFix.pn), l = r && r.lines.find(x => x.code === rvFix.code);
-      return (l && l.byPo.find(x => x.po === rvFix.po)) || null;
-    });
-    const rvFixSrc = computed(() => (rvFix.open ? entries.value.find(e => e.id === rvFix.id && e.entity === entity.value
-      && e.kind === 'receive' && alive(e)) || null : null));
-    const rvFixPair = computed(() => !!rvFixSrc.value && pairTwins(entries.value, rvFixSrc.value).length > 0);
-    const rvFixShorts = computed(() => (rvFixSrc.value ? shorts.value.filter(f => f.kind === 'short' && !f.voided
-      && f.entity === rvFixSrc.value.entity && String(f.receive_entry_id || '').split(/\s+/).includes(rvFixSrc.value.id)) : []));
-    const rvFixChk = computed(() => (rvFixRow.value && rvFixSrc.value ? recvFixCheck(rvFixRow.value, rvFixSrc.value.qty, rvFix.qty) : null));
-    const rvFixWhy = computed(() => stopWhyProblem(rvFix.reason));
-    async function rvFixSave() {
-      const c = rvFixChk.value, src = rvFixSrc.value, by = rvFix.by.trim();
-      if (rvFix.busy || !c || !c.ok || !src || rvFixPair.value || !by || rvFixWhy.value) return;
-      rvFix.busy = true;
-      try {
-        const reason = rvFix.reason.trim(), po = String(src.doc_ref || '');
-        const { tw, all } = voidBundle(src, by, `แก้รายการรับเข้า — ${src.qty} → ${c.qty}: ${reason}`);
-        const add = c.qty > 0 ? makeEntry({ entity: src.entity, kind: 'receive', material_code: src.material_code, qty: c.qty,
-          lot: src.lot, lot_inferred: src.lot_inferred, doc_kind: src.doc_kind, doc_ref: src.doc_ref, part_no: src.part_no,
-          at: src.at, person: src.person, device: device.value, expiry_date: src.expiry_date, batch: src.batch,
-          reqmt_qty: src.reqmt_qty, issued_qty: src.issued_qty,
-          note: [src.note, `แทนรายการ ${src.qty} ที่ยกเลิก (แก้โดย ${by})`].filter(Boolean).join(' · ') }) : null;
-        const st = storiesOfRecvFix(src, add, shorts.value, { by });
-        await db.put('entries', add ? [...all, add] : all);
-        for (const x of all) entries.value.splice(entries.value.findIndex(e => e.id === x.id), 1, x);
-        if (add) entries.value.push(add);
-        for (const s of st) await fsPut(s);
-        let crumbs = [], crumbErr = '';   // ยอดรับเปลี่ยน → คงเหลือ PO อาจเหลือเศษใหม่ ล้างแบบเดียวกับ replaceIssue
-        if (po) try {   // fracSweep ยกวันขึ้นเป็นเวลาใบจ่ายใบล่าสุดเองถ้าเก่ากว่า (#202)
-          crumbs = fracSweep(entries.value, entity.value, po, [src.material_code], fracTolAt,
-                             { person: by, device: device.value, at: src.at, part_no: src.part_no });
-          if (crumbs.length) { await db.put('entries', crumbs); entries.value.push(...crumbs); }
-        } catch (err) { crumbs = []; crumbErr = err.message; }
-        db.announce('shorts');   // สมุด + เรื่องที่ย้ายตาม (ดู db.onChange)
-        flash(`แก้รับเข้าแล้ว ${src.material_code} · PO ${po}: ${src.qty} → ${c.qty}` + (tw.length ? ` · ยกเลิกล้างเศษที่คู่กัน ${tw.length}` : '')
-              + (st.length ? ` · เรื่อง short ที่ผูกไว้ย้ายตาม ${st.length} เรื่อง` : '') + (crumbs.length ? ' · ล้างเศษใหม่แล้ว' : '')
-              + (crumbErr ? ' · ล้างเศษไม่สำเร็จ: ' + crumbErr : '') + ' — รายการเดิมยังอยู่ใน Log (ขีดฆ่า)', !!crumbErr);
-        rvFix.open = false;
-      } catch (err) { flash(err.message, true); }
-      finally { rvFix.busy = false; }
     }
     const bpMoves = computed(() => {
       const out = {};
@@ -4960,8 +4919,7 @@ createApp({
              fbPick, fbDoc, fbPicked, fbDocGroups, fbCanPick, fbIssue, fbReissue,
              scrapPos, poUnknown, checked,
              cardPo, cardBack, cardPoRun, cardNegIds, cardShown, ciNegOpen, cardBackGo,
-             rvFix, rvFixOpen, rvFixRow, rvFixSrc, rvFixPair, rvFixShorts, rvFixChk, rvFixWhy, rvFixSave,
              moveTagOf, requesterOf,
-             voidBox, askVoid, doVoid, voidAfterAdjust, voidTwins, voidPairs, voidStories, reasonLabel, noteCell, isFracAdj };
+             voidBox, askVoid, voidBlockOf, doVoid, voidAfterAdjust, voidTwins, voidPairs, voidStories, reasonLabel, noteCell, isFracAdj };
   }
 }).mount('#app');

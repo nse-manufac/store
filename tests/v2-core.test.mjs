@@ -398,8 +398,11 @@ console.log('\n=== ยกเลิกรายการจากหน้า Log
   const src = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8');
   const html = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8');
   const a = html.indexOf('<tr v-for="r in lgShown"'), row = html.slice(a, html.indexOf('</tr></tbody>', a));
-  ok('ทุกแถวในหน้า Log ที่ยังไม่ยกเลิกมีปุ่มยกเลิก · แถวที่ยกเลิกแล้วไม่มี',
-     a > 0 && row.includes('<button v-if="!r.voided" class="btn" style="padding:2px 8px" @click="askVoid(r)">ยกเลิก</button>'));
+  // ใบ 3 (เจ้าของสั่ง 8 ธ.ค. 2026): แถวรับเข้าไม่มีปุ่มยกเลิก ขึ้น "—" ที่ชี้เมาส์บอกทางออก
+  ok('หน้า Log: แถวที่ยังไม่ยกเลิกและไม่ใช่รับเข้ามีปุ่มยกเลิก · แถวที่ยกเลิกแล้วไม่มี',
+     a > 0 && /v-else-if="!r\.voided" class="btn" style="padding:2px 8px" @click="askVoid\(r\)">ยกเลิก<\/button>/.test(row));
+  ok('หน้า Log: แถวรับเข้าขึ้น "—" (title = voidBlockOf) แทนปุ่ม และมาก่อนปุ่ม',
+     /<span v-if="!r\.voided && r\.kind === 'receive'"[^>]*:title="voidBlockOf\(r\)"[^>]*>—<\/span><button\s+v-else-if="!r\.voided"/.test(row));
   ok('หัวตาราง Log มีช่องของปุ่ม (คอลัมน์ไม่เลื่อน)', /<th>หมายเหตุ<\/th><th class="noprint"><\/th>\s*<\/tr><\/thead>/.test(html));
   // กล่องยืนยันตัวเดียวกับการ์ด: ต้องอยู่นอกแท็บ ไม่งั้นกดจากหน้า Log แล้วไม่มีอะไรขึ้น
   const box = html.indexOf('<div class="modal" v-if="voidBox.row"'), lastTab = html.lastIndexOf("v-else-if=\"tab==='");

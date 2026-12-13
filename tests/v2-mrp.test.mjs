@@ -1218,8 +1218,12 @@ console.log('\n=== ปุ่มยกเลิกในรายการเค�
 {
   const htmlV = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const t = htmlV.slice(htmlV.indexOf('<tbody><tr v-for="m in bpMoves[bpKey(p.po, l.code)] || []"'), htmlV.indexOf('<!-- ค้างเศษ = ปุ่มล้างอยู่ท้ายรายการเคลื่อนไหวของใบนั้น'));
-  ok('แถวรับเข้า / จ่ายออก / ส่งคืน Delta มีปุ่มยกเลิก → askVoid ตัวเดียวกับหน้า Log (พก kindLabel ให้กล่องยืนยัน) · ล้างเศษไม่มีปุ่ม',
-     /<button v-if="m\.e\.kind === 'receive' \|\| m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"[\s\S]{0,80}:data-bpvoid="m\.e\.id" @click\.stop="askVoid\(\{ \.\.\.m\.e, kindLabel: m\.label \}\)">ยกเลิก<\/button>/.test(t));
+  // ใบ 3 (เจ้าของสั่ง 8 ธ.ค. 2026): รับเข้ายกเลิกไม่ได้ — ขึ้น "—" ชี้เมาส์บอกทางออก
+  ok('แถวจ่ายออก / ส่งคืน Delta มีปุ่มยกเลิก → askVoid ตัวเดียวกับหน้า Log (พก kindLabel ให้กล่องยืนยัน) · รับเข้า / ล้างเศษไม่มีปุ่ม',
+     /<button v-if="m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"[\s\S]{0,80}:data-bpvoid="m\.e\.id" @click\.stop="askVoid\(\{ \.\.\.m\.e, kindLabel: m\.label \}\)">ยกเลิก<\/button>/.test(t)
+     && !/m\.e\.kind === 'receive' \|\|/.test(t));
+  ok('แถวรับเข้าขึ้น "—" (title = voidBlockOf) แทนปุ่มยกเลิก',
+     /<span\s+v-else-if="m\.e\.kind === 'receive'"[^>]*:title="voidBlockOf\(m\.e\)"[^>]*>—<\/span>/.test(t));
   const head = htmlV.match(/<th>ล็อต<\/th><th>ผู้ทำรายการ<\/th><th class="noprint"><\/th><\/tr><\/thead>/);
   ok('หัวตารางเพิ่มช่องปุ่ม (คอลัมน์ไม่เลื่อน) · แถวล้างเศษ colspan 8 ตาม', !!head && /<tr v-if="bpFrac\(p, l\.code\)" class="noprint"><td colspan="8"/.test(htmlV));
   ok('กล่องยืนยันยกเลิกอยู่นอกแท็บ (ใช้จากหน้ายอดคงคลังได้)', (() => {
@@ -1270,24 +1274,11 @@ console.log('\n=== แก้ยอดรายการรับเข้า (�
 
   const appR = readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const htmlR = readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const save = appR.slice(appR.indexOf('async function rvFixSave()'), appR.indexOf('const bpMoves = computed('));
-  ok('rvFixSave: busy กันกดซ้ำ · ด่านครบ (ok · ไม่ใช่คู่ทดแทน · มีชื่อ · เหตุผลผ่าน) · ยกเลิกผ่าน voidBundle · ใบแทนพก วันที่ / PO / ล็อต / หมดอายุ / ผู้รับ เดิม',
-     /if \(rvFix\.busy \|\| !c \|\| !c\.ok \|\| !src \|\| rvFixPair\.value \|\| !by \|\| rvFixWhy\.value\) return;\s*rvFix\.busy = true;/.test(save)
-     && /voidBundle\(src, by,/.test(save) && /kind: 'receive'/.test(save)
-     && /lot: src\.lot/.test(save) && /at: src\.at, person: src\.person/.test(save) && /expiry_date: src\.expiry_date/.test(save)
-     && /finally \{ rvFix\.busy = false; \}/.test(save));
-  ok('rvFixSave: เรื่อง short ย้ายผูกใบแทน (storiesOfRecvFix) · ล้างเศษใหม่ (fracSweep ส่งวันใบรับที่แก้ · ไม่มี fixSweepAt)',
-     /const st = storiesOfRecvFix\(src, add, shorts\.value, \{ by \}\);/.test(save) && /for \(const s of st\) await fsPut\(s\);/.test(save)
-     && /fracSweep\(entries\.value, entity\.value, po, \[src\.material_code\], fracTolAt,\s*\{ person: by, device: device\.value, at: src\.at, part_no: src\.part_no \}\)/.test(save));
-  ok('rvFixSrc กรองนิติบุคคล + รับเข้าที่ยังนับอยู่ (A3)', /e\.id === rvFix\.id && e\.entity === entity\.value\s*&& e\.kind === 'receive' && alive\(e\)/.test(appR));
-  // แก้ยอดรับเข้า: เจ้าของสั่งตัด 7 ธ.ค. 2026 — ยอดรับเข้ามาจากไฟล์เท่านั้น ไม่มีปุ่มเปิดกล่อง rvFix ที่ไหนบนจอ
-  ok('รายการเคลื่อนไหวราย PO: แถวรับเข้าไม่มีปุ่มแก้ไข (ไม่มี rvFixOpen บนจอ · ยังยกเลิกได้) · แถวจ่ายออกมีปุ่มแก้ไข → กล่องแก้จ่ายเลือกใบนั้นให้',
-     !/rvFixOpen\(/.test(htmlR) && !/:data-rvfix=/.test(htmlR)
-     && /v-if="m\.e\.kind === 'receive' \|\| m\.e\.kind === 'issue' \|\| m\.e\.kind === 'sendback'" class="btn void-soft"/.test(htmlR)
-     && /v-if="m\.e\.kind === 'issue'" class="btn edit-soft"[^>]*:data-bpfix-mv="m\.e\.id"\s*@click\.stop="bpFixOpen\(r\.pn, p\.po, l\.code\); bpFix\.id = m\.e\.id">แก้ไข</.test(htmlR));
-  ok('กล่องแก้รับเข้า: ปุ่มบันทึกปิดเมื่อไม่ผ่าน / คู่ทดแทน / ไม่มีชื่อ / เหตุผลไม่ผ่าน / กำลังบันทึก · บอกรับน้อยกว่าที่จ่ายเมื่อบล็อก',
-     /:disabled="!rvFixChk \|\| !rvFixChk\.ok \|\| rvFixPair \|\| !rvFix\.by \|\| !!rvFixWhy \|\| rvFix\.busy">บันทึกการแก้</.test(htmlR)
-     && /v-else-if="rvFixChk && rvFixChk\.low"[^>]*data-rvfix-low>\s*รับน้อยกว่าที่จ่ายไปแล้ว/.test(htmlR));
+  // ใบ 3: กล่องแก้ยอดรับเข้า (rvFix) ไม่มีทางเปิดตั้งแต่ 7 ธ.ค. 2026 — ลบออกทั้งโค้ดและกล่อง
+  //   recvFixCheck (mrp.js) / storiesOfRecvFix (follow.js) เป็นฟังก์ชันล้วนที่ไม่สร้างใบ คงไว้ (แผนของ Grant)
+  ok('ไม่มีกล่องแก้ยอดรับเข้าเหลือ (rvFix ทั้ง app.js และ index.html)', !/rvFix/.test(appR) && !/rvFix|data-rvfix/.test(htmlR));
+  ok('รายการเคลื่อนไหวราย PO: แถวจ่ายออกยังมีปุ่มแก้ไข → กล่องแก้จ่ายเลือกใบนั้นให้',
+     /v-if="m\.e\.kind === 'issue'" class="btn edit-soft"[^>]*:data-bpfix-mv="m\.e\.id"\s*@click\.stop="bpFixOpen\(r\.pn, p\.po, l\.code\); bpFix\.id = m\.e\.id">แก้ไข</.test(htmlR));
 }
 
 console.log('=== หน้ายอดคงคลัง ราย P/N: กางทั้งหมด / พับทั้งหมด (เจ้าของสั่ง 5 ธ.ค. 2026) ===');
