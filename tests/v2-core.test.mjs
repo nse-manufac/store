@@ -785,5 +785,103 @@ console.log('\n=== FSB. ล้างเศษผูกกับส่งคื�
      && htmlF.includes('ที่ทำตอนหรือหลังรายการนี้<template v-if="voidPairs.length"> (หรือใบที่คู่กัน)</template> จะถูกยกเลิกไปด้วย'));
 }
 
+console.log('\n=== H. รับเข้าต้องเป็นไปตามไฟล์ (INVARIANTS H · เจ้าของสั่ง 8 ธ.ค. 2026) ===');
+{
+  /* สแกนโค้ดจริงของ v2 ทุกไฟล์ .js (ยกเว้น lib/ ของคนอื่น) เทียบกับรายชื่อใน INVARIANTS H1
+   * ทางใหม่ที่สร้างใบรับเข้าได้ = แดงทันที ต้องให้เจ้าของอนุมัติแล้วเพิ่มทั้งใน INVARIANTS และรายชื่อข้างล่าง
+   * รายชื่อมีแต่โค้ดหาไม่เจอ = แดงด้วย (รายชื่อเก่า = เอกสารโกหก) */
+  /* นับจำนวนจุดต่อฟังก์ชันด้วย ไม่ใช่แค่ชื่อ (codex ใบ 4 ข้อ 2 · เจ้าของเลือก 13 ธ.ค. 2026)
+   * โค้ดใหม่ที่วางถัดจากทางเดิม (เช่น arrow function ใต้ saveIn) ถูกนับเป็นของชื่อเดิม — ถ้าเทียบแค่ชื่อจะผ่านเงียบ ๆ */
+  const ALLOWED_RECEIVE = { 'app.js:saveIn': 1, 'app.js:saveWeekly': 1, 'master/follow.js:arriveShort': 1, 'master/follow.js:offsetShorts': 1 };
+  // makeEntry ที่ช่อง kind ไม่ใช่ตัวอักษรตายตัว (หรือมี ...spread หลัง kind ที่อาจทับ) — ต้องมีเหตุผลว่าทำไมไม่มีทางเป็น 'receive'
+  const ALLOWED_VAR_KIND = { 'app.js:saveMisc': [2, 'kind มาจาก MISC (ของเสีย · คืนของ · ปรับยอด) — เทสข้างล่างยืนยันว่า MISC ไม่มี receive'] };
+
+  const root = new URL('../v2/', import.meta.url);
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (d.isDirectory()) { if (!(rel === '' && d.name === 'lib')) walk(new URL(d.name + '/', dir), rel + d.name + '/'); }
+      else if (d.name.endsWith('.js')) files.push(rel + d.name);
+    }
+  };
+  walk(root, '');
+  /* ลบคอมเมนต์ก่อนสแกน (JSDoc บางอันมีคำว่า kind: 'receive') — แทนด้วยช่องว่างให้ตำแหน่งตัวอักษรคงเดิม
+   * // นับเฉพาะที่ขึ้นต้นบรรทัดหรือตามหลังช่องว่าง / วงเล็บ / ; — กัน 'https://' ในสตริง */
+  const blank = m => m.replace(/[^\n]/g, ' ');
+  const strip = src => src.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/(^|[\s;{}()])(\/\/[^\n]*)/gm, (m, p, c) => p + blank(c));
+  const fnAt = (src, i) => {
+    let name = '';
+    for (const m of src.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) { if (m.index > i) break; name = m[1]; }
+    return name || '(นอกฟังก์ชัน)';
+  };
+  const argOf = (src, open) => {            // ข้อความในวงเล็บของการเรียก ตั้งแต่ ( ถึง ) ที่คู่กัน
+    let depth = 0;
+    for (let j = open; j < src.length; j++) {
+      if (src[j] === '(') depth++;
+      else if (src[j] === ')' && --depth === 0) return src.slice(open + 1, j);
+    }
+    return src.slice(open + 1);
+  };
+  const code = new Map(files.map(f => [f, strip(fs.readFileSync(new URL(f, root), 'utf8'))]));
+  const found = new Map(), varKind = new Map(), aliases = [];
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  for (const [f, src] of code) {
+    // kind: 'receive' · kind = 'receive' · 'kind': 'receive' · e['kind'] = 'receive'
+    for (const m of src.matchAll(/\bkind['"]?\s*\]?\s*[:=]\s*['"`]receive['"`]/g)) bump(found, f + ':' + fnAt(src, m.index));
+    for (const m of src.matchAll(/\bmakeEntry\s*\(/g)) {
+      if (/function\s+$/.test(src.slice(Math.max(0, m.index - 20), m.index))) continue;   // ตัวประกาศเอง
+      const arg = argOf(src, m.index + m[0].length - 1);
+      // ...spread ที่อยู่หลัง kind ตายตัวทับ kind ได้ → นับเป็นแปรค่า · spread ก่อน kind ทับไม่ได้ (เช่น postCount)
+      const lit = [...arg.matchAll(/\bkind\s*:\s*['"][a-z]+['"]/g)].pop();
+      if (!lit || arg.indexOf('...', lit.index) >= 0) bump(varKind, f + ':' + fnAt(src, m.index));
+    }
+    // makeEntry ต้องถูกเรียกตรง ๆ เท่านั้น — ตั้งชื่อเล่น (const mk = makeEntry · import as) แล้วเรียกทางอื่น สแกนข้างบนจะมองไม่เห็น
+    const noImport = src.replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]+['"]/g, m => /makeEntry\s+as\b/.test(m) ? m : blank(m));
+    for (const m of noImport.matchAll(/\bmakeEntry\b(?!\s*\()/g)) aliases.push(f + ':' + fnAt(src, m.index));
+  }
+  const cnt = m => [...m].map(([k, n]) => k + ' ×' + n).join(' · ');
+  const extra = [...found].filter(([k, n]) => n > (ALLOWED_RECEIVE[k] || 0))
+    .map(([k, n]) => `${k} ${ALLOWED_RECEIVE[k] ? `มี ${n} จุด (รายชื่อบอก ${ALLOWED_RECEIVE[k]})` : ''}`.trim());
+  const gone = Object.entries(ALLOWED_RECEIVE).filter(([k, n]) => (found.get(k) || 0) < n).map(([k, n]) => `${k} (หาเจอ ${found.get(k) || 0} จาก ${n})`);
+  ok('H1 — สแกนไฟล์ v2 ได้จริง (มีทั้ง app.js และ master/follow.js · ไม่รวม lib/)',
+     files.includes('app.js') && files.includes('master/follow.js') && !files.some(f => f.startsWith('lib/')), files.join(' '));
+  ok('H1 — ไม่มีทางสร้างใบรับเข้าใหม่นอกสี่ทาง (saveIn · saveWeekly · arriveShort · offsetShorts) · ทางละหนึ่งจุด', extra.length === 0,
+     extra.map(x => `พบทางสร้างใบรับเข้าใหม่ที่ ${x} — ดู INVARIANTS H1 ต้องให้เจ้าของอนุมัติก่อน`).join(' | '));
+  ok('H1 — ทุกทางในรายชื่อยังมีอยู่จริง (รายชื่อเก่า = แก้ INVARIANTS H1 กับรายชื่อนี้ให้ตรง)', gone.length === 0, gone.join(' · ') + ' | เจอ: ' + cnt(found));
+  const varExtra = [...varKind].filter(([k, n]) => n > (ALLOWED_VAR_KIND[k] ? ALLOWED_VAR_KIND[k][0] : 0)).map(([k, n]) => `${k} ×${n}`);
+  ok('H1 — makeEntry ที่ kind ไม่ใช่ตัวอักษรตายตัว มีเฉพาะที่อยู่ในรายชื่อพร้อมเหตุผล', varExtra.length === 0,
+     varExtra.map(x => `${x} ส่ง kind แบบแปรค่าเข้า makeEntry — ต้องพิสูจน์ว่าเป็น receive ไม่ได้ แล้วเพิ่มในรายชื่อ (INVARIANTS H1)`).join(' | '));
+  ok('H1 — รายชื่อ kind แปรค่ายังมีอยู่จริง', Object.entries(ALLOWED_VAR_KIND).every(([k, [n]]) => varKind.get(k) === n), cnt(varKind));
+  ok('H1 — makeEntry ไม่ถูกตั้งชื่อเล่นหรือส่งต่อเป็นค่า (ต้องเรียก makeEntry( ตรง ๆ ให้สแกนเห็น)', aliases.length === 0, aliases.join(' · '));
+  const appS = code.get('app.js');
+  const misc = appS.slice(appS.indexOf('const MISC = ['), appS.indexOf('];', appS.indexOf('const MISC = [')));
+  ok('H1 — MISC (ของเสีย · คืนของ · ปรับยอด) ไม่มี receive', misc.length > 20 && /k:\s*'scrap'/.test(misc) && !/receive/.test(misc));
+
+  const bodyOf = (src, name) => {
+    const m = src.match(new RegExp('(?:async\\s+)?function\\s+' + name + '\\s*\\('));
+    if (!m) return '';
+    const next = src.slice(m.index + m[0].length).search(/\n\s*(?:export\s+)?(?:async\s+)?function\s+[A-Za-z_$]/);
+    return next < 0 ? src.slice(m.index) : src.slice(m.index, m.index + m[0].length + next);
+  };
+  const followS = code.get('master/follow.js');
+  for (const fn of ['saveIn', 'saveWeekly']) {
+    const b = bodyOf(appS, fn);
+    ok(`H2 — ${fn}: ผ่านด่าน kitSaveCheck ก่อน makeEntry · หมายเหตุพกป้ายเอกสารด้วย fileNote`,
+       b.indexOf('kitSaveCheck(') > 0 && b.indexOf('kitSaveCheck(') < b.indexOf('makeEntry(') && /note:[^\n]*fileNote\(/.test(b));
+  }
+  ok('H3 — arriveShort: เพดานจาก arriveCap(row, bom) ก่อนสร้างใบ · ไม่ส่ง bom = โยน',
+     /const lim = arriveCap\(row, bom\);/.test(bodyOf(followS, 'arriveShort')) && /throw new Error\('ต้องส่งผลเทียบ BOM/.test(bodyOf(followS, 'arriveCap')));
+  ok('H3 — offsetShorts: ไม่ส่งตัวคิด BOM ของ PO ปลายทาง = โยน',
+     /if \(typeof bomOf !== 'function'\) throw new Error/.test(bodyOf(followS, 'offsetShorts')));
+  const askB = bodyOf(appS, 'askVoid'), doB = bodyOf(appS, 'doVoid');
+  ok('H4 — askVoid / doVoid เช็ก voidBlockOf ก่อนเปิดกล่อง / ก่อน voidBundle',
+     /voidBlockOf\(r\)/.test(askB) && askB.indexOf('voidBlockOf(r)') < askB.indexOf('voidBox.row = r')
+     && doB.indexOf('voidBlockOf(src)') > 0 && doB.indexOf('voidBlockOf(src)') < doB.indexOf('voidBundle('));
+  const { userVoidBlock } = await import('../v2/master/follow.js');
+  ok('H4 — userVoidBlock: ใบรับเข้าทุกแบบยกเลิกไม่ได้ · ชนิดอื่นยกเลิกได้',
+     !!userVoidBlock({ id: 'x', kind: 'receive' }, []) && userVoidBlock({ id: 'x', kind: 'issue' }, []) === '');
+}
+
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
 process.exit(fail === 0 ? 0 : 1);
