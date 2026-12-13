@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-12.1">
+<meta name="app-version" content="2026-12-13.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -1411,6 +1411,8 @@ textarea{font:inherit}
                       <div v-else-if="l.legacy"><span class="tag warn"
                         title="PO กับรหัสนี้เคยรับเข้าโดยไม่มีชื่อไฟล์ (รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ หรือรับทางเรื่อง short)">เคยรับแล้ว</span>
                         <div class="hint">รับจากไฟล์ไม่ได้ — ถ้าของยังขาด ไปที่ short รอส่ง</div></div>
+                      <!-- ยอดไฟล์ปัดห้าตำแหน่งแล้วเป็นศูนย์ (kitApplyDoc · zeroQty) — เดิมมีปุ่มที่กดแล้วไม่เกิดอะไร (ผู้ตรวจ #247 รอบ 6 ข้อ 1) -->
+                      <span v-else-if="l.zeroQty" class="hint">ไฟล์บอกยอดเล็กจนปัดเป็น 0 — ไม่มีอะไรให้รับ</span>
                       <button v-else-if="Number(l.issued) > 0" class="btn mono" style="padding:2px 8px;min-width:78px"
                               :class="Number(l.qty) > 0 ? 'primary' : ''" @click="toggleLineArrived(l)">
                         {{ Number(l.qty) > 0 ? l.qty : 'ยังไม่มา' }}</button>
@@ -1759,10 +1761,11 @@ textarea{font:inherit}
                                           <!-- ปุ่มยกเลิกตัวเดียวกับหน้า Log (askVoid → doVoid · voidBundle + เรื่อง short / over ถอยตาม) ไม่ต้องสลับหน้า (เจ้าของสั่ง 3 ธ.ค. 2026)
                                                เฉพาะชนิดที่หน้า Log มีปุ่ม (รับเข้า · จ่ายออก · ส่งคืน Delta) — ล้างเศษไม่มีปุ่ม (ระบบทำเอง ยกเลิกตามใบจ่ายที่คู่กัน) -->
                                           <!-- แก้ไข: จ่ายออกเท่านั้น = กล่องแก้จ่ายเดิม (bpFix) เลือกใบนี้ให้เลย (เจ้าของสั่ง 3 ธ.ค. 2026) · รับเข้าไม่มีปุ่มแก้ไขแล้ว ดูข้างล่าง -->
-                                          <td class="noprint" style="white-space:nowrap"><button v-if="m.e.kind === 'receive' || m.e.kind === 'issue' || m.e.kind === 'sendback'" class="btn void-soft"
-                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button><!--
-                                              แก้ยอดรับเข้า: เจ้าของสั่งตัด 7 ธ.ค. 2026 (ยอดรับเข้ามาจากไฟล์เท่านั้น · รับผิด = ยกเลิกแล้วรับจากไฟล์ใหม่)
-                                              ⚠️ หนี้: กล่อง rvFix + rvFixSave ยังอยู่ ไม่มีทางเข้าแล้ว ลบจริงทีหลัง --><button
+                                          <!-- รับเข้า: ยกเลิกไม่ได้ ขึ้น "—" ชี้เมาส์บอกทางออก (เจ้าของสั่ง 8 ธ.ค. 2026 · ใบ 3 · ด่านจริงที่ askVoid / doVoid) -->
+                                          <td class="noprint" style="white-space:nowrap"><button v-if="m.e.kind === 'issue' || m.e.kind === 'sendback'" class="btn void-soft"
+                                              style="padding:2px 8px" :data-bpvoid="m.e.id" @click.stop="askVoid({ ...m.e, kindLabel: m.label })">ยกเลิก</button><span
+                                              v-else-if="m.e.kind === 'receive'" class="hint" style="cursor:help;padding:0 8px" :title="voidBlockOf(m.e)" :data-bpnovoid="m.e.id">—</span><!--
+                                              แก้ยอดรับเข้า: เจ้าของสั่งตัด 7 ธ.ค. 2026 (ยอดรับเข้ามาจากไฟล์เท่านั้น) · กล่องแก้ยอดรับเข้าลบแล้วในใบ 3 --><button
                                               v-if="m.e.kind === 'issue'" class="btn edit-soft" style="padding:2px 10px;margin-left:6px" :data-bpfix-mv="m.e.id"
                                               @click.stop="bpFixOpen(r.pn, p.po, l.code); bpFix.id = m.e.id">แก้ไข</button></td>
                                         </tr>
@@ -1993,7 +1996,9 @@ textarea{font:inherit}
                   <!-- ปุ่มแก้ไขแถวจ่ายออกของรหัสหน้ารายรหัส (เจ้าของสั่ง 29 พ.ย. 2026) — ขึ้นทุกแถวจ่าย ไม่ได้แปลว่าแถวนั้นผิด
                        ยกเลิกอยู่หน้าเสมอ ให้เรียงตรงกันทุกแถว · ยกเลิกแดงอ่อน · แก้ไขฟ้าอ่อน ให้แยกออกจากกันชัด (เจ้าของสั่ง 29 พ.ย. 2026) -->
                   <td class="noprint" style="white-space:nowrap">
-                    <button class="btn void-soft" style="padding:2px 8px"
+                    <!-- รับเข้า: ยกเลิกไม่ได้ ขึ้น "—" ชี้เมาส์บอกทางออก (เจ้าของสั่ง 8 ธ.ค. 2026 · ใบ 3) -->
+                    <span v-if="r.kind === 'receive'" class="hint" style="cursor:help;padding:0 8px" :title="voidBlockOf(r)" :data-cdnovoid="r.id">—</span>
+                    <button v-else class="btn void-soft" style="padding:2px 8px"
                     @click="askVoid(r)">ยกเลิก</button><button v-if="cardPool && r.kind === 'issue'" class="btn edit-soft"
                       style="padding:2px 10px;margin-left:6px"
                       :data-cdfix="r.id" @click="cdFixOpen(r)">แก้ไข</button></td>
@@ -2320,6 +2325,7 @@ textarea{font:inherit}
                     <div v-else-if="l.legacy"><span class="tag warn"
                       title="PO กับรหัสนี้เคยรับเข้าโดยไม่มีชื่อไฟล์ (รับก่อนโปรแกรมเริ่มจดชื่อไฟล์ หรือรับทางเรื่อง short)">เคยรับแล้ว</span>
                       <div class="hint">รับจากไฟล์ไม่ได้ — ถ้าของยังขาด ไปที่ short รอส่ง</div></div>
+                    <span v-else-if="l.zeroQty" class="hint">ไฟล์บอกยอดเล็กจนปัดเป็น 0 — ไม่มีอะไรให้รับ</span>
                     <b v-else>{{ l.qty }}</b></td>
                   <td><input v-model.trim="l.lot" class="mono" style="width:90px" :placeholder="wkH.date || 'วันนี้'"
                              title="เว้นว่าง = ใช้วันที่รับเข้าเป็นเลขล็อต"></td>
@@ -3560,7 +3566,10 @@ textarea{font:inherit}
                 <td class="mono" style="white-space:nowrap">{{ r.expiry_date || '' }}</td><td>{{ r.person }}</td>
                 <td class="hint">{{ r.memo }}<span v-if="r.voided"> · ยกเลิก: {{ r.void_reason }}</span></td>
                 <!-- ยกเลิกจากหน้า Log ได้เลย (เจ้าของสั่ง 19 พ.ย. 2026) — กล่องยืนยันตัวเดียวกับในการ์ด (ต้องใส่เหตุผล + ชื่อคนสั่ง) -->
-                <td class="noprint"><button v-if="!r.voided" class="btn" style="padding:2px 8px" @click="askVoid(r)">ยกเลิก</button></td>
+                <!-- รับเข้า: ยกเลิกไม่ได้ ขึ้น "—" ชี้เมาส์บอกทางออก (เจ้าของสั่ง 8 ธ.ค. 2026 · ใบ 3) -->
+                <td class="noprint"><span v-if="!r.voided && r.kind === 'receive'" class="hint" style="cursor:help;padding:0 8px"
+                      :title="voidBlockOf(r)" :data-lgnovoid="r.id">—</span><button
+                      v-else-if="!r.voided" class="btn" style="padding:2px 8px" @click="askVoid(r)">ยกเลิก</button></td>
               </tr></tbody>
             </table>
           </div>
@@ -3954,52 +3963,6 @@ textarea{font:inherit}
       </div>
 
       <!-- ════════ ยกเลิกรายการ ════════ -->
-      <!-- แก้ยอดรายการรับเข้า (เจ้าของสั่ง 3 ธ.ค. 2026) — ยกเลิกใบเดิม (ยังอยู่ใน Log ขีดฆ่า · B1) แล้วบันทึกจำนวนที่ถูกแทน · กฎ recvFixCheck -->
-      <div class="modal" v-if="rvFix.open" @click.self="rvFix.open=false">
-        <div class="modal-box" style="max-width:620px">
-          <h2 style="margin:0 0 10px">แก้รายการรับเข้า</h2>
-          <template v-if="rvFixSrc && rvFixRow">
-            <table class="mrp" style="margin-top:0"><tbody>
-              <tr><td class="hint" style="width:130px">วันที่</td><td class="mono">{{ localDate(rvFixSrc.at) }}</td></tr>
-              <tr><td class="hint">PO · P/N</td><td class="mono">{{ rvFix.po }} · {{ rvFix.pn || '—' }}</td></tr>
-              <tr><td class="hint">รหัส</td><td class="mono">{{ rvFix.code }} <span class="hint">{{ unitOf(rvFix.code) }}</span></td></tr>
-              <tr><td class="hint">ผู้รับ · ล็อต</td><td>{{ rvFixSrc.person || '—' }} · <span class="mono">{{ rvFixSrc.lot || '—' }}</span></td></tr>
-              <tr><td class="hint">จำนวนที่คีย์ไว้</td><td class="mono"><b>{{ mrpNum(rvFixSrc.qty) }}</b></td></tr>
-            </tbody></table>
-            <div v-if="rvFixPair" class="msg bad" style="margin:12px 0 0">ใบนี้เป็นคู่ทดแทนของคืนของ (มีใบส่งคืนคู่กัน) — แก้ยอดฝั่งเดียวไม่ได้ · ยกเลิกทั้งคู่แล้วทำคืนของใหม่</div>
-            <template v-else>
-              <div class="row" style="margin-top:12px">
-                <label class="f" style="width:170px">จำนวนที่ถูกต้อง
-                  <input v-model.number="rvFix.qty" type="number" step="any" min="0" class="mono" data-rvfix-qty></label>
-              </div>
-              <div class="msg bad" v-if="rvFixChk && rvFixChk.same" style="margin:10px 0 0">เท่าเดิม — ไม่มีอะไรให้แก้</div>
-              <div class="msg bad" v-else-if="rvFixChk && rvFixChk.qty !== null && rvFixChk.qty < 0" style="margin:10px 0 0">จำนวนติดลบไม่ได้</div>
-              <div class="msg bad" v-else-if="rvFixChk && rvFixChk.low" style="margin:10px 0 0" data-rvfix-low>
-                รับน้อยกว่าที่จ่ายไปแล้ว — คงเหลือ PO จะเป็น {{ mrpNum(rvFixChk.balAfter) }} · แก้ใบจ่ายของ PO นี้ก่อน
-                <template v-if="rvFixChk.minQty < rvFixChk.old">(ตอนนี้ลดได้ต่ำสุด {{ mrpNum(rvFixChk.minQty) }})</template></div>
-              <div class="msg" v-else-if="rvFixChk && rvFixChk.ok" style="margin:10px 0 0" data-rvfix-after
-                   :class="rvFixChk.overNeed > 0 ? 'warn' : 'ok'">
-                รับรวม PO นี้ {{ mrpNum(rvFixRow.recv) }} → <b>{{ mrpNum(rvFixChk.recvAfter) }}</b>
-                <template v-if="rvFixChk.overNeed !== null"> · ตาม BOM {{ mrpNum(rvFixRow.need) }}
-                  <b v-if="rvFixChk.overNeed > 0"> · เกิน {{ mrpNum(rvFixChk.overNeed) }}</b><b v-else-if="rvFixChk.overNeed === 0"> · พอดี</b></template>
-                <br>คงเหลือ PO นี้ {{ mrpNum(rvFixRow.bal) }} → <b>{{ mrpNum(rvFixChk.balAfter) }}</b></div>
-              <p v-if="rvFixShorts.length" class="hint" style="margin:8px 0 0" data-rvfix-short>
-                ผูกเรื่อง short {{ rvFixShorts.length }} เรื่อง — ยอดที่มาของเรื่องขยับตาม</p>
-              <div class="row" style="margin-top:12px">
-                <label class="f grow">เหตุผลที่แก้<input v-model="rvFix.reason" data-rvfix-why></label>
-                <label class="f" style="width:180px">ชื่อผู้แก้<input v-model.trim="rvFix.by" data-rvfix-by></label>
-              </div>
-              <p class="hint" v-if="rvFix.reason && rvFixWhy" style="color:var(--bad);margin:6px 0 0">{{ rvFixWhy }}</p>
-            </template>
-          </template>
-          <p v-else class="hint">ไม่พบรายการนี้แล้ว (อาจถูกยกเลิกไปแล้ว)</p>
-          <div class="row" style="margin-top:14px;justify-content:flex-end">
-            <button class="btn" @click="rvFix.open=false">ไม่แก้แล้ว</button>
-            <button class="btn primary" @click="rvFixSave" data-rvfix-save
-                    :disabled="!rvFixChk || !rvFixChk.ok || rvFixPair || !rvFix.by || !!rvFixWhy || rvFix.busy">บันทึกการแก้</button>
-          </div>
-        </div>
-      </div>
       <div class="modal" v-if="voidBox.row" @click.self="voidBox.row=null">
         <div class="modal-box" style="width:min(520px,100%)">
           <h2>ยกเลิกรายการนี้</h2>

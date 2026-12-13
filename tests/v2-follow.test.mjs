@@ -14,7 +14,7 @@ import { writeBuyPo } from '../v2/export/bincard.js';
 import { offsetShorts, pairIdOf, PAIR_SUFFIX, pairTwins, splitPairs, pairedInQty, pcCapLeft, reopenShort as reopenShortP } from '../v2/master/follow.js';
 import { buyRequest, REQ_FIELDS, cancelBuy } from '../v2/master/follow.js';
 import { FOLLOW_SEG, isStopSeg, stopCounts, followCounts, groupByPo, filterPick, followNote, newestDone, stopWhy, stopEvidence, overStopEvidence } from '../v2/master/follow.js';
-import { splitNoteTrace, returnBackProblem } from '../v2/master/follow.js';
+import { splitNoteTrace, returnBackProblem, userVoidBlock } from '../v2/master/follow.js';
 import { rowToFollow, planMatFollow } from '../v2/master/matfollow.js';
 import { cancelShort, cancelShortWarn, skipShort, stoppedShorts, restartShort, stopMarkOf, CANCEL_MARK, SKIP_MARK, SKIP_WHY, stopWhyProblem, WHY_MIN } from '../v2/master/follow.js';
 import { FOLLOW_KINDS, SHORT_TYPES, SOURCES, makeFollow, migrateFollow, migrateAll,
@@ -4249,6 +4249,51 @@ console.log('\n=== H3c. codex รอบ 2 ข้อ 3 · 4 · 6 · 7 · 8 (เ�
   ok("ไม่มีที่ไหนแจ้ง 'entries' แล้วบันทึกเรื่องในสามบรรทัดถัดไป · มาแล้ว / ทดแทน แจ้ง 'shorts'",
      stale.length === 0 && body.includes("db.announce('shorts')")
      && /db\.put\('entries', add\); entries\.value\.push\(\.\.\.add\); db\.announce\('shorts'\);/.test(appC), stale.join(' | '));
+}
+
+console.log('\n=== ใบ 3: คนกดยกเลิกใบรับเข้าไม่ได้ (เจ้าของสั่ง 8 ธ.ค. 2026 · 9 ธ.ค. นำเข้าผิดไม่ต้องมีทางแก้) ===');
+{
+  const sh = [
+    { id: 'S1', kind: 'short', entity: 'E1', receive_entry_id: 'r-arrive r-other' },
+    { id: 'S2', kind: 'short', entity: 'E1', receive_entry_id: 'r-dead', voided: true },
+    { id: 'O1', kind: 'over', entity: 'E1', receive_entry_id: 'r-over', return_entry_id: 'b-1' }
+  ];
+  const pair = pairIdOf('b-1');
+  const fileMsg = userVoidBlock({ id: 'r-file', kind: 'receive' }, sh);
+  ok('ใบรับเข้าจากไฟล์: บล็อก · บอกว่ายอดเป็นไปตามไฟล์', /^ใบรับเข้ายกเลิกไม่ได้ — /.test(fileMsg) && /เป็นไปตามไฟล์/.test(fileMsg), fileMsg);
+  const arr = userVoidBlock({ id: 'r-arrive', kind: 'receive' }, sh);
+  ok('ใบจาก "มาแล้ว" (อยู่ใน receive_entry_id ของเรื่อง short): บอกทาง "เอากลับ" ที่หน้า short รอส่ง ปุ่ม "ปิดแล้ว"',
+     /เอากลับ/.test(arr) && /short รอส่ง/.test(arr) && /"ปิดแล้ว"/.test(arr), arr);
+  ok('คู่ทดแทน (เลขที่ลงท้าย PAIR_SUFFIX): บอกให้ยกเลิกที่แถวส่งคืน Delta · เช็กก่อนเรื่อง short แม้จะอยู่ใน receive_entry_id ด้วย',
+     /ส่งคืน Delta/.test(userVoidBlock({ id: pair, kind: 'receive' }, [{ id: 'S9', kind: 'short', receive_entry_id: pair }])));
+  ok('เรื่อง short ที่ยกเลิกแล้ว / เรื่อง over ไม่นับเป็นที่มา → ข้อความแบบใบจากไฟล์',
+     userVoidBlock({ id: 'r-dead', kind: 'receive' }, sh) === fileMsg && userVoidBlock({ id: 'r-over', kind: 'receive' }, sh) === fileMsg);
+  ok('ชนิดอื่นยกเลิกได้ตามเดิม (คืน "") · ไม่มีรายการ / ไม่ส่งเรื่องมา ไม่ error',
+     ['issue', 'sendback', 'scrap', 'return', 'adjust', 'open'].every(k => userVoidBlock({ id: 'x', kind: k }, sh) === '')
+     && userVoidBlock(null, sh) === '' && /เป็นไปตามไฟล์/.test(userVoidBlock({ id: 'r', kind: 'receive' })));
+  ok('ไม่อ่าน note — ใบไฟล์ที่ note เขียนเหมือนใบ "มาแล้ว" ก็ยังได้ข้อความแบบใบจากไฟล์',
+     userVoidBlock({ id: 'r-file', kind: 'receive', note: 'รับจากเรื่อง short (กด "มาแล้ว")' }, sh) === fileMsg);
+
+  const appV = fs.readFileSync(new URL('../v2/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const htmlV = fs.readFileSync(new URL('../v2/index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const ask = appV.slice(appV.indexOf('function askVoid(r)'), appV.indexOf('const voidAfterAdjust'));
+  ok('askVoid: เช็ก voidBlockOf ก่อนเปิดกล่อง (บล็อก = แจ้งแล้วจบ ไม่ตั้ง voidBox.row)',
+     /const why = voidBlockOf\(r\);\s*if \(why\) \{ flash\(why, true\); return; \}\s*voidBox\.row = r;/.test(ask));
+  const dv = appV.slice(appV.indexOf('async function doVoid()'), appV.indexOf('// ── ยอดคงคลัง และการ์ด'));
+  ok('doVoid: เช็กซ้ำจากสมุดก่อน voidBundle (เครื่องที่จอค้างกล่องไว้จากรุ่นก่อน)',
+     dv.indexOf('voidBlockOf(src)') > 0 && dv.indexOf('voidBlockOf(src)') < dv.indexOf('voidBundle(src'));
+  ok('voidBlockOf = userVoidBlock กับเรื่องทั้งหมด · ส่งออกให้หน้าจอใช้เป็น title',
+     /const voidBlockOf = r => userVoidBlock\(r, shorts\.value\);/.test(appV) && /askVoid, voidBlockOf, doVoid/.test(appV));
+  // ปุ่มยกเลิกบนจอของแถวรับเข้าหายครบสามที่ (Log · การ์ดรายรหัส · ราย P/N) — ราย P/N กับ Log มีเทสของตัวเองใน v2-mrp / v2-core
+  const card = htmlV.slice(htmlV.indexOf('<tbody><tr v-for="r in cardShown"'), htmlV.indexOf('</tr></tbody>', htmlV.indexOf('<tbody><tr v-for="r in cardShown"')));
+  ok('การ์ดรายรหัส: แถวรับเข้าขึ้น "—" (title = voidBlockOf) · ปุ่มยกเลิกเป็น v-else',
+     /<span v-if="r\.kind === 'receive'"[^>]*:title="voidBlockOf\(r\)"[^>]*>—<\/span>\s*<button v-else class="btn void-soft"[^>]*\s*@click="askVoid\(r\)">ยกเลิก/.test(card));
+  const askAt = [...htmlV.matchAll(/askVoid\(/g)].length;
+  ok('ไม่มีปุ่ม askVoid ใหม่โผล่ (Log · การ์ดรายรหัส · ราย P/N = 3 ใน html)', askAt === 3, String(askAt));
+  // แถม (ผู้ตรวจ #247 รอบ 6 ข้อ 1): บรรทัดที่ไฟล์บอกยอดปัดแล้วเป็นศูนย์ ไม่มีปุ่มที่กดแล้วไม่เกิดอะไร
+  ok('หน้ารับเข้า + รับเข้ารวม: บรรทัด zeroQty ขึ้นข้อความ ก่อนปุ่ม / ยอด',
+     /<span v-else-if="l\.zeroQty" class="hint">ไฟล์บอกยอดเล็กจนปัดเป็น 0[^<]*<\/span>\s*<button v-else-if="Number\(l\.issued\) > 0"/.test(htmlV)
+     && /<span v-else-if="l\.zeroQty" class="hint">ไฟล์บอกยอดเล็กจนปัดเป็น 0[^<]*<\/span>\s*<b v-else>\{\{ l\.qty \}\}<\/b>/.test(htmlV));
 }
 
 console.log(`\n${fail === 0 ? '>>> ผ่านทั้งหมด' : '>>> มีข้อที่ไม่ผ่าน'} (${pass} ผ่าน · ${fail} ตก)`);
