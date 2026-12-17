@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-13.1">
+<meta name="app-version" content="2026-12-16.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -4534,7 +4534,8 @@ textarea{font:inherit}
             <div class="dfx-ev">
               <div><span class="hint">ยอดที่ยังค้างในเรื่อง</span><b class="mono">{{ mrpNum(dfxDrop.remain) }} <span class="hint">{{ dfx.s.unit }}</span></b></div>
               <span class="arr">→</span>
-              <div class="bad"><span class="hint">ยอดที่เกินจริงตอนนี้</span><b class="mono">{{ mrpNum(dfxDrop.to) }} <span class="hint">{{ dfx.s.unit }}</span></b>
+              <div class="bad"><span class="hint">ยอดที่เกินจริงตอนนี้</span><b class="mono">{{ mrpNum(Math.max(0, dfxDrop.real)) }} <span class="hint">{{ dfx.s.unit }}</span></b>
+                <span v-if="dfxDrop.real !== dfxDrop.to && dfxDrop.real > 0" class="hint" data-dfx-tiny>ต่ำกว่า {{ OVER_MIN }} ถือว่าไม่เกิน</span>
                 <template v-for="c in [foCalcRowOf(dfx.s.po, dfx.s.code)]" :key="'c'">
                   <span v-if="c" class="hint mono">รับเข้า {{ mrpNum(c.recv) }}<template v-if="c.sentBack"> − คืนไปแล้ว {{ mrpNum(c.sentBack) }}</template> − BOM {{ mrpNum(c.bom_qty) }}</span></template></div>
             </div>
