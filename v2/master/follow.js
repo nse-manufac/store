@@ -1103,12 +1103,25 @@ const stopReason = (mark, why) => txt(why) ? mark + MARK_SEP + txt(why) : mark;
  * เจ้าของเลือกข้อ 2: มีตัวหนังสือไทยหรืออังกฤษอย่างน้อย 1 ตัว + ยาวอย่างน้อย 5 ตัวอักษรไม่นับช่องว่าง
  * กัน "-" "." "123" "ก" "ไม่" · เรื่องเก่าที่หยุดไว้โดยไม่มีเหตุผล stopMarkOf ยังอ่านได้เหมือนเดิม */
 export const WHY_MIN = 5;
-/** '' = เหตุผลใช้ได้ · ไม่งั้นคืนข้อความบอกว่าทำไมไม่ผ่าน (จอใช้ถามซ้ำ) */
-export function stopWhyProblem(why) {
+/** รูปเหตุผลขั้นต่ำ (มีตัวหนังสือ · ยาวพอ) — ใช้ทั้งเหตุผลที่คนพิมพ์และที่ระบบเขียนเอง */
+function whyShape(why) {
   const s = txt(why);
   if (!s) return 'ต้องพิมพ์เหตุผลก่อนกดตกลง';
   if (!/[A-Za-zก-ฮ]/.test(s)) return 'เหตุผลต้องมีตัวหนังสือ — "-" "." หรือตัวเลขอย่างเดียวใช้ไม่ได้';
   if (s.replace(/\s/g, '').length < WHY_MIN) return `เหตุผลสั้นเกินไป — พิมพ์อย่างน้อย ${WHY_MIN} ตัวอักษร`;
+  return '';
+}
+/** '' = เหตุผลที่คนพิมพ์ใช้ได้ · ไม่งั้นคืนข้อความบอกว่าทำไมไม่ผ่าน (จอใช้ถามซ้ำ)
+ *  ⚠️ คำนำหน้าลดยอด (DROP_WHY / DROP_WHY_SHORT) เป็นของระบบเท่านั้น — dropToOf อ่าน N จากข้อความนี้เป็นเพดาน "ไม่ขึ้นอีก"
+ *     คนพิมพ์เองแล้วเพดานเพี้ยนตามเลขที่พิมพ์ (codex R2-1 · เกณฑ์ 5.6) · ตัวลดยอดของระบบผ่าน cancelStop(…, sys = true) */
+export function stopWhyProblem(why) {
+  const bad = whyShape(why);
+  if (bad) return bad;
+  const s = txt(why);
+  if (s.startsWith(DROP_WHY_SHORT) || s.startsWith(DROP_WHY)) {
+    return `ข้อความที่ขึ้นต้นด้วย "${DROP_WHY_SHORT}" / "${DROP_WHY}" ระบบใช้จดการลดยอดเอง — พิมพ์เหตุผลด้วยคำของตัวเอง`
+      + ' · ถ้ายอดค้างไม่ตรงกับที่ขาด/เกินจริง ใช้ปุ่มแดง "ลดยอดเรื่อง…" ในแถวนั้น';
+  }
   return '';
 }
 /* ปุ่ม "ไม่ติดตาม" ไม่ถามเหตุผล (เจ้าของสั่ง 28 พ.ย. 2026) — ปุ่มนี้มีไว้เคลียร์ยอดน้อยอย่างเดียว เหตุผลมีแค่ข้อเดียว
@@ -1282,7 +1295,10 @@ export function cancelShortWarn(row, calc) {
 export function cancelShort(row, opts = {}) { return cancelStop(row, 'short', opts); }
 /** ยกเลิกเรื่อง over ที่ตั้งแล้ว — กติกาเดียวกับ short (เจ้าของสั่ง 5 พ.ย. 2026) */
 export function cancelOver(row, opts = {}) { return cancelStop(row, 'over', opts); }
-function cancelStop(row, kind, { by = '', why = '' } = {}) {
+/* sys = เหตุผลที่ระบบเขียนเอง (overDropFix / shortDropFix) — ตรวจแค่รูป ไม่กันคำนำหน้าลดยอด
+ * ⚠️ ต้องเป็นพารามิเตอร์ตัวที่สี่แยกจาก opts เสมอ · cancelShort / cancelOver ส่งแค่ opts
+ *    ถ้าอ่านจาก opts จอส่ง { sys: true } มาแล้วข้ามด่านเหตุผลของคนได้ (เกณฑ์ 5.6) */
+function cancelStop(row, kind, { by = '', why = '' } = {}, sys = false) {
   if (!row || row.kind !== kind) throw new Error(`ใช้ได้กับเรื่อง ${kind} เท่านั้น`);
   if (row.voided) throw new Error('เรื่องนี้ถูกยกเลิกไปแล้ว');
   if (statusOf(row) === 'done') throw new Error(kind === 'over' ? 'เรื่องนี้คืนครบแล้ว — ไม่ต้องยกเลิก' : 'เรื่องนี้ปิดไปแล้ว — ไม่ต้องยกเลิก');
@@ -1292,7 +1308,8 @@ function cancelStop(row, kind, { by = '', why = '' } = {}) {
   if (!txt(row.entity)) throw new Error('เรื่องนี้ยังไม่รู้ว่าเป็นของนิติบุคคลไหน — เลือกนิติบุคคลที่หัวจอ '
     + 'แล้วกดปุ่ม "เป็นของ" ในการ์ด "ยังไม่รู้ว่าเป็นของนิติบุคคลไหน" ที่หัวแท็บก่อน แล้วค่อยยกเลิก (INVARIANTS A3)');
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครยกเลิก');
-  needWhy(why);
+  if (sys === true) { const bad = whyShape(why); if (bad) throw new Error(bad); }
+  else needWhy(why);
   return voidFollow(row, { by, reason: stopReason(CANCEL_MARK, why) });
 }
 
@@ -1384,7 +1401,8 @@ export function restartShort(rec, { by = '', date = '', at = '', follows = null 
   // ⚠️ ยอดที่ยังค้าง ไม่ใช่ qty เต็มของเรื่องเดิม — makeFollow ตั้ง done_qty เป็น 0 และล้าง receive_entry_id
   //    ถ้าส่ง qty เต็มไป ยอดที่กด "มาแล้ว" รับเข้าคลังไปแล้วจะถูกนับใหม่ได้อีก = คงคลังเกินจริง (ผู้ตรวจ #146 รอบ 2 ข้อ 1)
   // G3 — แผง "เพิ่มเรื่องเอง" ถูกตัดแล้ว (เจ้าของสั่ง 8 ธ.ค. 2026) ห้ามชี้ไปที่นั่น · ชี้ปุ่ม/แท็บที่มีบนจอจริง
-  if (!(remainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่มียอดค้าง (ไม่ได้บอกจำนวน หรือของมาครบแล้ว) จึงกลับมาติดตามไม่ได้ — '
+  // เช็กด้วยยอดเดียวกับที่จะตั้งจริง (stopRemainOf) — เรื่องที่ลดยอดหลังมาแล้วบางส่วน remainOf อาจเป็น 0 ทั้งที่ N > 0 (Tess #246 ข้อ 1)
+  if (!(stopRemainOf(rec) > 0)) throw new Error('เรื่องนี้ไม่มียอดค้าง (ไม่ได้บอกจำนวน หรือของมาครบแล้ว) จึงกลับมาติดตามไม่ได้ — '
     + 'ถ้ายังขาดจริง ดูปุ่ม "ต้องตั้งเรื่อง" หรือนำเข้าที่แท็บ "นำเข้าใบแจ้งของ Delta"');
   if (follows && openPairFor(follows, 'short', rec.entity, rec.po, rec.code)) {
     throw new Error(`PO ${txt(rec.po)} · ${txt(rec.code)} มีเรื่อง short เปิดอยู่แล้ว`);
@@ -1481,8 +1499,8 @@ export function shortDiffExplainer(calcRows, follows, bomRowOf) {
      *   ไฟล์ทับช่องหมายเหตุทุกครั้งที่ทับตัวเลข (fields.note ใน planMatFollow) และ planMatFollow เป็นทางเดียว
      *   ที่ทับสามช่องแช่แข็ง + ช่องหมายเหตุของเรื่องที่มีอยู่แล้ว (ไล่ทุกที่ที่เขียนสามช่องนี้และ note แล้ว
      *   ไม่มีช่องแก้หมายเหตุบนจอ · reopenFollow / restartShort ยก base เดิมมา · migrateFollow ไม่แตะ)
-     *   และ bom_qty เขียนจาก 4 ที่เท่านั้น (fromShortRow · fromOverRow · restartShort · restartOver)
-     *   แถวที่เข้ากิ่ง canBom จึงเป็นแถว auto กับลูกของมันเท่านั้น
+     *   และ bom_qty เขียนจาก 6 ที่เท่านั้น (fromShortRow · fromOverRow · restartShort · restartOver · overDropFix · shortDropFix)
+     *   แถวที่เข้ากิ่ง canBom จึงเป็นแถว auto กับลูกของมัน และเรื่องที่ตั้งใหม่ตอนลดยอด (DROP_NEW_NOTE · แช่ need/have/order ตอนลด)
      * ⚠️ ห้ามเอารูปยอด (order_qty − recv_qty ≈ qty) มาเป็นสัญญาณร่วม — เคยทำแล้วพลาดสองทาง (ผู้ตรวจ #209 รอบ 4 ข้อ 1)
      *    restartShort ยกยอดแช่แข็งกับ base มาครบ แต่ตั้ง qty = ยอดที่ยังค้าง รูปยอดจึงหลุดทันทีที่กด "มาแล้ว" ไว้ก่อนยกเลิก
      *    แล้วเรื่องที่ "กลับมาติดตาม" ตกมากิ่งล่างแล้วกุเหตุชุดเดิมกลับมาทั้งดุ้น (ปุ่มที่ cancelShortWarn แนะให้พนักงานกดเอง)
@@ -1495,7 +1513,8 @@ export function shortDiffExplainer(calcRows, follows, bomRowOf) {
     const cutM = /cut\s*return\s*:?\s*(-?[\d,.]+)/i.exec(base);
     const cutN = cutM ? Number(String(cutM[1]).replace(/,/g, '')) : null;
     const cut = cutN != null && isFinite(cutN) ? cutN : null;
-    const deltaShaped = canBom && base !== SYS_SHORT_NOTE;
+    // เรื่องจากปุ่มลดยอด (DROP_NEW_NOTE) แช่ยอดตามสูตรไว้ตอนลด ไม่ได้มาจากไฟล์ Delta — ห้ามขึ้นเหตุ MAT'L FOLLOWING
+    const deltaShaped = canBom && base !== SYS_SHORT_NOTE && base !== DROP_NEW_NOTE;
     if (deltaShaped) {
       out.push(`ยอดในเรื่อง ${n(q)} มาจากไฟล์ MAT'L FOLLOWING ของ Delta (สั่ง ${n(fo)} · ส่งจริง ${n(fr)}${cut != null ? ` · หัก Cut Return ${n(cut)}` : ''}) ไม่ใช่ยอดตอนตั้งเรื่อง`
         + (done > 0 ? ` (มาแล้ว ${n(done)} ยังค้าง ${n(remain)})` : '')
@@ -2413,54 +2432,102 @@ export function stopRemainOf(f) {
 }
 
 /**
- * เรื่อง over ที่ยอดเกินจริงตอนนี้น้อยกว่ายอดที่ยังค้าง — คืน Map(id → { remain, real, to })
- * calcOf(po, code) = แถว overAll (withVoided) ของคู่นั้น · null / why = คิดไม่ได้ ไม่จับ
- *   real = รับเข้า − คืนไปแล้ว − ตาม BOM (ติดลบได้) · to = ยอดที่ควรค้าง (ไม่ต่ำกว่า 0)
- * ⚠️ คู่ที่มีเรื่องเปิดซ้อนกันหลายเรื่องไม่จับ — แบ่งยอดเกินให้เรื่องไหนไม่ได้ · การ์ด "เรื่องซ้ำที่ค้างอยู่" จัดการก่อน
- * ⚠️ ยอดเกิน "เพิ่มขึ้น" หลังตั้งเรื่องไม่อยู่ในนี้ (เจ้าของยังไม่ได้สั่ง)
+ * ตัวจับร่วมของ overDrops / shortDrops — เรื่องที่ยังเปิด (open / partial · ไม่ยกเลิก) ชนิด kind ของนิติบุคคลนี้
+ * คืน [{ f, c }] · c = calcOf(po, code) ที่คิดได้ (null / why = ข้าม)
+ * ⚠️ คู่ที่มีเรื่องเปิดซ้อนกันหลายเรื่องไม่จับ — แบ่งยอดให้เรื่องไหนไม่ได้ · การ์ด "เรื่องซ้ำที่ค้างอยู่" จัดการก่อน
  */
-export function overDrops(follows, calcOf, { entity } = {}) {
-  const out = new Map();
-  if (!txt(entity) || typeof calcOf !== 'function') return out;
-  const open = (follows || []).filter(f => f && f.kind === 'over' && f.entity === entity && !f.voided
+function dropsOf(follows, kind, calcOf, entity) {
+  if (!txt(entity) || typeof calcOf !== 'function') return [];
+  const open = (follows || []).filter(f => f && f.kind === kind && f.entity === entity && !f.voided
                                            && ['open', 'partial'].includes(statusOf(f)));
   const n = new Map();
   for (const f of open) { const k = pairKey(f.po, f.code); n.set(k, (n.get(k) || 0) + 1); }
+  const out = [];
   for (const f of open) {
     if (n.get(pairKey(f.po, f.code)) > 1) continue;
     const c = calcOf(f.po, f.code);
-    if (!c || c.why || c.over == null || !isFinite(Number(c.over))) continue;
-    const remain = remainOf(f), real = round5(Number(c.over));
-    if (real > remain - 5e-4) continue;
-    out.set(f.id, { remain, real, to: Math.max(0, real) });
+    if (!c || c.why) continue;
+    out.push({ f, c });
   }
   return out;
 }
 
 /**
- * เหตุที่ยอดเกินลดลง — รับเข้า / ยกเลิกรับเข้า / ส่งคืนที่ไม่ใช่ของเรื่องนี้ หลังตั้งเรื่อง + ยอดตาม BOM ที่เปลี่ยน
- * คืน [{ at, act: 'recv' | 'void-recv' | 'back' | 'bom', qty, by, why, from }] เรียงตามเวลาที่คีย์จริง (created_at)
- * calc = แถว overAll ตอนนี้ (ใช้เทียบ BOM กับที่แช่ไว้ตอนตั้งเรื่อง)
+ * เรื่อง over ที่ยอดเกินจริงตอนนี้น้อยกว่ายอดที่ยังค้าง — คืน Map(id → { remain, real, to })
+ * calcOf(po, code) = แถว overAll (withVoided) ของคู่นั้น · null / why = คิดไม่ได้ ไม่จับ
+ *   real = รับเข้า − คืนไปแล้ว − ตาม BOM (ติดลบได้) · to = ยอดที่ควรค้าง (ไม่ต่ำกว่า 0)
+ * ⚠️ คู่ที่มีเรื่องเปิดซ้อนกันหลายเรื่องไม่จับ — แบ่งยอดเกินให้เรื่องไหนไม่ได้ · การ์ด "เรื่องซ้ำที่ค้างอยู่" จัดการก่อน
+ * ⚠️ ยอดเกิน "เพิ่มขึ้น" หลังตั้งเรื่องไม่อยู่ในนี้ (เจ้าของยังไม่ได้สั่ง)
+ * เกินจริงต่ำกว่า OVER_MIN (เศษ) = ถือ 0 → ปิดเรื่อง ไม่ตั้งเรื่องใหม่ (เจ้าของตอบ 11 ธ.ค. 2026 ข้อ 6 · เกณฑ์ 5.2)
  */
-export function overDropCauses(row, entries, calc = null) {
+export function overDrops(follows, calcOf, { entity } = {}) {
+  const out = new Map();
+  for (const { f, c } of dropsOf(follows, 'over', calcOf, entity)) {
+    if (c.over == null || !isFinite(Number(c.over))) continue;
+    const remain = remainOf(f), real = round5(Number(c.over));
+    if (real > remain - 5e-4) continue;
+    out.set(f.id, { remain, real, to: real < OVER_MIN ? 0 : Math.max(0, real) });
+  }
+  return out;
+}
+
+/**
+ * เรื่อง short ที่ยอดขาดจริงตอนนี้น้อยกว่ายอดที่ยังค้าง — คืน Map(id → { remain, real, to }) รูปเดียวกับ overDrops
+ * calcOf(po, code) = แถว shortAll(..., { all: true }) ทั้งแถว (ต้อง all ไม่งั้นแถว tiny ไม่ถูกคืน)
+ *   real = ยอดขาดตามสูตร (c.short) · to = ยอดที่ควรค้าง
+ * ⚠️ เรื่องที่ไม่บอกจำนวน (qty 0 · ยอดค้าง 0) ไม่จับ — ไม่มียอดให้ลด
+ * ⚠️ แถวเศษ (c.tiny จาก shortAll · เกณฑ์เศษของหน่วย เฉพาะที่รับมาแล้วบ้าง) = ถือว่าขาด 0 และนับว่าต่างเสมอ (เกณฑ์ 4.6)
+ *    ห้ามใช้ 0.0005 เป็นเกณฑ์เศษ — นั่นคือเกณฑ์ "เท่ากัน" ของการปัด (A2)
+ */
+export function shortDrops(follows, calcOf, { entity } = {}) {
+  const out = new Map();
+  for (const { f, c } of dropsOf(follows, 'short', calcOf, entity)) {
+    if (c.short == null || !isFinite(Number(c.short))) continue;
+    const remain = remainOf(f), real = round5(Number(c.short)), tiny = c.tiny === true;
+    if (!(remain > 0)) continue;
+    if (!tiny && real > remain - 5e-4) continue;
+    out.set(f.id, { remain, real, to: tiny ? 0 : Math.max(0, real) });
+  }
+  return out;
+}
+
+/**
+ * เหตุที่ยอดเกิน / ขาดลดลง หลังตั้งเรื่อง + ยอดตาม BOM ที่เปลี่ยน
+ * คืน [{ at, act: 'recv' | 'void-recv' | 'back' | 'bom', qty, by, why, from }] เรียงตามเวลาที่คีย์จริง (created_at)
+ * calc = แถวคำนวณตอนนี้ (ใช้เทียบ BOM กับที่แช่ไว้ตอนตั้งเรื่อง) · over = แถว overAll (bom_qty) · short = แถว shortAll (need)
+ *   over: รับเข้า / ยกเลิกรับเข้า / ส่งคืนที่ไม่ใช่ของเรื่องนี้ (return_entry_id)
+ *   short: รับเข้า / ยกเลิกรับเข้า ที่ไม่ใช่ของปุ่ม "มาแล้ว" · ไม่นับ sendback (ของฝั่ง over · เกณฑ์ 5.8)
+ *     ⚠️ ตัดรับเข้าที่ id อยู่ใน receive_entry_id ของทุกเรื่อง short ของคู่ + นิติบุคคลนี้ รวมที่ยกเลิกแล้ว (ส่ง follows)
+ *        ไม่ส่ง follows = ใช้แค่ของ row · "ยกเลิกรับเข้า" ยังนับ (ข้อมูลเก่า / ระบบยกเลิกเองตอนเอากลับ — H4)
+ */
+export function overDropCauses(row, entries, calc = null, { follows = null } = {}) {
   if (!row) return [];
+  const short = row.kind === 'short';
   const k = pairKey(row.po, row.code), at = txt(row.created_at), out = [];
-  const own = new Set(idsOf(row.return_entry_id));
+  const own = new Set(idsOf(short ? row.receive_entry_id : row.return_entry_id));
+  if (short) {
+    for (const f of follows || []) {
+      if (f && f.kind === 'short' && f.entity === row.entity && pairKey(f.po, f.code) === k) {
+        for (const id of idsOf(f.receive_entry_id)) own.add(id);
+      }
+    }
+  }
   for (const e of entries || []) {
     if (!e || e.entity !== row.entity || pairKey(e.doc_ref, e.material_code) !== k) continue;
-    if (e.kind !== 'receive' && e.kind !== 'sendback') continue;
+    if (e.kind !== 'receive' && (short || e.kind !== 'sendback')) continue;
     const q = round5(Number(e.qty) || 0), made = txt(e.created_at) || txt(e.at);
     if (e.kind === 'sendback') {
       if (!e.voided && !own.has(e.id) && made > at) out.push({ at: made, act: 'back', qty: q, by: txt(e.person), why: '' });
       continue;
     }
-    if (made > at) out.push({ at: made, act: 'recv', qty: q, by: txt(e.person), why: '' });
+    if (made > at && !(short && own.has(e.id))) out.push({ at: made, act: 'recv', qty: q, by: txt(e.person), why: '' });
     if (e.voided && txt(e.void_at) > at) out.push({ at: txt(e.void_at), act: 'void-recv', qty: q, by: txt(e.void_by), why: txt(e.void_reason) });
   }
   out.sort((a, b) => a.at.localeCompare(b.at));
   const was = row.bom_qty == null || row.bom_qty === '' ? null : Number(row.bom_qty);
-  if (calc && calc.bom_qty != null && was != null && isFinite(was) && Math.abs(round5(was) - round5(Number(calc.bom_qty))) >= 5e-4) {
-    out.push({ at: '', act: 'bom', qty: round5(Number(calc.bom_qty)), by: '', why: '', from: round5(was) });
+  const nowBom = calc ? (short ? calc.need : calc.bom_qty) : null;
+  if (nowBom != null && was != null && isFinite(was) && Math.abs(round5(was) - round5(Number(nowBom))) >= 5e-4) {
+    out.push({ at: '', act: 'bom', qty: round5(Number(nowBom)), by: '', why: '', from: round5(was) });
   }
   return out;
 }
@@ -2469,29 +2536,73 @@ function causeLine(c) {
   if (c.act === 'bom') return `ยอดตาม BOM ${c.from} → ${c.qty}`;
   return `${CAUSE_TXT[c.act]} ${c.qty}` + (c.why ? ` (${c.why})` : '');
 }
+/** เหตุผลที่ระบบเขียนตอนลดยอด — "<คำนำหน้า> X เหลือ N · สาเหตุสูงสุด 3 บรรทัด" เลขดิบไม่มีจุลภาค (DROP_RE อ่านกลับ) */
+function dropWhy(prefix, d, causes) {
+  const lines = causes.map(causeLine);
+  return `${prefix} ${d.remain} เหลือ ${d.to}` + (lines.length ? ' · ' + lines.slice(0, 3).join(' · ') + (lines.length > 3 ? ' …' : '') : '');
+}
+/* ⚠️ เรื่องใหม่ต้องตั้ง "หลัง" เวลายกเลิกเรื่องเดิมจริง ๆ — ตั้งมิลลิวินาทีเดียวกันแล้ว stoppedOf / stopGate ไม่นับว่ามีเรื่องใหม่
+ *    เรื่องเดิมจะค้างในปุ่มกรอง "ยกเลิกแล้ว" คู่กับเรื่องใหม่ที่รอคืน (เจอตอนกดทดสอบ 8 ธ.ค. 2026) */
+const afterVoid = (old, at) => txt(at) > old.void_at ? txt(at) : new Date(Date.parse(old.void_at) + 1).toISOString();
+/* เรื่องฉบับล่าสุดที่จะยกเลิก + ด่านกดซ้อน — follows = ข้อมูลล่าสุดตอนกด (ไม่ส่ง = ใช้ row ตามเดิม)
+ * ⚠️ ต้องยกเลิกฉบับใน follows ไม่ใช่ row ที่จอถือไว้ — อีกเครื่องกด "มาแล้ว" / "คืนแล้ว" แล้วซิงค์เข้ามาก่อนยืนยัน
+ *    ยกเลิกจากสำเนาเก่าแล้ว done_qty / receive_entry_id / return_entry_id ถูกทับกลับเป็นค่าเก่า ประวัติหาย (codex 16 ธ.ค. 2026 ข้อ 1)
+ * ⚠️ อีกแท็บ / เครื่องลดไปแล้ว (เรื่องนี้ยกเลิก หรือมีเรื่องเปิดอื่นของคู่นี้) = โยน ไม่เขียนอะไร */
+function dropGate(row, kind, follows) {
+  if (!follows) return row;
+  const cur = follows.find(f => f && f.id === row.id) || row;
+  const other = openPairFor(follows.filter(f => f && f.id !== row.id), kind, cur.entity, cur.po, cur.code);
+  if (cur.voided || other) {
+    throw new Error(`PO ${txt(cur.po)} · ${txt(cur.code)} ถูกลดยอด / ยกเลิกไปแล้ว หรือมีเรื่อง ${kind} อื่นเปิดอยู่ (อาจกดจากอีกแท็บหรืออีกเครื่อง)`
+      + ' — ดูยอดค้างในแถวของเรื่องที่เปิดอยู่ หรือจัดการที่การ์ด "เรื่องซ้ำที่ค้างอยู่" ก่อน');
+  }
+  return cur;
+}
 
 /**
  * ลดยอดเรื่องให้เท่ายอดที่เกินจริง — คืน { old, fresh } ให้ผู้เรียกบันทึก old ก่อน แล้วค่อย fresh
  *   old   = เรื่องเดิมยกเลิก (ปุ่มกรอง "ยกเลิกแล้ว") เหตุผล "ยอดเกินลดลงจาก X เหลือ N · เหตุ…"
  *   fresh = เรื่องใหม่ยอด N (null เมื่อ N = 0 = ปิดเรื่อง ไม่เกินแล้ว)
  * ⚠️ บันทึก fresh ไม่สำเร็จ กู้ได้ด้วย "กลับมาติดตาม" ที่เรื่องเดิม — ได้ยอด N (stopRemainOf) ไม่ใช่ X
+ * ⚠️ follows = ข้อมูลล่าสุดตอนกด — ยกเลิกฉบับล่าสุด · กดซ้อนจากอีกแท็บ / เครื่อง = ไม่เขียนอะไร (dropGate)
  */
 export function overDropFix(row, calc, entries, { by = '', at = '', date = '', follows = null } = {}) {
   if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอด');
   if (!row || row.kind !== 'over') throw new Error('ใช้ได้กับเรื่อง over เท่านั้น');
-  const d = overDrops(follows || [row], () => calc, { entity: row.entity }).get(row.id);
+  const cur = dropGate(row, 'over', follows);
+  const d = overDrops(follows || [cur], () => calc, { entity: cur.entity }).get(cur.id);
   if (!d) throw new Error('ยอดเกินจริงไม่ได้น้อยกว่ายอดที่ค้างแล้ว — ไม่ต้องแก้');
-  const causes = overDropCauses(row, entries, calc).map(causeLine);
-  const why = `${DROP_WHY} ${d.remain} เหลือ ${d.to}` + (causes.length ? ' · ' + causes.slice(0, 3).join(' · ') + (causes.length > 3 ? ' …' : '') : '');
-  const old = cancelOver(row, { by, why });
-  /* ⚠️ เรื่องใหม่ต้องตั้ง "หลัง" เวลายกเลิกเรื่องเดิมจริง ๆ — ตั้งมิลลิวินาทีเดียวกันแล้ว stoppedOf / stopGate ไม่นับว่ามีเรื่องใหม่
-   *    เรื่องเดิมจะค้างในปุ่มกรอง "ยกเลิกแล้ว" คู่กับเรื่องใหม่ที่รอคืน (เจอตอนกดทดสอบ 8 ธ.ค. 2026) */
-  const later = new Date(Date.parse(old.void_at) + 1).toISOString();
+  const old = cancelStop(cur, 'over', { by, why: dropWhy(DROP_WHY, d, overDropCauses(cur, entries, calc)) }, true);
   const fresh = d.to > 0 ? makeFollow({
-    kind: 'over', entity: row.entity, source: txt(row.source) || 'auto',
-    code: row.code, po: row.po, part_no: row.part_no, unit: row.unit, qty: d.to,
-    order_qty: calc.order != null ? calc.order : row.order_qty, bom_qty: calc.bom_qty, recv_qty: calc.recv,
-    note: DROP_NEW_NOTE, by, now: txt(at) > old.void_at ? txt(at) : later, date
+    kind: 'over', entity: cur.entity, source: txt(cur.source) || 'auto',
+    code: cur.code, po: cur.po, part_no: cur.part_no, unit: cur.unit, qty: d.to,
+    order_qty: calc.order != null ? calc.order : cur.order_qty, bom_qty: calc.bom_qty, recv_qty: calc.recv,
+    note: DROP_NEW_NOTE, by, now: afterVoid(old, at), date
+  }) : null;
+  return { old, fresh, drop: d };
+}
+
+/**
+ * ลดยอดเรื่อง short ให้เท่ายอดที่ขาดจริง — ท่าเดียวกับ overDropFix · คืน { old, fresh, drop } บันทึก old ก่อน fresh
+ *   calc = แถว shortAll(..., { all: true }) ของคู่นี้ · fresh แช่ order / need / have ตอนลด (shortDiffExplainer อ่าน)
+ * ⚠️ ไม่สร้างรายการในสมุด ไม่เรียก "มาแล้ว" — คลังไม่เปลี่ยน (A1 · H1)
+ * ⚠️ ด่านนิติบุคคลต้องมาก่อนตัวจับ — shortDrops กรองแถวไม่มีนิติบุคคลทิ้ง แล้วจะได้ข้อความ "ไม่ต้องแก้" ที่ไม่บอกทาง (A3)
+ * ⚠️ follows = ข้อมูลล่าสุดตอนกด — ยกเลิกฉบับล่าสุด · กดซ้อนจากอีกแท็บ / เครื่อง = ไม่เขียนอะไร (dropGate)
+ */
+export function shortDropFix(row, calc, entries, { by = '', at = '', date = '', follows = null } = {}) {
+  if (!txt(by)) throw new Error('ใส่ชื่อในช่อง "ผู้บันทึก" ก่อน — ต้องบอกว่าใครแก้ยอด');
+  if (!row || row.kind !== 'short') throw new Error('ใช้ได้กับเรื่อง short เท่านั้น');
+  const cur = dropGate(row, 'short', follows);
+  if (!txt(cur.entity)) cancelStop(cur, 'short', { by, why: DROP_WHY_SHORT }, true);   // โยนข้อความเดิมที่บอกทาง (ปุ่ม "เป็นของ")
+  const d = shortDrops(follows || [cur], () => calc, { entity: cur.entity }).get(cur.id);
+  if (!d) throw new Error('ยอดขาดจริงไม่ได้น้อยกว่ายอดที่ค้างแล้ว — ไม่ต้องแก้');
+  const why = dropWhy(DROP_WHY_SHORT, d, overDropCauses(cur, entries, calc, { follows }));
+  const old = cancelStop(cur, 'short', { by, why }, true);
+  const fresh = d.to > 0 ? makeFollow({
+    kind: 'short', type: txt(cur.type) || 'ขาด', entity: cur.entity, source: txt(cur.source) || 'auto',
+    code: cur.code, po: cur.po, part_no: cur.part_no, unit: cur.unit, eta: cur.eta, qty: d.to,
+    order_qty: calc.order, bom_qty: calc.need, recv_qty: calc.have,
+    note: DROP_NEW_NOTE, by, now: afterVoid(old, at), date
   }) : null;
   return { old, fresh, drop: d };
 }
