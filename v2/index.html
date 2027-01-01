@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-13.1">
+<meta name="app-version" content="2027-01-01.1">
 <title>ระบบ Bin Card v2</title>
 
 <!--
@@ -604,6 +604,15 @@ textarea{font:inherit}
                 แก้หน่วยในไฟล์แล้วลากเข้ามาใหม่</span>
             </div>
 
+            <div class="msg warn" v-if="inc.sum.selfPn.length" style="margin:10px 0 0">
+              <b>{{ inc.sum.selfPn.length }} บรรทัดไม่เข้า เพราะช่องรหัสวัตถุดิบเป็น P/N ของใบนั้นเอง</b>
+              <div class="hint mono" style="margin-top:4px">
+                {{ inc.sum.selfPn.slice(0,8).map(r => r.pn + ' (ชีต ' + r.sheet + ')').join(' · ') }}
+                <span v-if="inc.sum.selfPn.length>8"> … อีก {{ inc.sum.selfPn.length-8 }}</span>
+              </div>
+              <span class="hint">แก้รหัสในไฟล์ให้เป็นวัตถุดิบตัวจริง แล้วลากเข้ามาใหม่</span>
+            </div>
+
             <div class="msg warn" v-if="inc.sum.noUsage.length" style="margin:10px 0 0">
               <b>{{ inc.sum.noUsage.length }} บรรทัดไม่ได้กรอกยอดต่อชิ้น จึงไม่เข้า</b>
               <div class="hint mono" style="margin-top:4px">
@@ -693,14 +702,15 @@ textarea{font:inherit}
           <div class="card" v-if="inc.data && inc.data.ok">
             <h2>ทะเบียนวัตถุดิบจากชีต data</h2>
             <p class="hint" style="margin:2px 0 10px">
-              ชีตนี้มี {{ inc.data.items.length.toLocaleString() }} รหัสที่ใช้ได้
-              (ตัดของทำเองช่วง 28 ออกแล้ว {{ inc.data.skipped.inhouse.toLocaleString() }} รหัส
-              และรหัสซ้ำอีก {{ inc.data.skipped.dup.toLocaleString() }})
+              ชีตนี้มี {{ inc.data.items.length.toLocaleString() }} รหัสที่อ่านได้
+              (ตัดรหัสซ้ำออกแล้ว {{ inc.data.skipped.dup.toLocaleString() }})
+              <span v-if="incRegHeld28.length"><br>รหัสขึ้นต้น 28 ที่ไม่มีในสูตรไหนเลย {{ incRegHeld28.length.toLocaleString() }} รหัส
+                ไม่ถูกเพิ่ม เพราะส่วนใหญ่เป็น P/N ของสินค้าสำเร็จรูป</span>
             </p>
             <div class="row" style="gap:26px;align-items:flex-start">
               <div><div class="hint">สูตรใช้จริงแต่ทะเบียนยังไม่มี</div>
                 <div class="big">{{ incRegUsed.length.toLocaleString() }}</div></div>
-              <div><div class="hint">ทั้งหมดที่ทะเบียนยังไม่มี</div>
+              <div><div class="hint">รหัสใหม่ที่เพิ่มได้ทั้งหมด</div>
                 <div class="big hint">{{ incRegAll.length.toLocaleString() }}</div></div>
               <div class="grow"></div>
               <button class="btn primary" @click="applyIncomeRegistry('used')"
@@ -744,9 +754,6 @@ textarea{font:inherit}
                 <div class="hint">บรรทัด</div></div>
               <div v-if="bomSum.unconfirmed"><div class="hint">หน่วยยังไม่ยืนยัน</div>
                 <div class="big warn">{{ bomSum.unconfirmed }}</div>
-                <div class="hint">บรรทัด</div></div>
-              <div v-if="bomSum.inhouse"><div class="hint">ของทำเองที่กันออก</div>
-                <div class="big">{{ bomSum.inhouse }}</div>
                 <div class="hint">บรรทัด</div></div>
               <div class="grow"></div>
               <button class="btn primary" @click="applyBom" :disabled="bomBusy">
@@ -796,9 +803,9 @@ textarea{font:inherit}
                         <span v-else class="tag ok">เพิ่มเป็นรุ่นใหม่</span>
                         <div class="hint" v-if="p.to">ใช้ถึงก่อน {{ p.to }}</div></td>
                   <td class="hint">
+                    <span v-if="p.self">ไม่เข้า {{ p.self }} บรรทัด เพราะเป็น P/N นี้เอง · </span>
                     <span v-if="p.blocked">หน่วยติด {{ p.blocked }} · </span>
-                    <span v-if="p.unconfirmed">ยังไม่ยืนยัน {{ p.unconfirmed }} · </span>
-                    <span v-if="p.inhouse">ของทำเอง {{ p.inhouse }}</span>
+                    <span v-if="p.unconfirmed">ยังไม่ยืนยัน {{ p.unconfirmed }}</span>
                   </td>
                 </tr></tbody>
               </table>
@@ -897,12 +904,11 @@ textarea{font:inherit}
                   <button class="btn" style="padding:4px 7px" @click="openPick(l)">🔍</button></div></td>
                 <!-- ชื่อกับหน่วยมาจากทะเบียน (เจ้าของสั่ง 10 ต.ค. 2026) · รหัสไม่มีในทะเบียน = ให้คีย์หน่วยเองเฉพาะแถวนั้น -->
                 <td><template v-if="nbMats[i]">{{ nbMats[i].description }}</template>
-                  <span v-else-if="nbInHouse.has(i)" class="tag bad">ของทำเอง (28) — ใส่ในสูตรไม่ได้ ลบแถวนี้</span>
                   <span v-else-if="l.code && nbSug.i !== i" class="tag warn">ไม่มีในทะเบียน — ใส่หน่วยเอง แล้วตั้งทะเบียนทีหลัง</span></td>
                 <td><input v-model="l.qty" type="number" step="any" class="mono" :data-nb-qty="i" @keydown.enter.prevent="nbNext(i)"></td>
                 <td class="mono hint" v-if="nb.mode==='total'">{{ nbPlan && nbPlan.lineUsage[i] != null ? nbPlan.lineUsage[i] : '—' }}</td>
                 <td><span v-if="nbMats[i] && nbMats[i].unit" class="mono">{{ nbMats[i].unit }}</span>
-                  <input v-else-if="l.code && nbSug.i !== i && !nbInHouse.has(i)" v-model.trim="l.unit" class="mono" placeholder="หน่วย" @keydown.enter.prevent="nbNext(i)"></td>
+                  <input v-else-if="l.code && nbSug.i !== i" v-model.trim="l.unit" class="mono" placeholder="หน่วย" @keydown.enter.prevent="nbNext(i)"></td>
                 <td><input v-model.trim="l.note" @keydown.enter.prevent="nbNext(i)"></td>
                 <td><button class="btn" style="padding:2px 8px" @click="nbRemove(i)" title="ลบแถว">✕</button></td>
               </tr>
@@ -3910,11 +3916,6 @@ textarea{font:inherit}
             <span v-if="regPlan.noUnit">{{ regPlan.noUnit }} รหัสไม่มีหน่วยใน BOM เลย<br></span>
             <span v-if="regPlan.dupDesc">{{ regPlan.dupDesc }} รหัสมีชื่อซ้ำกับรหัสที่มีอยู่แล้วในทะเบียน
               — เช็กว่าไม่ใช่ของเดียวกันคนละรหัส (issue #26)</span>
-          </div>
-          <div class="msg ok" v-if="regPlan.inHouseSkipped.length">
-            ข้ามของที่เราทำเอง {{ regPlan.inHouseSkipped.length }} รหัสให้แล้ว
-            <span class="mono hint">{{ regPlan.inHouseSkipped.slice(0,5).join(' · ') }}</span><br>
-            <span class="hint">พวกนี้คืองานที่เราพันเอง ไม่ใช่ของที่ซื้อเข้ามา ไม่ควรอยู่ในทะเบียนวัตถุดิบ</span>
           </div>
 
           <div class="scroll" style="margin-top:10px;max-height:50vh">

@@ -5,7 +5,7 @@
  * สร้างเอกสารจำลองที่คอลัมน์ตรงกับของจริงเป๊ะ แล้วจงใจใส่เคสที่เคยทำให้ยอดผิด
  * ไม่ใช้ไฟล์จริงเป็น fixture เพราะไฟล์จริงมีข้อมูลธุรกิจ และอยู่ใน repo ส่วนตัว
  */
-import { parseBomText, summarize, UOM, isInHouse } from '../v2/master/sap-bom.js';
+import { parseBomText, summarize, UOM } from '../v2/master/sap-bom.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -35,11 +35,11 @@ function row({ item, level, code, desc, alt = '', qpa, uom, deep = false }) {
 const HEAD = 'MODEL NO: 2800404400         REV: 006      L/F: TG     TRANSFORMER MAIN EE16 84.5uH +/-15%      VALID DATE FROM: 09/15/2022';
 
 const doc = [HEAD, HDR,
-  // ชิ้นประกอบที่กางลูกออกมา — ด่านที่ 1 ต้องตัดทิ้ง
+  // ชิ้นประกอบที่กางลูกออกมา — ต้องตัดทิ้ง
   row({ item: 1, level: 1, code: '2831524600', desc: 'BOBBIN+WIRE ASSY 28004044', qpa: '1.0000', uom: 'PCE' }),
   row({ item: 2, level: 2, code: '3188790200', desc: 'BOBBIN LUG A3X2G5 EE16 H', qpa: '1.0000', uom: 'PCE', deep: true }),
   row({ item: 3, level: 2, code: '3220130200', desc: 'TAPE PLE 6mm #1350F-1 YEL', qpa: '0.1200', uom: 'MTR', deep: true }),
-  // ชิ้นประกอบที่ไม่กางลูก — ด่านที่ 1 มองไม่เห็น ต้องให้ด่านช่วงรหัสจับ
+  // ขดลวดขึ้นต้น 28 บรรทัดเดี่ยว — เป็นวัตถุดิบเหมือนรหัสอื่น (เจ้าของเคาะ 1 ม.ค. 2027)
   row({ item: 4, level: 1, code: '2831738022', desc: 'COIL FLAT WIRE 6.5*0.7 2T', qpa: '1.0000', uom: 'PCE' }),
   // หน่วยที่ต้องแปลง
   row({ item: 5, level: 1, code: '4020208300', desc: 'THINNER IPA 800', qpa: '2.5000', uom: 'GRM' }),
@@ -64,15 +64,34 @@ ok('อ่านคำอธิบายสินค้าได้', d.desc.sta
 ok('นับบรรทัดดิบครบ 9', d.rawCount === 9, String(d.rawCount));
 
 console.log('\n=== B. ตัดชิ้นส่วนประกอบ ===');
-ok('ตัวที่กางลูกถูกตัด (ด่าน 1)',
+ok('ตัวที่กางลูกถูกตัด แม้ขึ้นต้น 28',
    d.dropped.parents.length === 1 && d.dropped.parents[0].code === '2831524600',
    JSON.stringify(d.dropped.parents.map(p => p.code)));
-ok('ตัวที่ไม่กางลูกถูกจับด้วยช่วงรหัส (ด่าน 2)',
-   d.dropped.inhouse.length === 1 && d.dropped.inhouse[0].code === '2831738022',
-   JSON.stringify(d.dropped.inhouse.map(p => p.code)));
-ok('ของทำเองไม่หลุดเข้า BOM',
-   !d.lines.some(l => l.code === '2831738022'));
-ok('รู้จักช่วงรหัสของทำเอง', isInHouse('2831738022') && !isInHouse('3220130200'));
+const coil = d.lines.find(l => l.code === '2831738022');
+ok('ขดลวดขึ้นต้น 28 ที่ไม่กางลูก อยู่ในสูตร', !!coil && coil.usage === 1 && coil.unit === 'PCE', JSON.stringify(coil));
+ok('ลูกของชิ้นประกอบที่ถูกตัดยังอยู่ในสูตร ตัวชิ้นประกอบไม่อยู่',
+   d.lines.some(l => l.code === '3188790200') && !d.lines.some(l => l.code === '2831524600'));
+{
+  const tape = row({ item: 9, level: 1, code: '3220130200', desc: 'TAPE', qpa: '0.1000', uom: 'MTR' });
+  const noQty = parseBomText([HEAD, HDR,
+    row({ item: 1, level: 1, code: '2831524600', desc: 'BOBBIN+WIRE ASSY', qpa: '1.0000', uom: 'PCE' }),
+    row({ item: 2, level: 2, code: '3188790200', desc: 'BOBBIN LUG', qpa: '', uom: '', deep: true }), tape].join('\n'));
+  ok('ลูกไม่มียอด/หน่วย หัวกลุ่มก็ยังถูกตัด (codex ข้อ 1)',
+     noQty.lines.map(l => l.code).join() === '3220130200' && noQty.dropped.parents.length === 1, JSON.stringify(noQty.lines.map(l => l.code)));
+  const bare = parseBomText([HEAD, HDR,
+    row({ item: 1, level: 1, code: '2831524600', desc: 'BOBBIN+WIRE ASSY', qpa: '1.0000', uom: 'PCE' }),
+    row({ item: 2, level: 2, code: '3188790200', desc: '', qpa: '', uom: '', deep: true }).trimEnd(), tape].join('\n'));
+  ok('ลูกมีแค่ระดับกับรหัส หัวกลุ่มก็ยังถูกตัด (codex รอบ 2 ข้อ 1)',
+     bare.lines.map(l => l.code).join() === '3220130200' && bare.dropped.parents.length === 1, JSON.stringify(bare.lines.map(l => l.code)));
+  const only = parseBomText([HEAD, HDR,
+    row({ item: 1, level: 1, code: '2800404400', desc: 'TRANSFORMER', qpa: '1.0000', uom: 'PCE' })].join('\n'));
+  ok('มีแต่แถว P/N ตัวเอง = อ่านไม่ได้ บอกสาเหตุ ไม่ใช่ "แทนรุ่น" ด้วยศูนย์บรรทัด (codex รอบ 2 ข้อ 4)',
+     only.ok === false && /P\/N ของเอกสารเอง/.test(only.error), only.error);
+  const own = parseBomText([HEAD, HDR,
+    row({ item: 1, level: 1, code: '2800404400', desc: 'TRANSFORMER', qpa: '1.0000', uom: 'PCE' }), tape].join('\n'));
+  ok('P/N ของเอกสารอยู่ในแถววัตถุดิบ — ไม่เข้าสูตร และนับไว้ให้เห็น (codex ข้อ 2)',
+     own.lines.map(l => l.code).join() === '3220130200' && own.dropped.self.length === 1 && summarize([own]).self.length === 1);
+}
 
 console.log('\n=== C. แปลงหน่วย ===');
 const thinner = d.lines.find(l => l.code === '4020208300');
@@ -120,7 +139,6 @@ const s = summarize([d, d, bad]);
 ok('นับไฟล์ทั้งหมด', s.files === 3);
 ok('นับไฟล์ที่อ่านไม่ได้', s.failed.length === 1);
 ok('นับ P/N ที่อ่านได้', s.pns === 2);
-ok('รวมของทำเองที่กันออก', s.inhouse === 2, String(s.inhouse));
 ok('รวมบรรทัดที่ถูกปฏิเสธเพราะหน่วย', s.blocked === 2, String(s.blocked));
 ok('บอกว่าหน่วยไหนที่ติด', s.blockedUoms[0].uom === 'MMT' && s.blockedUoms[0].n === 2,
    JSON.stringify(s.blockedUoms));

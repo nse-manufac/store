@@ -44,9 +44,6 @@ export const UOM = {
 
 const r10 = n => Math.round(n * 1e10) / 1e10;
 
-/** รหัสช่วง 28 คือของที่ทำเองหรือกึ่งสำเร็จรูป ไม่ใช่วัตถุดิบที่เบิกจากคลัง */
-export const isInHouse = code => /^28/.test(String(code));
-
 /**
  * อ่านเอกสารจากข้อความล้วน
  *
@@ -71,37 +68,37 @@ export function parseBomText(text, fileName = '') {
   const cDesc = at('DESCRIPTION'), cAlt = at('ALT.GRP%'), cQpa = at('QPA'),
         cUom = at('UOM'), cDsg = at('DESIGN NO');
 
-  const raw = [];
+  const raw = [], tree = [];      // tree = ทุกแถวที่อ่านรหัสกับระดับได้ รวมแถวที่ไม่มียอด/หน่วย
   for (const l of lines) {
-    const m = l.match(/^\s*(\d+)\s+L?\.*(\d+)\s+\.*(\d{9,10})\s/);
+    const m = l.match(/^\s*(\d+)\s+L?\.*(\d+)\s+\.*(\d{9,10})(?:\s|$)/);
     if (!m) continue;
     const seg = (a, b) => l.slice(a, b).trim();
+    const node = { level: +m[2] };
+    tree.push(node);
     const qpaTxt = seg(cQpa, cUom).replace(/[^\d.]/g, '');
     const uom = (seg(cUom, cDsg).split(/\s+/)[0] || '').toUpperCase();
     if (!qpaTxt || !uom) continue;
     const altM = seg(cAlt, cQpa).match(/(\d+)\s*%/);
-    raw.push({ item: +m[1], level: +m[2], code: m[3], desc: seg(cDesc, cAlt),
+    raw.push({ node, item: +m[1], level: +m[2], code: m[3], desc: seg(cDesc, cAlt),
                qpa: parseFloat(qpaTxt), uom, altPct: altM ? +altM[1] : null });
   }
   if (!raw.length) return { ok: false, fileName, error: 'ไม่พบบรรทัดวัตถุดิบเลย' };
 
   // ── ตัดชิ้นส่วนประกอบออก ────────────────────────────────────────
-  // ด่านที่ 1 — ถ้าบรรทัดถัดไปลึกกว่า แปลว่าตัวนี้เป็นหัวของกลุ่ม ไม่ใช่ของที่เบิก
-  const parents = [], leaves = [];
-  raw.forEach((r, i) => {
-    (raw[i + 1] && raw[i + 1].level > r.level ? parents : leaves).push(r);
-  });
-
-  // ด่านที่ 2 — ด่านแรกมองเห็นเฉพาะชิ้นประกอบที่ SAP กางลูกออกมาให้ดู
-  // ตัวที่พิมพ์บรรทัดเดียวไม่กาง จะแยกจากของซื้อด้วยโครงสร้างไม่ได้เลย
-  // จึงใช้ช่วงรหัสแทน — วัดจากทะเบียนจริง 4,072 รายการในช่วง 28 เป็นของทำเองทั้งหมด
-  // (เคยหลุดเข้ามาจริง 3 ตัว: COIL FLAT WIRE 2831738022 · 2831738122 · 2831747200)
-  const inhouse = [], keep = [];
-  for (const r of leaves) (isInHouse(r.code) ? inhouse : keep).push(r);
+  // ถ้าบรรทัดถัดไปลึกกว่า แปลว่าตัวนี้เป็นหัวของกลุ่ม ไม่ใช่ของที่เบิก
+  // ⚠️ ห้ามตัดด้วยช่วงรหัส 28 อีก — เจ้าของเคาะ 1 ม.ค. 2027 ว่าไม่มีวัตถุดิบที่ทำเอง
+  // เดิมตัด 28 ทิ้งทุกตัว ขดลวด COIL FLAT WIRE ที่ Delta ส่งมาหรือซื้อมาจึงหายจากสูตร
+  // ดูระดับจาก tree ไม่ใช่ raw — ลูกที่ช่องยอด/หน่วยว่างก็ยังบอกว่าตัวบนเป็นหัวกลุ่ม
+  tree.forEach((n, i) => { n.parent = !!tree[i + 1] && tree[i + 1].level > n.level; });
+  const parents = [], leaves = [], self = [];
+  for (const r of raw) {
+    // รหัสเดียวกับ P/N ของสูตร = ตัวสินค้าเอง ไม่ใช่วัตถุดิบของมัน
+    (r.node.parent ? parents : r.code === head.pn ? self : leaves).push(r);
+  }
 
   // ── แปลงหน่วย ───────────────────────────────────────────────────
   const badUom = [], unconfirmed = [], out = [];
-  for (const r of keep) {
+  for (const r of leaves) {
     const u = UOM[r.uom];
     if (!u) { badUom.push(r); continue; }        // ไม่รู้จัก = ไม่ให้เข้า
     const line = { code: r.code, desc: r.desc, item: r.item, altPct: r.altPct,
@@ -111,6 +108,9 @@ export function parseBomText(text, fileName = '') {
     if (!u.confirmed) unconfirmed.push(line);
     out.push(line);
   }
+
+  if (self.length && !out.length && !badUom.length)
+    return { ok: false, fileName, error: 'มีแต่แถวที่เป็น P/N ของเอกสารเอง ไม่มีวัตถุดิบเลย — ตรวจไฟล์ต้นทาง' };
 
   // รหัสเดียวกันโผล่หลายบรรทัด = ใช้คนละขั้นตอนในสินค้าเดียว ต้องรวมยอด
   const agg = new Map();
@@ -124,7 +124,7 @@ export function parseBomText(text, fileName = '') {
     ok: true, fileName, ...head,
     lines: [...agg.values()],
     rawCount: raw.length,
-    dropped: { parents, inhouse, badUom },
+    dropped: { parents, self, badUom },
     unconfirmed,
     alt0: out.filter(l => l.altPct === 0)
   };
@@ -157,7 +157,7 @@ export function summarize(docs) {
     pns: okDocs.length,
     lines: cnt(d => d.lines.length),
     parents: cnt(d => d.dropped.parents.length),
-    inhouse: cnt(d => d.dropped.inhouse.length),
+    self: okDocs.filter(d => d.dropped.self.length).map(d => d.pn),
     blocked: cnt(d => d.dropped.badUom.length),
     blockedUoms: [...uoms.values()].sort((a, b) => b.n - a.n),
     unconfirmed: cnt(d => d.unconfirmed.length),

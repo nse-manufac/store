@@ -8,7 +8,6 @@
  * โดยไม่มีอะไรเตือน เพราะทั้งสองบรรทัดดู "ถูก" ทั้งคู่เมื่อดูทีละบรรทัด
  */
 import { categorize, normCode } from './materials.js';
-import { isInHouse } from './sap-bom.js';
 import { futureDateErr } from '../core/localtime.js';
 
 export const bomId = (pn, code) => `${pn}|${code}`;
@@ -107,6 +106,7 @@ export function makeManualRow(input, existing = []) {
   const code = normCode(input.code);
   if (!pn) throw new Error('ต้องระบุ P/N');
   if (!code) throw new Error('ต้องระบุรหัสวัตถุดิบ');
+  if (code === normCode(pn)) throw new Error(`${code} เป็น P/N ของสูตรนี้เอง ไม่ใช่วัตถุดิบ — แก้รหัส`);
   const usage = Number(input.usage);
   if (!isFinite(usage) || usage <= 0) throw new Error('ยอดต่อชิ้นต้องเป็นตัวเลขมากกว่าศูนย์');
   const now = new Date().toISOString();
@@ -525,7 +525,7 @@ export function manualBomPlan(input = {}, existing = [], { materials = [], now =
     const raw = l ? l.qty : null;
     if (!code && (raw === '' || raw == null)) return;
     if (!code) { errors.push({ i, why: 'ไม่มีรหัส — ใส่รหัส หรือกด ✕ ลบแถวนี้' }); return; }
-    if (isInHouse(code)) { errors.push({ i, kind: 'inhouse', why: `${code} ขึ้นต้น 28 = ของทำเอง ไม่ใช่วัตถุดิบที่เบิกจากคลัง — ลบแถวนี้` }); return; }
+    if (code === normCode(pn)) { errors.push({ i, why: `${code} เป็น P/N ของสูตรนี้เอง ไม่ใช่วัตถุดิบ — แก้รหัส หรือกด ✕ ลบแถวนี้` }); return; }
     const q = Number(raw);
     const m = matOf.get(code);
     // ไม่มีในทะเบียน ส่วนใหญ่คือพิมพ์ค้างครึ่งเดียว — เดิมบอกให้ใส่หน่วย เหมือนชวนบันทึกรหัสผิด (ผู้ตรวจ #129)
@@ -617,10 +617,7 @@ export const manualRowsOf = (rows, targets) => {
  * วันหมดอายุ  ไม่มีใน SAP เลย จึงติดธงรอตรวจไว้ทุกตัว
  *          (ยกเว้นหมวด CHEMICAL ที่ makeMaterial บังคับให้ต้องกรอกอยู่แล้ว)
  *
- * ⚠️ ของที่ทำเองในบ้าน (รหัสขึ้นต้น 28) ต้องไม่หลุดมาถึงตรงนี้
- * ตัวอ่าน SAP ตัดทิ้งตั้งแต่ต้นทางแล้ว แต่ถ้าวันหนึ่งมันหลุดมา
- * เราจะได้ "วัตถุดิบ" ชื่อ BOBBIN+WIRE ASSY ซึ่งคือของที่เราพันเอง ไม่ใช่ของที่ซื้อ
- * — เป็นของตระกูลเดียวกับที่ทำให้เกิด issue #26 จึงกันซ้ำอีกชั้นตรงนี้
+ * รหัสที่ขึ้นต้น 28 (เช่นขดลวด COIL FLAT WIRE) เป็นวัตถุดิบเหมือนรหัสอื่น — เจ้าของเคาะ 1 ม.ค. 2027
  */
 export function registryPlan(rows, materials) {
   const have = new Set(materials.map(m => normCode(m.material_code)));
@@ -635,11 +632,10 @@ export function registryPlan(rows, materials) {
   }
 
   const byCode = new Map();
-  const inHouse = [];
   for (const r of rows) {
     const code = normCode(r.code);
     if (!code || have.has(code)) continue;
-    if (/^28/.test(code)) { if (!inHouse.includes(code)) inHouse.push(code); continue; }
+    if (code === normCode(r.pn)) continue;   // ตัวสินค้าเอง ไม่ใช่วัตถุดิบ
     const e = byCode.get(code) || { code, pns: [], nPn: 0, descs: new Map(), units: new Map() };
     e.nPn++;
     if (e.pns.length < 6) e.pns.push(r.pn);
@@ -681,8 +677,7 @@ export function registryPlan(rows, materials) {
     total: list.length,
     unitVaries: list.filter(r => r.unitVaries).length,
     noUnit: list.filter(r => r.noUnit).length,
-    dupDesc: list.filter(r => r.dupDesc.length).length,
-    inHouseSkipped: inHouse
+    dupDesc: list.filter(r => r.dupDesc.length).length
   };
 }
 
@@ -699,7 +694,7 @@ export function importPlan(docs, existingRows, { today = '' } = {}) {
     incoming: d.lines.length,
     ...(({ replacing, isNew, to }) => ({ replacing, isNew, to }))(versionTarget(existingRows, d.pn, d.valid || today)),
     blocked: d.dropped.badUom.length,
-    inhouse: d.dropped.inhouse.length,
+    self: d.dropped.self.length,
     unconfirmed: d.unconfirmed.length
   }));
   // ไฟล์เดียวกันลากเข้าซ้ำสองครั้ง ต้องเห็นก่อนว่าเป็นตัวเดิม

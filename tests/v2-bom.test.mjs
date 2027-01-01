@@ -22,7 +22,7 @@ const doc = (pn, rev, valid, lines, extra = {}) => ({
   ok: true, pn, rev, valid, fileName: pn + '.html',
   lines: lines.map(l => ({ n: 1, altPct: null, uomConfirmed: true, uomWhy: '',
                            rawQpa: l.usage, rawUom: l.unit, ...l })),
-  dropped: { parents: [], inhouse: [], badUom: [] }, unconfirmed: [], alt0: [], ...extra
+  dropped: { parents: [], self: [], badUom: [] }, unconfirmed: [], alt0: [], ...extra
 });
 
 const OLD = doc('2870627900', '002', '2022-08-10', [
@@ -107,11 +107,11 @@ ok('จัดกลุ่มตาม P/N ได้', m.size === 1 && m.get('287
 ok('หาสูตรรายรหัสได้', m.get('2870627900').get('3512142900').usage === 0.00625);
 
 console.log('\n=== H. ตั้งทะเบียนจาก BOM ===');
-// ของจริงมีทั้งชื่อที่ SAP ตัดคนละที่ หน่วยไม่ตรงกัน และของทำเองที่อาจหลุดมา
+// ของจริงมีทั้งชื่อที่ SAP ตัดคนละที่ และหน่วยไม่ตรงกัน
 const wild = makeBomRows(doc('2800404400', '006', '2022-09-15', [
   { code: '3220130200', desc: 'TAPE PLE 6mm #1350F-1 YEL', usage: 0.2, unit: 'MTR' },
   { code: '4020204800', desc: 'FLUX NON-CLEAN A83 ALPHA', usage: 0.01, unit: 'KGM' },
-  { code: '2831524600', desc: 'BOBBIN+WIRE ASSY 28004044', usage: 1, unit: 'PCE' }
+  { code: '2831738022', desc: 'COIL FLAT WIRE', usage: 1, unit: 'PCE' }
 ]));
 const wild2 = makeBomRows(doc('2870599900', '004', '2023-01-01', [
   { code: '4020204800', desc: 'FLUX NON-CLEAN A83', usage: 0.02, unit: 'GRM' }
@@ -120,13 +120,19 @@ const rPlan = registryPlan([...wild, ...wild2], [{ material_code: '3220130200',
   description: 'TAPE PLE 6mm #1350F-1 YEL', unit: 'MTR' }]);
 
 ok('รหัสที่มีในทะเบียนแล้วไม่ถูกเสนอซ้ำ', !rPlan.rows.some(r => r.code === '3220130200'));
-ok('ของทำเอง (ขึ้นต้น 28) ไม่ถูกเสนอ — กับดักเดียวกับ issue #26',
-   !rPlan.rows.some(r => r.code === '2831524600'), JSON.stringify(rPlan.rows.map(r => r.code)));
-ok('แต่บอกว่าข้ามอะไรไปบ้าง ไม่ใช่หายเงียบ',
-   rPlan.inHouseSkipped.length === 1 && rPlan.inHouseSkipped[0] === '2831524600');
-ok('เหลือของซื้อจริงตัวเดียว', rPlan.total === 1, String(rPlan.total));
+ok('ขดลวดขึ้นต้น 28 ที่อยู่ในสูตร ถูกเสนอให้ตั้งทะเบียน หมวด WIRE (เจ้าของเคาะ 1 ม.ค. 2027)',
+   rPlan.rows.some(r => r.code === '2831738022' && r.category === 'WIRE'), JSON.stringify(rPlan.rows.map(r => r.code)));
+ok('บรรทัดที่รหัสเป็น P/N ของสูตรเอง ไม่ถูกเสนอให้ตั้งทะเบียน (codex ข้อ 2)',
+   registryPlan([{ pn: '2800000001', code: '2800000001', desc: 'TRANSFORMER', unit: 'PCE' }], []).total === 0);
+{
+  let msg = '';
+  try { makeManualRow({ pn: '2800000001', code: '2800000001', usage: 1, unit: 'PCE' }); } catch (e) { msg = e.message; }
+  ok('ปุ่มเพิ่มบรรทัด — ใส่ P/N ของสูตรเองไม่ได้ · ขดลวด 28 ใส่ได้ (codex รอบ 2 ข้อ 2)', /P\/N ของสูตรนี้เอง/.test(msg)
+     && makeManualRow({ pn: '2800000001', code: '2831738022', usage: 1, unit: 'PCE' }).code === '2831738022', msg);
+}
+ok('เสนอสองรหัส', rPlan.total === 2, String(rPlan.total));
 
-const flux = rPlan.rows[0];
+const flux = rPlan.rows.find(r => r.code === '4020204800');
 ok('ยกชื่อกับหน่วยจาก BOM มาให้', flux.desc === 'FLUX NON-CLEAN A83 ALPHA');
 ok('เดาหมวดให้จากชื่อ', flux.category === 'CHEMICAL', flux.category);
 ok('บอกว่ามาจาก P/N ไหนบ้าง', flux.pns.length === 2 && flux.nPn === 2);
@@ -193,11 +199,11 @@ console.log('\n=== ตั้ง BOM ทั้งใบจาก hard copy (เ�
   ok('ยอดรวมแต่ไม่ใส่จำนวนสั่ง = บอกให้ใส่', !P({ pn: 'PN-T', mode: 'total', lines: [{ code: '9100000101', qty: 60 }] }).ok);
   const d = P({ pn: 'PN-D', lines: [{ code: '9100000101', qty: 0.1 }, { code: '9100000101', qty: 0.05 }] });
   ok('รหัสเดียวกันหลายแถว — รวมยอด นับจำนวนบรรทัด', d.ok && d.rows.length === 1 && d.rows[0].usage === 0.15 && d.rows[0].lines === 2);
-  const bad = P({ pn: '', lines: [{ code: '9100000101', qty: 0 }, { code: '2800000001', qty: 1 }, { code: '', qty: 3 },
+  const bad = P({ pn: '', lines: [{ code: '9100000101', qty: 0 }, { code: '', qty: 3 },
                                   { code: '9999', qty: 1 }] });
-  ok('ข้อผิดบอกเป็นรายแถว — ไม่มี P/N · ยอดศูนย์ · ของทำเอง 28 · ไม่มีรหัส · ไม่มีหน่วย',
-     !bad.ok && bad.errors.some(e => e.i === -1) && bad.errors.some(e => e.i === 0) && bad.errors.some(e => e.i === 1 && /28/.test(e.why))
-     && bad.errors.some(e => e.i === 2) && bad.errors.some(e => e.i === 3 && /หน่วย/.test(e.why)), JSON.stringify(bad.errors));
+  ok('ข้อผิดบอกเป็นรายแถว — ไม่มี P/N · ยอดศูนย์ · ไม่มีรหัส · ไม่มีหน่วย',
+     !bad.ok && bad.errors.some(e => e.i === -1) && bad.errors.some(e => e.i === 0) && bad.errors.some(e => e.i === 1)
+     && bad.errors.some(e => e.i === 2 && /หน่วย/.test(e.why)), JSON.stringify(bad.errors));
   const w = P({ pn: 'PN-W', lines: [{ code: '9999', qty: 1, unit: 'pce' }] });
   ok('รหัสที่ไม่มีในทะเบียน — เตือน ไม่บล็อก · หน่วยเป็นตัวใหญ่', w.ok && w.warns.length === 1 && w.rows[0].unit === 'PCE');
   ok('รหัสนอกทะเบียน คีย์ซ้ำหน่วยไม่ตรงกัน = ผิด', !P({ pn: 'X', lines: [{ code: '9999', qty: 1, unit: 'PCE' }, { code: '9999', qty: 1, unit: 'KGM' }] }).ok);   // รหัสนอกทะเบียน — ในทะเบียนหน่วยมาจากทะเบียนเสมอ ชนกันไม่ได้
@@ -266,8 +272,11 @@ console.log('\n=== hard copy — ข้อสังเกตผู้ตรว�
   const P = (inp, ex = []) => manualBomPlan(inp, ex, { materials: mats, now: '2026-10-10T03:00:00.000Z' });
   ok('ยอดรวมแต่ยังไม่ใส่จำนวนสั่ง — ต่อชิ้นเป็น null (จอโชว์ —) ไม่ใช่ 0 (ข้อ 1)',
      P({ pn: 'Q', mode: 'total', lines: [{ code: '9100000101', qty: 5 }] }).lineUsage[0] === null);
-  const h = P({ pn: 'Q', lines: [{ code: '2800000001', qty: 1 }] });
-  ok('ของทำเอง 28 — ติดชนิด inhouse ให้จอแยกป้ายได้ (ข้อ 2)', h.errors.some(e => e.i === 0 && e.kind === 'inhouse'));
+  const h = P({ pn: 'Q', lines: [{ code: '2800000001', qty: 1, unit: 'PCE' }, { code: '9100000101', qty: 1 }] });
+  ok('รหัสขึ้นต้น 28 คีย์ลงสูตรได้เหมือนรหัสอื่น — ไม่มีในทะเบียนก็แค่เตือน (เจ้าของเคาะ 1 ม.ค. 2027)',
+     h.ok && h.rows.some(r => r.code === '2800000001' && r.usage === 1) && h.warns.length === 1, JSON.stringify(h.errors));
+  const own = P({ pn: '2800000001', lines: [{ code: '2800000001', qty: 1, unit: 'PCE' }] });
+  ok('คีย์ P/N ของสูตรเองเป็นวัตถุดิบ = ผิด บอกทางออก (codex ข้อ 2)', !own.ok && /ลบแถว/.test(own.errors[0].why));
   const old = [{ id: 'PN|abc1', pn: 'PN', code: 'abc1', usage: 1, unit: 'PCE', valid_from: '2026-10-10' }];   // รุ่นวันเดียวกัน (วันที่ว่าง = วันนี้)
   const r = P({ pn: 'PN', lines: [{ code: 'ABC1', qty: 2, unit: 'PCE' }] }, old);
   ok('แถวเดิมที่ id ต่าง (ตัวพิมพ์เล็กในฐาน) ถูกติดธงลบ — ไม่เหลือสองแถว active ของรหัสเดียวกัน (ข้อ 6)',
