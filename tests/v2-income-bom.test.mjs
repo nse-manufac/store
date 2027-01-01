@@ -9,8 +9,9 @@
 import {
   UNIT, dateOf, companyOf, parseIncomeSheet, readIncomeBook, pickLatest,
   conflictsWithinPn, peerOutliers, flaggedKeys, makeIncomeRows,
-  summarizeIncome, incomePlan, parseDataSheet
+  summarizeIncome, incomePlan, parseDataSheet, dataRegistryPlan
 } from '../v2/master/income-bom.js';
+import { writeVersions, manualRowsOf, bomVerId } from '../v2/master/bom.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -102,16 +103,41 @@ const dirty = parseIncomeSheet(tueSheet({ lines: [
   [6, '3513605500', 'CARTON', 0.02, 10.7, 'ggb'],              // หน่วยมั่ว
   [7, '4020241300', 'THINNER T-100', '', 0, 'Kilogr'],         // ไม่กรอกยอด
   [8, '4020600700', 'ADHESIVE', 0, 0, 'Kilogr'],               // ยอดเป็นศูนย์
-  [9, '2831738022', 'COIL FLAT WIRE', 1, 535, 'Piece']         // ของทำเองช่วง 28
+  [9, '2831738022', 'COIL FLAT WIRE', 1, 535, 'Piece']         // ขดลวดขึ้นต้น 28 = วัตถุดิบ
 ] }), '9');
-ok('รับเฉพาะบรรทัดที่ใช้ได้', dirty.lines.length === 4, String(dirty.lines.length));
+ok('รับเฉพาะบรรทัดที่ใช้ได้', dirty.lines.length === 5, String(dirty.lines.length));
 ok('หน่วยไม่รู้จักถูกปฏิเสธ ไม่ใช่เดาว่าคูณหนึ่ง',
    dirty.rejected.filter(r => r.why === 'หน่วยไม่รู้จัก').length === 2);
 ok('MRT ไม่ถูกเดาว่าเป็น MTR', !dirty.lines.some(l => l.code === '3220130800'));
 ok('บรรทัดที่ไม่กรอกยอดถูกปฏิเสธ',
    dirty.rejected.filter(r => r.why === 'ไม่มียอดต่อชิ้น').length === 2);
-ok('ของทำเองช่วง 28 ถูกตัดออก ไม่ปนมาเป็นวัตถุดิบ',
-   dirty.inhouse.length === 1 && !dirty.lines.some(l => l.code.startsWith('28')));
+ok('ขดลวดขึ้นต้น 28 อยู่ในสูตร (เจ้าของเคาะ 1 ม.ค. 2027)',
+   dirty.lines.some(l => l.code === '2831738022' && l.usage === 1 && l.unit === 'PCE')
+   && makeIncomeRows(dirty).some(r => r.code === '2831738022'));
+{
+  const own = parseIncomeSheet(tueSheet({ lines: [...L, [5, '2870627900', 'TRANSFORMER', 1, 535, 'Piece']] }), '9');
+  const sum = summarizeIncome([own], [own], [], []);
+  ok('P/N ของใบอยู่ในแถววัตถุดิบ — ไม่เข้าสูตร และบอกบนจอแยกจาก "ไม่มียอด" (codex ข้อ 2)',
+     own.lines.length === 4 && !own.lines.some(l => l.code === own.pn)
+     && sum.selfPn.length === 1 && sum.selfPn[0].pn === own.pn && sum.noUsage.length === 0);
+}
+{
+  // สูตรเก่าที่เคยนำเข้าตอนยังตัด 28 — นำเข้าใบเดิมซ้ำต้องเห็นว่าต่าง และแทนรุ่นวันเดียวกัน · บรรทัดคีย์มือโดนเตือน
+  const was = makeIncomeRows(dirty).filter(r => r.code !== '2831738022');
+  const hand = { ...was[0], id: dirty.pn + '|9100000109', code: '9100000109', source: 'มือ · ทดสอบ' };
+  const old = [...was, hand];
+  const p = incomePlan([dirty], old)[0];
+  const w = writeVersions(old, makeIncomeRows(dirty));
+  ok('นำเข้าใบเดิมซ้ำ — ไม่ถูกมองว่าเหมือนรุ่นเดิม ได้ขดลวดกลับมา',
+     !p.same && p.diff.added === 1 && w.rows.some(r => r.code === '2831738022'), JSON.stringify(p));
+  ok('นำเข้าแล้วอ่านใบเดิมอีกรอบ — เหมือนรุ่นเดิม ไม่ติ๊กให้ซ้ำ', incomePlan([dirty], [...w.rows, ...w.removed])[0].same);
+  ok('นำเข้าใบเดิมซ้ำ — บรรทัดคีย์มือในรุ่นวันเดียวกันถูกแทน และระบบรู้ก่อนว่าโดน',
+     w.removed.some(r => r.code === '9100000109' && r.deleted)
+     && manualRowsOf(old, [{ pn: dirty.pn, from: dirty.date }]).length === 1);
+  const other = [...was, { ...hand, id: bomVerId(dirty.pn, '2026-01-02', hand.code), valid_from: '2026-01-02' }];
+  ok('บรรทัดคีย์มือในรุ่นวันอื่นไม่โดน', !writeVersions(other, makeIncomeRows(dirty)).removed.some(r => r.code === '9100000109')
+     && manualRowsOf(other, [{ pn: dirty.pn, from: dirty.date }]).length === 0);
+}
 ok('ของที่ถูกปฏิเสธยังบอกได้ว่าคือรหัสอะไร ไม่ใช่หายเงียบ',
    dirty.rejected.every(r => r.code && r.why));
 
@@ -238,14 +264,24 @@ const data = parseDataSheet([
   ['ITEM', 'MATERIAL NO', 'MATERIAL DESCRIPTION', ' Unit', 'Remark'],
   [1, '827330710', 'FUSE THERMAL 133C 1A', 'PCE', ''],
   [2, '3220130200', 'TAPE PLE 6mm', 'MTR', 'ใช้บ่อย'],
-  [3, '2831738022', 'COIL FLAT WIRE', 'PCE', ''],       // ของทำเอง
+  [3, '2831738022', 'COIL FLAT WIRE', 'PCE', ''],       // ขดลวดขึ้นต้น 28
+  [3, '2800000001', 'TRANSFORMER MAIN', 'PCE', ''],     // P/N ของสินค้าสำเร็จรูป
   [4, '3220130200', 'TAPE PLE 6mm', 'MTR', ''],         // ซ้ำ
   [5, 'ไม่ใช่รหัส', 'อะไรสักอย่าง', 'PCE', ''],
   [6, '4020241300', 'THINNER T-100', 'ggb', '']          // หน่วยมั่ว
 ]);
 ok('อ่านชีต data ได้', data.ok, data.error);
-ok('ได้เฉพาะของที่ใช้ได้', data.items.length === 3, String(data.items.length));
-ok('ตัดของทำเองช่วง 28 ออก', data.skipped.inhouse === 1);
+ok('ได้เฉพาะของที่ใช้ได้', data.items.length === 5, String(data.items.length));
+{
+  const codes = l => l.map(i => i.code).join();
+  const r = dataRegistryPlan(data.items, [{ code: '2831738022' }, { code: '3220130200' }, { code: '2800000001', deleted: true }, { pn: '2800000001', code: '2800000001' }], new Set(['3220130200']));
+  ok('ทะเบียน: ขดลวด 28 ที่มีในสูตรเข้าได้ทั้งสองปุ่ม',
+     codes(r.used) === '2831738022' && r.all.some(i => i.code === '2831738022'), codes(r.used));
+  ok('ทะเบียน: รหัส 28 ที่ไม่มีในสูตร หรือมีแต่ในบรรทัดที่ลบแล้ว / บรรทัดที่เป็น P/N ตัวเอง (codex) ไม่เข้าแม้กดทั้งก้อน แต่นับไว้ให้เห็น',
+     codes(r.held28) === '2800000001' && !r.all.some(i => i.code === '2800000001'), codes(r.all));
+  ok('ทะเบียน: รหัสที่ไม่ใช่ 28 ไม่ถูกกัน · ตัวที่มีในทะเบียนแล้วไม่ซ้ำ',
+     codes(r.all) === '827330710,2831738022,4020241300', codes(r.all));
+}
 ok('รหัสซ้ำเข้าครั้งเดียว', data.skipped.dup === 1);
 ok('แถวที่ไม่ใช่รหัสถูกนับไว้ ไม่ใช่หายเงียบ', data.skipped.badCode === 1);
 ok('หน่วยที่แปลงไม่ได้ยังเข้าได้แต่ติดธงไว้ให้คนตัดสิน',

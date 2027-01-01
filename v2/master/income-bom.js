@@ -32,8 +32,8 @@
  * ไฟล์นี้ไม่รู้จัก SheetJS โดยตั้งใจ — รับ array of array ที่แปลงมาแล้ว
  * เหมือน po-kit.js จะได้เทสด้วย node ล้วนได้
  */
-import { isInHouse } from './sap-bom.js';
 import { versionTarget, compareToVersion } from './bom.js';
+import { normCode } from './materials.js';
 
 /**
  * หน่วยบนใบเบิก
@@ -53,6 +53,8 @@ export const UNIT = {
   KILOGR: 'KGM', KILOGRAM: 'KGM', KILOGRAMS: 'KGM', KG: 'KGM', KGM: 'KGM',
   PAIR: 'NPR', PAIRS: 'NPR', NPR: 'NPR', PST: 'NPR'
 };
+
+const SELF_PN = 'รหัสเดียวกับ P/N ของใบ';
 
 const pad = n => String(n).padStart(2, '0');
 const r10 = n => Math.round(n * 1e10) / 1e10;
@@ -196,13 +198,11 @@ export function parseIncomeSheet(aoa, sheetName = '') {
     return fail('อ่าน P/N ไม่ได้ — หาเลข 9–10 หลักในหัวใบไม่เจอ');
   }
 
-  const lines = [], rejected = [], inhouse = [];
+  const lines = [], rejected = [];
   for (let i = hi + 1; i < rows.length; i++) {
     const row = rows[i];
     const code = codeOf(row[cCode]);
     if (!/^\d{9,10}$/.test(code)) continue;
-    // ของทำเองช่วง 28 ไม่ใช่วัตถุดิบที่เบิกจากคลัง — กฎเดียวกับตัวอ่าน SAP
-    if (isInHouse(code)) { inhouse.push(code); continue; }
 
     const rawUnit = txt(row[cTot + 1]);
     const unit = UNIT[norm(rawUnit)] || '';
@@ -210,6 +210,9 @@ export function parseIncomeSheet(aoa, sheetName = '') {
     const total = numOf(row[cTot]);
     const desc = cDesc >= 0 ? txt(row[cDesc]) : '';
     const item = cItem >= 0 ? numOf(row[cItem]) : null;
+
+    // รหัสเดียวกับ P/N ของใบ = ตัวสินค้าเอง ไม่ใช่วัตถุดิบของมัน
+    if (code === pn) { rejected.push({ code, desc, why: SELF_PN, rawUnit, raw: code }); continue; }
 
     if (usage == null || usage <= 0) {
       rejected.push({ code, desc, why: 'ไม่มียอดต่อชิ้น', rawUnit, raw: txt(row[cUse]) });
@@ -221,7 +224,8 @@ export function parseIncomeSheet(aoa, sheetName = '') {
     }
     lines.push({ item, code, desc, usage: r10(usage), unit, rawUnit, total });
   }
-  if (!lines.length) return fail('ไม่มีบรรทัดวัตถุดิบที่ใช้ได้เลย');
+  if (!lines.length) return fail('ไม่มีบรรทัดวัตถุดิบที่ใช้ได้เลย'
+    + (rejected.some(r => r.why === SELF_PN) ? ' — ช่องรหัสวัตถุดิบเป็น P/N ของใบนี้เอง' : ''));
 
   // ── ด่าน ค · เลขเช็คที่ติดมากับเอกสาร ──────────────────────────
   // ช่อง Total Q'ty ในใบส่วนใหญ่เป็นสูตร usage × order ซึ่งจะตรงเสมอและเช็คอะไรไม่ได้
@@ -247,7 +251,7 @@ export function parseIncomeSheet(aoa, sheetName = '') {
     ok: true, sheet: sheetName, pn, po, order, date, week,
     company: companyOf(head),
     lines: [...agg.values()],
-    rejected, inhouse, sumOff
+    rejected, sumOff
   };
 }
 
@@ -387,14 +391,15 @@ export function makeIncomeRows(doc, { now = new Date().toISOString() } = {}) {
 export function summarizeIncome(docs, latest, conflicts, outliers) {
   const ok = docs.filter(d => d.ok);
   const units = new Map();
-  const noUse = [];
+  const noUse = [], selfPn = [];
   for (const d of ok) for (const r of d.rejected) {
     if (r.why === 'หน่วยไม่รู้จัก') {
       const k = r.rawUnit || '(ว่าง)';
       const e = units.get(k) || { unit: k, n: 0, sample: [] };
       e.n++; if (e.sample.length < 3) e.sample.push(`${d.pn}/${r.code}`);
       units.set(k, e);
-    } else if (noUse.length < 40) noUse.push({ ...r, pn: d.pn, sheet: d.sheet });
+    } else if (r.why === SELF_PN) selfPn.push({ pn: d.pn, sheet: d.sheet });
+    else if (noUse.length < 40) noUse.push({ ...r, pn: d.pn, sheet: d.sheet });
   }
   const dates = ok.map(d => d.date).filter(Boolean).sort();
   return {
@@ -404,9 +409,9 @@ export function summarizeIncome(docs, latest, conflicts, outliers) {
     pnsUsed: latest.length,
     dropped: ok.length - latest.length,
     lines: latest.reduce((a, d) => a + d.lines.length, 0),
-    inhouse: ok.reduce((a, d) => a + d.inhouse.length, 0),
     badUnits: [...units.values()].sort((a, b) => b.n - a.n),
     noUsage: noUse,
+    selfPn,
     sumOff: latest.reduce((a, d) => a + d.sumOff.length, 0),
     conflicts: conflicts.length,
     outliers: outliers.length,
@@ -437,7 +442,7 @@ export function incomePlan(latest, existingRows, { today = '' } = {}) {
  * ชีต data — ทะเบียนวัตถุดิบ 12,579 รายการ
  *
  * ตรงไปตรงมากว่า BOM มาก เพราะไม่มีตัวเลขให้ผิด มีแค่รหัส ชื่อ หน่วย
- * แต่ยังต้องกันของทำเองช่วง 28 ออก ด้วยเหตุผลเดียวกับ registryPlan
+ * อ่านมาทุกรหัสรวมช่วง 28 · ตัวไหนเข้าทะเบียนได้ดูที่ dataRegistryPlan
  */
 export function parseDataSheet(aoa) {
   const rows = (aoa || []).map(r => Array.isArray(r) ? r : []);
@@ -453,13 +458,12 @@ export function parseDataSheet(aoa) {
   const cUnit = hdr.findIndex(c => /^UNIT$/.test(c));
   const cNote = hdr.findIndex(c => /^REMARK/.test(c));
 
-  const items = [], skipped = { inhouse: 0, badCode: 0, dup: 0, badUnit: [] };
+  const items = [], skipped = { badCode: 0, dup: 0, badUnit: [] };
   const seen = new Set();
   for (let i = hi + 1; i < rows.length; i++) {
     const row = rows[i];
     const code = codeOf(row[cCode]);
     if (!/^\d{9,10}$/.test(code)) { if (txt(row[cCode])) skipped.badCode++; continue; }
-    if (isInHouse(code)) { skipped.inhouse++; continue; }
     if (seen.has(code)) { skipped.dup++; continue; }
     seen.add(code);
     const rawUnit = cUnit >= 0 ? txt(row[cUnit]) : '';
@@ -469,4 +473,22 @@ export function parseDataSheet(aoa) {
                  unit, rawUnit, note: cNote >= 0 ? txt(row[cNote]) : '' });
   }
   return { ok: true, items, skipped };
+}
+
+/**
+ * รหัสในชีต data ที่ทะเบียนยังไม่มี แยกตามปุ่มบนจอ
+ *   used   มีในสูตร — รหัส 28 เข้าได้เหมือนรหัสอื่น
+ *   all    ทั้งก้อน แต่รหัส 28 เข้าเฉพาะตัวที่มีในสูตร
+ *   held28 รหัส 28 ที่ไม่มีในสูตร จึงไม่เข้าแม้กดทั้งก้อน
+ *
+ * P/N ของสินค้าสำเร็จรูปก็ขึ้นต้น 28 — ทะเบียนเต็มของ Delta มีรหัส 28 ราว 4,000 รายการ ส่วนใหญ่เป็นหม้อแปลง
+ * ตัวรหัสแยกขดลวดกับสินค้าไม่ได้ จึงใช้ "มีในสูตร" เป็นหลักฐานว่าเป็นวัตถุดิบ (เจ้าของเลือก 1 ม.ค. 2027)
+ */
+export function dataRegistryPlan(items, bomRows, haveCodes) {
+  // บรรทัดที่ลบแล้ว (ติดธง deleted) กับบรรทัดที่รหัสเป็น P/N ของสูตรเอง ไม่นับเป็นหลักฐาน
+  const usedCodes = new Set((bomRows || []).filter(r => r && !r.deleted && normCode(r.code) !== normCode(r.pn)).map(r => normCode(r.code)));
+  const missing = (items || []).filter(i => !haveCodes.has(normCode(i.code)));
+  const isUsed = i => usedCodes.has(normCode(i.code));
+  const held = i => i.code.startsWith('28') && !isUsed(i);
+  return { used: missing.filter(isUsed), all: missing.filter(i => !held(i)), held28: missing.filter(held) };
 }

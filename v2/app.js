@@ -30,7 +30,7 @@ import { versionFromHtml, isStale, filesToBust, NOTICE_ID, noticeDue, noticeCanC
 import { parsePoFile, pcReturnIndex, poNoteUpdates, parseKitList, parseKitChem, pickKitSheet, kitFileCheck, kitEntityMismatch, kitsOfPo, kitLinesOfPo, kitPrefill, kitsToKeep, deltaSentOfPo, toggleLineArrived, isChemKit, kitReceivePlan, kitReceiveByPo, kitPoSummary, setPoArrived, nextArrived, kitDocTag, fileNote, kitApplyDoc, kitSaveCheck, kitLineOpen, poHeader, poHeaderIndex, receivedOutsideList, switchedPo, nextShownPo,
          poHistory, searchPos, importPlan as importPlanKit } from './master/po-kit.js';
 import { readIncomeBook, pickLatest, conflictsWithinPn, peerOutliers, flaggedKeys,
-         makeIncomeRows, summarizeIncome, incomePlan, parseDataSheet } from './master/income-bom.js';
+         makeIncomeRows, summarizeIncome, incomePlan, parseDataSheet, dataRegistryPlan } from './master/income-bom.js';
 import { bomExpect, pctDiff, checkWeekly, chemPlan, seenBefore } from './master/weekly.js';
 import { makeEntity, entityOfPo, resolveEntity, activeCodes, infoOf,
          unknownEntities, poOwnerOf, poVisibleTo, DEFAULT_ENTITY } from './master/entities.js';
@@ -484,18 +484,14 @@ createApp({
      * ไม่ใช่เพราะเก็บไม่ไหว (IndexedDB เก็บได้สบาย) แต่เพราะช่องค้นหาจะกลายเป็นกองฟาง
      * ค่าตั้งต้นจึงเป็น "เฉพาะที่ BOM ใช้จริง" ส่วนทั้งก้อนต้องตั้งใจกดเอง
      */
-    const incRegUsed = computed(() => {
-      if (!inc.value || !inc.value.data || !inc.value.data.ok) return [];
+    const incReg = computed(() => {
+      if (!inc.value || !inc.value.data || !inc.value.data.ok) return { used: [], all: [], held28: [] };
       const have = new Set(materials.value.map(m => normCode(m.material_code)));
-      const used = new Set(bom.value.map(r => normCode(r.code)));
-      for (const d of incPicked.value) for (const l of d.lines) used.add(normCode(l.code));
-      return inc.value.data.items.filter(i => used.has(normCode(i.code)) && !have.has(normCode(i.code)));
+      return dataRegistryPlan(inc.value.data.items, [...bom.value, ...incPicked.value.flatMap(d => d.lines)], have);
     });
-    const incRegAll = computed(() => {
-      if (!inc.value || !inc.value.data || !inc.value.data.ok) return [];
-      const have = new Set(materials.value.map(m => normCode(m.material_code)));
-      return inc.value.data.items.filter(i => !have.has(normCode(i.code)));
-    });
+    const incRegUsed = computed(() => incReg.value.used);
+    const incRegAll = computed(() => incReg.value.all);
+    const incRegHeld28 = computed(() => incReg.value.held28);
 
     async function applyIncomeRegistry(scope) {
       const list = scope === 'all' ? incRegAll.value : incRegUsed.value;
@@ -675,9 +671,6 @@ createApp({
     }
     function nbBlur(i) { setTimeout(() => { if (nbSug.i === i) nbSug.i = -1; }, 150); }
     function nbRemove(i) { nb.lines.splice(i, 1); nbSug.i = -1; }   // ไม่งั้นตัวเลือกไปค้างใต้แถวที่เลื่อนขึ้นมาแทน
-    // แถวของทำเอง (28) — ช่องชื่อบอกว่าใส่ในสูตรไม่ได้ ไม่ชวนให้คีย์หน่วย (ผู้ตรวจ #127 รอบ 2 ข้อ 2)
-    const nbInHouse = computed(() => new Set(((nbPlan.value && nbPlan.value.errors) || [])
-      .filter(e => e.kind === 'inhouse').map(e => e.i)));
     async function nbSave() {
       const p = nbPlan.value;
       if (!p || !p.ok || nb.busy) return;
@@ -4865,10 +4858,10 @@ createApp({
              regPlan, regDraft, regBusy, regTake, openRegPlan, applyRegPlan,
              inc, incBusy, incDrag, incPick, incOpen, incPicked, incPickedLines,
              incFlagsOf, onDropInc, onPickInc, incPickAll, applyIncome,
-             incRegUsed, incRegAll, applyIncomeRegistry,
+             incRegUsed, incRegAll, incRegHeld28, applyIncomeRegistry,
              bomPn, bomEdit, bomBy, bomRowsOfPn, openBomPn, startBomRow, onBomCode, bomVer, bomVers, bomVerSel, bomLatest, bomVerDiff, bomDiffOf, bomPosOf, bomPosTip, bomVerNow, bomVerSaved,
              nb, nbLine, openNewBom, nbLoadCurrent, nbFill, nbNext, nbPlan, nbSave, nbHasCur,
-             nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove, nbInHouse,
+             nbSug, nbSugList, nbTyping, nbMove, nbChoose, nbBlur, bomLive, nbMats, nbRemove,
              saveBomRow, deleteBomRow, bomManualHit,
              counts, cs, csBusy, csNew, csRefText, csRef, countHistory, csPreview,
              csRows, csFilled, csPlanRows, ci, ciOpen, ciFile, ciAt, ciPlan, ciErr, ciNoMatch, ciTicked, ciTickAll, ciApply, localDateTime, todayLocal, csSum,
